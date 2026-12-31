@@ -1,3 +1,4 @@
+import 'dart:ffi';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -84,6 +85,12 @@ void main() {
     final status = container.read(secretStoreStatusProvider);
     expect(status.isAvailable, isTrue, reason: 'OS credential store: ${status.detail}');
     expect(await windowManager.getTitle(), AppIdentity.name);
+    if (Platform.isLinux) {
+      // On GTK's thread, waiting for its loop more than halves the speed of
+      // file transfers (see linux/runner/my_application.cc).
+      final thread = DynamicLibrary.process().lookupFunction<Int32 Function(), int Function()>('gettid')();
+      expect(thread, isNot(pid), reason: 'Dart runs on a thread of its own');
+    }
 
     var vault = container.read(credentialVaultProvider);
     final key = await vault.importKey(label: 'native test', privatePem: await sshd.createClientKey('native'));

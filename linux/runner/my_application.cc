@@ -57,6 +57,12 @@ static void my_application_activate(GApplication* application) {
   fl_dart_project_set_dart_entrypoint_arguments(
       project, self->dart_entrypoint_arguments);
 
+  // Dart on a thread of its own, not on GTK's. Encryption runs in Dart, one
+  // event after the other, and waiting for GTK's loop and each frame between
+  // them cost over half the speed of a file transfer.
+  fl_dart_project_set_ui_thread_policy(
+      project, FL_UI_THREAD_POLICY_RUN_ON_SEPARATE_THREAD);
+
   FlView* view = fl_view_new(project);
   GdkRGBA background_color;
   // Background defaults to black, override it here if necessary, e.g. #00000000
