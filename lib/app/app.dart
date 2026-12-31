@@ -13,10 +13,10 @@ import '../core/platform/platform_info.dart';
 import '../domain/entities/app_settings.dart';
 import '../features/ansible/ansible_session.dart';
 import '../features/launch/launch_links.dart';
+import '../features/port_forwarding/forward_auto_start.dart';
 import '../features/settings/app_lock.dart';
 import '../core/platform/app_window.dart';
 import '../shared/shell/window_frame.dart';
-import '../features/ssh/ssh_connection.dart';
 import '../features/terminal/background_sessions.dart';
 import '../features/terminal/history/history_providers.dart';
 import '../features/terminal/workspace_controller.dart';
@@ -38,7 +38,11 @@ class HanduLinkApp extends ConsumerStatefulWidget {
 
 class _HanduLinkAppState extends ConsumerState<HanduLinkApp> {
   late final GoRouter _router = buildRouter(initialLocation: widget.initialLocation);
-  final _autoStarted = <String>{};
+  late final _autoStart = ForwardAutoStarter(
+    rules: () => ref.read(forwardRepositoryProvider).getAll(),
+    service: () => ref.read(forwardingServiceProvider),
+    openedForTerminal: (c) => ref.read(connectionManagerProvider).openedForTerminal(c),
+  );
   late final AppLifecycleListener _lifecycle;
 
   @override
@@ -77,6 +81,7 @@ class _HanduLinkAppState extends ConsumerState<HanduLinkApp> {
   @override
   void dispose() {
     _lifecycle.dispose();
+    _autoStart.dispose();
     _router.dispose();
     super.dispose();
   }
@@ -106,31 +111,9 @@ class _HanduLinkAppState extends ConsumerState<HanduLinkApp> {
     return AppExitResponse.exit;
   }
 
-  /// Starts rules marked "auto" when a connection to their profile opens.
-  void _autoStartForwards(List<SshConnection> connections) {
-    final live = connections.where((c) => c.isConnected).map((c) => c.id).toSet();
-    _autoStarted.retainAll(live);
-    for (final conn in connections) {
-      final profileId = conn.target.profileId;
-      if (profileId == null || !conn.isConnected || !_autoStarted.add(conn.id)) continue;
-      final rules = (ref.read(forwardRulesProvider).value ?? const []).where(
-        (r) => r.connectionId == profileId && r.autoStart,
-      );
-      final service = ref.read(forwardingServiceProvider);
-      for (final rule in rules) {
-        if (service.isRunning(rule.id)) continue;
-        unawaited(
-          service.start(rule, conn).catchError((Object e) {
-            _log.warn('Auto-start forward failed', error: e, context: {'rule': rule.displayName});
-          }),
-        );
-      }
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    ref.listen(activeConnectionsProvider, (_, next) => _autoStartForwards(next.value ?? const []));
+    ref.listen(activeConnectionsProvider, (_, next) => unawaited(_autoStart.update(next.value ?? const [])));
     ref.listen(
       settingsProvider.select((s) => s.keepLogFile),
       (_, keep) => unawaited(AppLogging.useFile(ref.read(logFileProvider), enabled: keep)),

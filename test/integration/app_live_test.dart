@@ -67,6 +67,19 @@ void main() {
         updatedAt: now,
       );
       await env.connections.upsert(profile);
+      final free = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final forwardPort = free.port;
+      await free.close();
+      await env.forwards.upsert(
+        PortForwardRule(
+          id: 'auto',
+          connectionId: 'live',
+          type: ForwardType.dynamic,
+          bindPort: forwardPort,
+          autoStart: true,
+          createdAt: now,
+        ),
+      );
 
       final boundary = GlobalKey();
       Future<void> shot(String name) async {
@@ -113,6 +126,8 @@ void main() {
       await tester.tap(find.text('Trust & connect'));
       await until(() => workspace.focusedSession?.status == TerminalStatus.connected, 'the session');
       final session = workspace.focusedSession!;
+      // Nobody has opened the forwarding page.
+      await until(() => container.read(forwardingServiceProvider).isRunning('auto'), 'the auto-started forward');
       expect(GoRouter.of(rootNavigatorKey.currentContext!).state.uri.path, '/terminal');
 
       String screen(TerminalSession s) => s.terminal.buffer.getText();

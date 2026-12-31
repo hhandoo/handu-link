@@ -382,12 +382,7 @@ class _RuleDialogState extends ConsumerState<_RuleDialog> {
     if (problems.isNotEmpty) return setState(() => _error = problems.join(' '));
     // Conflicting saved rules on the same local port.
     final others = (await ref.read(forwardRepositoryProvider).getAll()).where(
-      (r) =>
-          r.id != rule.id &&
-          r.type != ForwardType.remote &&
-          rule.type != ForwardType.remote &&
-          r.bindPort == rule.bindPort &&
-          r.bindHost == rule.bindHost,
+      (r) => r.id != rule.id && ForwardingService.sameListener(r, rule),
     );
     if (others.isNotEmpty) {
       return setState(
@@ -505,10 +500,7 @@ class _RuleDialogState extends ConsumerState<_RuleDialog> {
               child: const Text('Start automatically when a terminal connects to this server').small(),
             ),
           ),
-          if (_bindHost.text.trim() != '127.0.0.1' &&
-              _bindHost.text.trim() != 'localhost' &&
-              _bindHost.text.trim() != '::1' &&
-              _type != ForwardType.remote) ...[
+          if (!Validators.isLoopback(_bindHost.text) && _type != ForwardType.remote) ...[
             const SizedBox(height: Space.sm),
             const NoticePanel(
               tone: NoticeTone.warning,
