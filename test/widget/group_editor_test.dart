@@ -95,6 +95,19 @@ void main() {
     await finish(tester, env);
   });
 
+  testApp('a ProxyJump or username that cannot be used is refused on its row', (tester) async {
+    final env = await open(tester, team);
+    await tapIn(tester, inRow(InheritableField.username, find.text('Override')));
+    await tester.enterText(inRow(InheritableField.username, find.byType(TextField)), '-l root');
+    await tapIn(tester, inRow(InheritableField.jump, find.text('Override')));
+    await tester.enterText(inRow(InheritableField.jump, find.byType(TextField)).last, 'user@-oProxyCommand=id');
+    await tapIn(tester, find.text('Save'));
+    expect(find.text('A username cannot start with "-".'), findsOneWidget);
+    expect(find.text('Invalid ProxyJump value. Use [user@]host[:port][,…].'), findsOneWidget);
+    expect(await tester.runAsync(() => env.groupSettings.get('team')), isNull);
+    await finish(tester, env);
+  });
+
   testApp('turning on agent forwarding for inheriting connections asks first', (tester) async {
     final env = await open(
       tester,

@@ -591,7 +591,10 @@ class JumpHop {
       }
       // Validated like any host: a hop's name ends up in Known Hosts.
       final named = isSavedName != null && isSavedName(host);
-      if ((!named && Validators.sshHost(host) != null) || port < 1 || port > 65535) {
+      if ((!named && Validators.sshHost(host) != null) ||
+          (user != null && Validators.sshUsername(user) != null) ||
+          port < 1 ||
+          port > 65535) {
         throw FormatException('Invalid jump host "$s"');
       }
       hops.add(JumpHop(host, port, user));

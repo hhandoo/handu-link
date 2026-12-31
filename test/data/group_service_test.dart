@@ -219,5 +219,89 @@ void main() {
       expect(e.executionPolicy, ExecutionPolicy.standard);
       expect(env.secrets.debugValues.values, isNot(contains('pw-9')));
     });
+
+    test('keeping values keeps the variables of every group above', () async {
+      await service.save(
+        GroupDefaults(
+          groupId: top,
+          username: 'top-user',
+          envVars: [
+            ConnectionEnvVar(id: const Uuid().v4(), name: 'FROM_TOP', value: 'top'),
+            ConnectionEnvVar(id: const Uuid().v4(), name: 'BOTH', value: 'top'),
+          ],
+        ),
+        app,
+      );
+      await service.save(
+        GroupDefaults(
+          groupId: team,
+          envVars: [
+            ConnectionEnvVar(id: const Uuid().v4(), name: 'BOTH', value: 'team'),
+            ConnectionEnvVar(id: const Uuid().v4(), name: 'OWN', value: 'team'),
+          ],
+        ),
+        app,
+      );
+      Map<String, String> vars(ConnectionProfile c) => {for (final v in c.envVars) v.name: v.value};
+      const all = {'FROM_TOP': 'top', 'BOTH': 'team', 'OWN': '1'};
+      expect(vars(await effective(member.id)), all);
+
+      await service.deleteGroup(team, keepValues: true, app: app);
+      expect(vars(await effective(member.id)), all);
+      final stored = (await env.connections.getById(member.id))!;
+      expect(stored.inheritedFields, contains(InheritableField.envVars), reason: 'still takes those of Top');
+      expect(vars(stored), {'OWN': '1', 'BOTH': 'team'});
+    });
+
+    test('deleting the outer group copies only what a nearer group does not set', () async {
+      await service.save(
+        GroupDefaults(
+          groupId: top,
+          envVars: [
+            ConnectionEnvVar(id: const Uuid().v4(), name: 'FROM_TOP', value: 'top'),
+            ConnectionEnvVar(id: const Uuid().v4(), name: 'DB_PASSWORD', value: 'not used'),
+          ],
+        ),
+        app,
+      );
+      await service.deleteGroup(top, keepValues: true, app: app);
+      final stored = (await env.connections.getById(member.id))!;
+      expect(stored.envVars.map((v) => v.name), ['OWN', 'FROM_TOP']);
+      final e = await effective(member.id);
+      expect(e.envVars.firstWhere((v) => v.name == 'DB_PASSWORD').secret, isTrue, reason: 'still the team value');
+    });
+  });
+
+  group('moving a group', () {
+    test('says which connections change, a proxy included', () async {
+      final other = const Uuid().v4();
+      await env.groups.upsert(ConnectionGroup(id: other, name: 'Other'));
+      await env.proxies.upsert(
+        NetworkProxy(id: 'px', name: 'Tor', host: '127.0.0.1', port: 9050, createdAt: now, updatedAt: now),
+      );
+      await env.groupSettings.save(GroupDefaults(groupId: top, proxyId: 'px'));
+      await add('inherits', group: team, inherits: {InheritableField.proxy, InheritableField.port});
+      await add('own-values', group: team);
+      final impact = await service.previewMove(team, other, app);
+      expect(impact.map((i) => i.field), [InheritableField.proxy]);
+      expect(impact.single.connections, ['inherits']);
+      // Setting another proxy on the group is an impact as well.
+      final set = await service.previewImpact(null, GroupDefaults(groupId: team, proxyId: 'gone'), app);
+      expect(set.map((i) => i.field), [InheritableField.proxy]);
+
+      await service.moveGroup(team, other, app);
+      expect((await env.groups.getAll()).firstWhere((g) => g.id == team).parentId, other);
+    });
+
+    test('a move into itself, or one that makes a jump loop, is refused', () async {
+      final other = const Uuid().v4();
+      await env.groups.upsert(ConnectionGroup(id: other, name: 'Other'));
+      final web = await add('web', group: team, inherits: {InheritableField.jump});
+      final bastion = await add('bastion', jump: web.id);
+      await env.groupSettings.save(GroupDefaults(groupId: other, jumpHostId: bastion.id));
+      await expectLater(service.moveGroup(team, other, app), throwsA(isA<AppException>()));
+      await expectLater(service.moveGroup(top, team, app), throwsA(isA<AppException>()));
+      expect((await env.groups.getAll()).firstWhere((g) => g.id == team).parentId, top);
+    });
   });
 }

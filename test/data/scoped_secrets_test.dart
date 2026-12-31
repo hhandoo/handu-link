@@ -46,6 +46,29 @@ void main() {
     expect(() => SecretScope.group('g').envRef('a.b'), throwsArgumentError);
   });
 
+  test('variables whose record cannot be saved leave the secrets as they were', () async {
+    final scope = SecretScope.connection(conn);
+    final saved = await env.vault.saveEnvVars(scope, const [
+      ConnectionEnvVar(id: 'tok', name: 'API_TOKEN', value: 'hunter2', secret: true),
+      ConnectionEnvVar(id: 'old', name: 'OLD', value: 'keep-me', secret: true),
+    ]);
+    final before = env.secrets.debugValues;
+    const next = [
+      ConnectionEnvVar(id: 'tok', name: 'API_TOKEN', value: 'changed', secret: true),
+      ConnectionEnvVar(id: 'new', name: 'NEW', value: 'fresh', secret: true),
+    ];
+    await expectLater(
+      env.vault.withEnvVars<void>(scope, next, previous: saved, save: (_) async => throw StateError('disk full')),
+      throwsStateError,
+    );
+    expect(env.secrets.debugValues, before);
+
+    final stored = await env.vault.withEnvVars(scope, next, previous: saved, save: (vars) async => vars);
+    expect(stored.map((v) => v.value), ['', '']);
+    expect(await env.vault.envValues(scope, stored), {'API_TOKEN': 'changed', 'NEW': 'fresh'});
+    expect(await env.vault.readEnvSecret(scope, 'old'), isNull);
+  });
+
   test('saving keeps secret values in the store only, and a masked value keeps the saved one', () async {
     final scope = SecretScope.connection(conn);
     final saved = await env.vault.saveEnvVars(scope, const [

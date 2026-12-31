@@ -188,6 +188,7 @@ class _QuickConnectFormState extends ConsumerState<QuickConnectForm> {
     final user =
         parsed.user ?? (settings.defaultUsername.isNotEmpty ? settings.defaultUsername : PlatformInfo.localUserName);
     if (user.isEmpty) return setState(() => _error = 'Add the user name in front, for example root@${parsed.host}.');
+    if (Validators.sshUsername(user) case final error?) return setState(() => _error = error);
     if (_auth == AuthMethod.publicKey && _keyId == null) return setState(() => _error = 'Select a key.');
     setState(() {
       _error = null;

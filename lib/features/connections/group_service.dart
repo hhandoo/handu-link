@@ -51,19 +51,31 @@ class GroupService {
   /// offered, a looser command policy, agent forwarding turned on, a
   /// changed startup command, a changed jump.
   Future<List<GroupImpact>> previewImpact(GroupDefaults? before, GroupDefaults after, AppSettings app) async {
-    final all = await connections.getAll();
-    final groupList = await groups.getAll();
-    final byId = {for (final g in groupList) g.id: g};
+    final byId = {for (final g in await groups.getAll()) g.id: g};
     final current = {for (final d in await settings.getAll()) d.groupId: d};
-    final next = {...current, after.groupId: after};
+    return _impact(app, before: (byId, current), after: (byId, {...current, after.groupId: after}));
+  }
+
+  /// [previewImpact] for moving the group [groupId] under [parentId] (null
+  /// for the top level).
+  Future<List<GroupImpact>> previewMove(String groupId, String? parentId, AppSettings app) async {
+    final byId = {for (final g in await groups.getAll()) g.id: g};
+    final current = {for (final d in await settings.getAll()) d.groupId: d};
+    return _impact(app, before: (byId, current), after: (_moved(byId, groupId, parentId), current));
+  }
+
+  static Map<String, ConnectionGroup> _moved(Map<String, ConnectionGroup> byId, String groupId, String? parentId) => {
+    ...byId,
+    groupId: ?byId[groupId]?.copyWith(parentId: () => parentId),
+  };
+
+  Future<List<GroupImpact>> _impact(AppSettings app, {required _Tree before, required _Tree after}) async {
     const resolver = ConnectionSettingsResolver();
-    final out = <GroupImpact>[];
     final changed = <InheritableField, List<String>>{};
-    for (final c in all) {
+    for (final c in await connections.getAll()) {
       if (c.inheritedFields.isEmpty || c.groupId == null) continue;
-      if (!ConnectionSettingsResolver.ancestry(c.groupId!, byId).contains(after.groupId)) continue;
-      final was = resolver.resolve(c, groups: byId, defaults: current, appDefaults: app);
-      final now = resolver.resolve(c, groups: byId, defaults: next, appDefaults: app);
+      final was = resolver.resolve(c, groups: before.$1, defaults: before.$2, appDefaults: app);
+      final now = resolver.resolve(c, groups: after.$1, defaults: after.$2, appDefaults: app);
       void note(InheritableField f, bool risky) {
         if (risky && c.inheritedFields.contains(f)) changed.putIfAbsent(f, () => []).add(c.name);
       }
@@ -76,20 +88,20 @@ class GroupService {
       note(InheritableField.agentForwarding, now.agentForwarding.allowsMoreThan(was.agentForwarding));
       note(InheritableField.startupCommand, now.startupCommand != was.startupCommand);
       note(InheritableField.jump, now.jumpHostId != was.jumpHostId || now.proxyJump != was.proxyJump);
+      note(InheritableField.proxy, now.proxyId != was.proxyId);
     }
-    for (final MapEntry(key: f, value: names) in changed.entries) {
-      out.add(
+    return [
+      for (final MapEntry(key: f, value: names) in changed.entries)
         GroupImpact(f, switch (f) {
           InheritableField.login => 'A different password or key is offered to their servers.',
           InheritableField.executionPolicy => 'Commands from the app are allowed more freely.',
           InheritableField.agentForwarding => 'Their servers may use the keys in your SSH agent.',
           InheritableField.startupCommand => 'A different command runs when a terminal opens.',
           InheritableField.jump => 'They are reached through a different jump host.',
+          InheritableField.proxy => 'They are reached through a different proxy, or without one.',
           _ => f.label,
         }, names),
-      );
-    }
-    return out;
+    ];
   }
 
   static bool _looser(ExecutionPolicy now, ExecutionPolicy was) {
@@ -103,16 +115,29 @@ class GroupService {
 
   /// Why [after] cannot be saved, or null: a jump host chain that loops once
   /// the group's jump applies.
-  Future<String?> jumpLoop(GroupDefaults after, AppSettings app) async {
-    final all = await connections.getAll();
-    final byId = {for (final g in await groups.getAll()) g.id: g};
-    final next = {for (final d in await settings.getAll()) d.groupId: d, after.groupId: after};
+  Future<String?> jumpLoop(GroupDefaults after, AppSettings app) async => _loop(await connections.getAll(), (
+    {for (final g in await groups.getAll()) g.id: g},
+    {for (final d in await settings.getAll()) d.groupId: d, after.groupId: after},
+  ), app);
+
+  /// Whether [profile], saved as it is, would reach its server through a
+  /// chain of saved jump hosts that loops, group settings applied.
+  Future<bool> connectionJumpLoop(ConnectionProfile profile, AppSettings app) async {
+    final all = {for (final c in await connections.getAll()) c.id: c, profile.id: profile};
+    final tree = (
+      {for (final g in await groups.getAll()) g.id: g},
+      {for (final d in await settings.getAll()) d.groupId: d},
+    );
+    return _loop(all.values, tree, app, from: profile.id) != null;
+  }
+
+  static String? _loop(Iterable<ConnectionProfile> all, _Tree tree, AppSettings app, {String? from}) {
     const resolver = ConnectionSettingsResolver();
     final jumps = {
-      for (final c in all) c.id: resolver.resolve(c, groups: byId, defaults: next, appDefaults: app).jumpHostId,
+      for (final c in all) c.id: resolver.resolve(c, groups: tree.$1, defaults: tree.$2, appDefaults: app).jumpHostId,
     };
     final names = {for (final c in all) c.id: c.name};
-    for (final start in jumps.keys) {
+    for (final start in from == null ? jumps.keys : [from]) {
       final seen = <String>{start};
       var cur = jumps[start];
       while (cur != null) {
@@ -126,22 +151,39 @@ class GroupService {
     return null;
   }
 
+  /// Moves the group [groupId] under [parentId], or to the top level.
+  /// Refuses a move into itself, or one that makes a jump loop.
+  Future<void> moveGroup(String groupId, String? parentId, AppSettings app) async {
+    final all = await groups.getAll();
+    final group = all.where((g) => g.id == groupId).firstOrNull;
+    if (group == null) throw AppException(FailureKind.notFound, 'The group no longer exists.');
+    if (parentId != null && (parentId == groupId || GroupTree(all).wouldCycle(groupId, parentId))) {
+      throw AppException(FailureKind.validation, 'A group cannot be moved into itself.');
+    }
+    final byId = {for (final g in all) g.id: g};
+    final defaults = {for (final d in await settings.getAll()) d.groupId: d};
+    final saved = await connections.getAll();
+    if (_loop(saved, (_moved(byId, groupId, parentId), defaults), app) case final loop?
+        when _loop(saved, (byId, defaults), app) == null) {
+      throw AppException(FailureKind.validation, loop);
+    }
+    await groups.upsert(group.copyWith(parentId: () => parentId));
+  }
+
   /// Saves [defaults] for its group, with secret variable values in the
   /// credential store under the group. Refuses a jump loop.
   Future<GroupDefaults> save(GroupDefaults defaults, AppSettings app, {GroupDefaults? previous}) async {
     if (await jumpLoop(defaults, app) case final loop?) throw AppException(FailureKind.validation, loop);
-    var d = defaults;
-    if (d.envVars case final vars?) {
-      final stored = await vault.saveEnvVars(
-        SecretScope.group(d.groupId),
-        vars,
-        previous: previous?.envVars ?? const [],
-      );
-      d = d.copyWith(envVars: () => stored);
-    } else if (previous?.envVars case final old? when old.isNotEmpty) {
-      await vault.saveEnvVars(SecretScope.group(d.groupId), const [], previous: old);
-    }
-    await settings.save(d);
+    final d = await vault.withEnvVars(
+      SecretScope.group(defaults.groupId),
+      defaults.envVars ?? const [],
+      previous: previous?.envVars ?? const [],
+      save: (stored) async {
+        final d = defaults.envVars == null ? defaults : defaults.copyWith(envVars: () => stored);
+        await settings.save(d);
+        return d;
+      },
+    );
     final group = (await groups.getAll()).where((g) => g.id == d.groupId).firstOrNull;
     await activity?.record(
       ActivityCategory.configuration,
@@ -184,7 +226,8 @@ class GroupService {
   /// parent. With [keepValues] (the default choice) each connection keeps
   /// the values it got from this group: they are copied into the
   /// connection, secret variables too, and it stops inheriting those
-  /// fields. Without it, connections take their new parent's settings.
+  /// fields (variables that other groups above it set still come from
+  /// them). Without it, connections take their new parent's settings.
   Future<void> deleteGroup(String groupId, {required bool keepValues, required AppSettings app}) async {
     if (keepValues) {
       final mine = await settings.get(groupId);
@@ -193,13 +236,15 @@ class GroupService {
         final all = {for (final d in await settings.getAll()) d.groupId: d};
         for (final c in await members(groupId)) {
           if (c.inheritedFields.isEmpty) continue;
-          // Fields whose value comes from this group now.
+          // Fields whose value comes from this group now. Variables merge
+          // from every group above, so they are looked at one by one.
           final from = <InheritableField>{
             for (final f in c.inheritedFields)
-              if (_nearest(f, c.groupId!, byId, all)?.groupId == groupId) f,
+              if (f != InheritableField.envVars && _nearest(f, c.groupId!, byId, all)?.groupId == groupId) f,
           };
-          if (from.isEmpty) continue;
-          await _keep(c, from, mine, byId, all, app);
+          final takesVars = c.inheritedFields.contains(InheritableField.envVars) && mine.sets(InheritableField.envVars);
+          if (from.isEmpty && !takesVars) continue;
+          await _keep(c, from, takesVars ? mine : null, byId, all, app);
         }
       }
     }
@@ -219,10 +264,12 @@ class GroupService {
     return null;
   }
 
+  /// Copies the values [c] gets from the group being deleted: [fields], and
+  /// the variables of [variables] when that is not null.
   Future<void> _keep(
     ConnectionProfile c,
     Set<InheritableField> fields,
-    GroupDefaults group,
+    GroupDefaults? variables,
     Map<String, ConnectionGroup> byId,
     Map<String, GroupDefaults> all,
     AppSettings app,
@@ -231,33 +278,55 @@ class GroupService {
     // The values as used now, for the fields this group gives; everything
     // else as the connection stores it.
     final now = resolver.resolve(
-      c.copyWith(inheritedFields: fields.difference({InheritableField.envVars})),
+      c.copyWith(inheritedFields: fields),
       groups: byId,
       defaults: all,
       appDefaults: app,
     );
-    var kept = now.copyWith(inheritedFields: c.inheritedFields.difference(fields), envVars: c.envVars);
-    if (fields.contains(InheritableField.envVars)) {
-      // The group's variables become the connection's own, secret values
-      // copied into its scope; its own of the same name still win.
-      final own = {for (final v in c.envVars) v.name};
-      final added = <ConnectionEnvVar>[];
-      for (final v in group.envVars ?? const <ConnectionEnvVar>[]) {
-        if (own.contains(v.name)) continue;
-        if (!v.secret) {
-          added.add(ConnectionEnvVar(id: const Uuid().v4(), name: v.name, value: v.value));
-          continue;
-        }
-        final value = await vault.readEnvSecret(SecretScope.group(group.groupId), v.id);
-        if (value == null || !SecretScope.isUsableId(c.id)) continue;
-        added.add(ConnectionEnvVar(id: const Uuid().v4(), name: v.name, value: value, secret: true));
-      }
-      final merged = [...c.envVars, ...added].take(ConnectionEnvVar.maxCount).toList();
-      final stored = SecretScope.isUsableId(c.id)
-          ? await vault.saveEnvVars(SecretScope.connection(c.id), merged, previous: c.envVars)
-          : merged;
-      kept = kept.copyWith(envVars: stored);
+    final kept = now.copyWith(
+      inheritedFields: c.inheritedFields.difference(fields),
+      envVars: c.envVars,
+      updatedAt: DateTime.now(),
+    );
+    if (variables == null) {
+      await connections.upsert(kept);
+      return;
     }
-    await connections.upsert(kept.copyWith(updatedAt: DateTime.now()));
+    // The variables in use that come from this group become the
+    // connection's own, secret values copied into its scope. One that a
+    // nearer group or the connection sets itself is not in use.
+    final used = resolver.resolveDetailed(c, groups: byId, defaults: all, appDefaults: app).envVarGroups;
+    final added = <ConnectionEnvVar>[];
+    for (final v in variables.envVars ?? const <ConnectionEnvVar>[]) {
+      if (used[v.id] != variables.groupId) continue;
+      if (!v.secret) {
+        added.add(ConnectionEnvVar(id: const Uuid().v4(), name: v.name, value: v.value));
+        continue;
+      }
+      final value = await vault.readEnvSecret(SecretScope.group(variables.groupId), v.id);
+      if (value == null || !SecretScope.isUsableId(c.id)) continue;
+      added.add(ConnectionEnvVar(id: const Uuid().v4(), name: v.name, value: value, secret: true));
+    }
+    final others = ConnectionSettingsResolver.ancestry(
+      c.groupId!,
+      byId,
+    ).any((id) => id != variables.groupId && (all[id]?.sets(InheritableField.envVars) ?? false));
+    final next = kept.copyWith(
+      inheritedFields: others ? null : kept.inheritedFields.difference({InheritableField.envVars}),
+    );
+    final merged = [...c.envVars, ...added].take(ConnectionEnvVar.maxCount).toList();
+    if (!SecretScope.isUsableId(c.id)) {
+      await connections.upsert(next.copyWith(envVars: merged));
+      return;
+    }
+    await vault.withEnvVars(
+      SecretScope.connection(c.id),
+      merged,
+      previous: c.envVars,
+      save: (stored) => connections.upsert(next.copyWith(envVars: stored)),
+    );
   }
 }
+
+/// The groups by id, and their settings by group id.
+typedef _Tree = (Map<String, ConnectionGroup>, Map<String, GroupDefaults>);
