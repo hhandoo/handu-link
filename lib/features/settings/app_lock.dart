@@ -14,6 +14,7 @@ import 'package:shadcn_flutter/shadcn_flutter.dart';
 import '../../app/configuration/app_identity.dart';
 import '../../app/providers.dart';
 import '../../app/theme/app_theme.dart';
+import '../../app/unsaved_edits.dart';
 import '../../core/errors/app_exception.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/platform/app_window.dart';
@@ -668,6 +669,21 @@ class _LockScreenState extends ConsumerState<_LockScreen> {
                   Semantics(header: true, child: const Text('${AppIdentity.name} is locked').large().semiBold()),
                   const SizedBox(height: Space.xs),
                   ...missing ? _missingPassphrase() : _passphraseForm(),
+                  ValueListenableBuilder<bool>(
+                    valueListenable: ref.watch(unsavedEditsProvider).asking,
+                    builder: (_, asking, _) => !asking
+                        ? const SizedBox.shrink()
+                        : Padding(
+                            padding: const EdgeInsets.only(top: Space.sm),
+                            child: Semantics(
+                              liveRegion: true,
+                              child: const Text(
+                                'A file has changes that are not saved. Unlock to save them or quit.',
+                                textAlign: TextAlign.center,
+                              ).small(),
+                            ),
+                          ),
+                  ),
                   if (_error != null) ...[
                     const SizedBox(height: Space.sm),
                     Semantics(
