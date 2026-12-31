@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -97,6 +98,7 @@ Future<void> showCommandPalette(BuildContext context, WidgetRef ref) async {
     hasTerminal: hasTerminal,
     desktopWindow: AppWindow.hasDesktopWindow,
     sidebarToggles: sidebarToggles,
+    terminalShown: router.state.matchedLocation == AppDestination.terminal.path,
   );
 
   final entries = <PaletteEntry>[
@@ -205,8 +207,19 @@ class _PaletteViewState extends State<_PaletteView> {
     return scored.take(60).map((e) => e.$1).toList();
   }
 
+  /// The focus stays in the field while the arrows move the selection, so a
+  /// screen reader is told which row that is.
+  void _announce() {
+    final text = _results.isEmpty ? 'No matches' : _describe(_results[_index]);
+    unawaited(SemanticsService.sendAnnouncement(View.of(context), text, Directionality.of(context)));
+  }
+
+  static String _describe(PaletteEntry e) =>
+      [e.title, ?e.subtitle, ?e.detail, e.category, if (e.shortcut?.isNotEmpty ?? false) e.shortcut!].join(', ');
+
   void _move(int delta) {
     if (_results.isEmpty) return;
+    final before = _index;
     setState(() => _index = (_index + delta).clamp(0, _results.length - 1));
     final offset = _index * _rowHeight;
     if (offset < _scroll.offset) {
@@ -214,6 +227,7 @@ class _PaletteViewState extends State<_PaletteView> {
     } else if (offset + _rowHeight > _scroll.offset + _scroll.position.viewportDimension) {
       _scroll.jumpTo(offset + _rowHeight - _scroll.position.viewportDimension);
     }
+    if (_index != before) _announce();
   }
 
   void _submit() {
@@ -265,10 +279,13 @@ class _PaletteViewState extends State<_PaletteView> {
                   autofocus: true,
                   placeholder: const Text('Type a command, connection or snippet…'),
                   features: const [InputFeature.leading(Icon(LucideIcons.search, size: 15))],
-                  onChanged: (q) => setState(() {
-                    _results = _filter(q);
-                    _index = 0;
-                  }),
+                  onChanged: (q) {
+                    setState(() {
+                      _results = _filter(q);
+                      _index = 0;
+                    });
+                    _announce();
+                  },
                   onSubmitted: (_) => _submit(),
                 ),
               ),
@@ -300,66 +317,73 @@ class _PaletteViewState extends State<_PaletteView> {
                           onHover: (_) {
                             if (_index != i) setState(() => _index = i);
                           },
-                          child: GestureDetector(
+                          child: Semantics(
+                            button: true,
+                            selected: active,
+                            label: _describe(e),
                             onTap: () => Navigator.of(context).pop(e),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: Space.md),
-                              decoration: BoxDecoration(
-                                color: active ? cs.muted : null,
-                                borderRadius: BorderRadius.circular(theme.radiusMd),
-                              ),
-                              child: Row(
-                                children: [
-                                  // The accent marks the selected row only.
-                                  Icon(
-                                    e.icon,
-                                    size: 15,
-                                    color: active ? AppTheme.accentText(context) : cs.mutedForeground,
-                                  ),
-                                  const SizedBox(width: Space.md),
-                                  Expanded(
-                                    child: Row(
-                                      children: [
-                                        Flexible(
-                                          child: Text(
-                                            e.title,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 14,
-                                              color: cs.foreground,
-                                              fontWeight: active ? FontWeight.w500 : FontWeight.w400,
-                                            ),
-                                          ),
-                                        ),
-                                        if (e.subtitle != null) ...[
-                                          const SizedBox(width: Space.sm),
+                            excludeSemantics: true,
+                            child: GestureDetector(
+                              onTap: () => Navigator.of(context).pop(e),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: Space.md),
+                                decoration: BoxDecoration(
+                                  color: active ? cs.muted : null,
+                                  borderRadius: BorderRadius.circular(theme.radiusMd),
+                                ),
+                                child: Row(
+                                  children: [
+                                    // The accent marks the selected row only.
+                                    Icon(
+                                      e.icon,
+                                      size: 15,
+                                      color: active ? AppTheme.accentText(context) : cs.mutedForeground,
+                                    ),
+                                    const SizedBox(width: Space.md),
+                                    Expanded(
+                                      child: Row(
+                                        children: [
                                           Flexible(
                                             child: Text(
-                                              e.subtitle!,
+                                              e.title,
                                               overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
-                                                fontFamily: monoFont,
-                                                fontSize: 12,
-                                                color: cs.mutedForeground,
+                                                fontSize: 14,
+                                                color: cs.foreground,
+                                                fontWeight: active ? FontWeight.w500 : FontWeight.w400,
                                               ),
                                             ),
                                           ),
+                                          if (e.subtitle != null) ...[
+                                            const SizedBox(width: Space.sm),
+                                            Flexible(
+                                              child: Text(
+                                                e.subtitle!,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontFamily: monoFont,
+                                                  fontSize: 12,
+                                                  color: cs.mutedForeground,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                          if (e.detail != null) ...[
+                                            const SizedBox(width: Space.sm),
+                                            Flexible(
+                                              child: Text(e.detail!, overflow: TextOverflow.ellipsis).xSmall().muted(),
+                                            ),
+                                          ],
                                         ],
-                                        if (e.detail != null) ...[
-                                          const SizedBox(width: Space.sm),
-                                          Flexible(
-                                            child: Text(e.detail!, overflow: TextOverflow.ellipsis).xSmall().muted(),
-                                          ),
-                                        ],
-                                      ],
+                                      ),
                                     ),
-                                  ),
-                                  if (e.shortcut != null && e.shortcut!.isNotEmpty) ...[
-                                    KeyHint(e.shortcut!),
-                                    const SizedBox(width: Space.sm),
+                                    if (e.shortcut != null && e.shortcut!.isNotEmpty) ...[
+                                      KeyHint(e.shortcut!),
+                                      const SizedBox(width: Space.sm),
+                                    ],
+                                    Text(e.category).xSmall().muted(),
                                   ],
-                                  Text(e.category).xSmall().muted(),
-                                ],
+                                ),
                               ),
                             ),
                           ),
