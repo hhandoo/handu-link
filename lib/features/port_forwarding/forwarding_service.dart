@@ -100,7 +100,9 @@ class ForwardingService extends ChangeNotifier {
   }
 
   /// Whether the forward was running when its SSH connection was lost, and
-  /// was not stopped or started since.
+  /// has not been stopped or come up again since. A restart that failed (the
+  /// server may still hold the port for the lost connection) keeps it, for
+  /// the next connection.
   bool wasLost(String ruleId) => _lost.contains(ruleId);
 
   /// Whether two local listeners on the same port get in each other's way:
@@ -143,7 +145,6 @@ class ForwardingService extends ChangeNotifier {
     final problems = rule.validate();
     if (problems.isNotEmpty) throw AppException(FailureKind.validation, problems.join(' '));
     if (isRunning(rule.id)) return;
-    _lost.remove(rule.id);
     final fwd = ActiveForward(rule);
     final conflict = _forwards.values.where(
       (f) => f.rule.id != rule.id && isRunning(f.rule.id) && sameListener(f.rule, rule),
@@ -180,6 +181,7 @@ class ForwardingService extends ChangeNotifier {
         return;
       }
       fwd.status = ForwardStatus.active;
+      _lost.remove(rule.id);
       _log.event('Forward started', {'type': rule.type.name, 'bind': '${rule.bindHost}:${fwd.boundPort}'});
       _record(fwd, 'forward_started', ActivityOutcome.success, 'Started forward "${rule.displayName}"');
       connection.closed.then((failure) {
@@ -292,9 +294,25 @@ class ForwardingService extends ChangeNotifier {
       incoming: incoming,
       channel: channel,
       // Out is towards the server, for every type.
-      onSent: (n) => fwd.bytesOut += n,
-      onReceived: (n) => fwd.bytesIn += n,
+      onSent: (n) {
+        fwd.bytesOut += n;
+        _progress();
+      },
+      onReceived: (n) {
+        fwd.bytesIn += n;
+        _progress();
+      },
     );
+  }
+
+  final _sinceProgress = Stopwatch()..start();
+
+  /// Shows a running transfer's byte counts, about once a second. The end of
+  /// a connection shows the final ones.
+  void _progress() {
+    if (_sinceProgress.elapsedMilliseconds < 1000) return;
+    _sinceProgress.reset();
+    notifyListeners();
   }
 
   Future<void> _startLocal(ActiveForward fwd, SSHClient client) => _listen(fwd, (socket) async {

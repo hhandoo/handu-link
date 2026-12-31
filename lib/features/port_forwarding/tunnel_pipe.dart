@@ -4,9 +4,6 @@ import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 
-/// How long a finished tunnel waits for the server to close the channel.
-const _closeGrace = Duration(seconds: 30);
-
 /// Copies bytes both ways between [socket] (whose input is [incoming]) and
 /// [channel] until both directions have ended, then closes both.
 ///
@@ -64,8 +61,9 @@ Future<void> pipeTunnel({
   socket.done.ignore();
   try {
     await Future.wait([send(), receive()]);
-    // The last bytes may still wait for the server's window.
-    if (!broken) await channel.done.timeout(_closeGrace, onTimeout: () {});
+    // The last bytes may still wait for the server's window, for as long as
+    // the destination takes to read. The channel is done once they are sent.
+    if (!broken) await channel.done;
   } finally {
     channel.destroy();
     socket.destroy();

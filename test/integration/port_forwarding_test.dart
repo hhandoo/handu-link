@@ -264,6 +264,21 @@ void main() {
     await sub.cancel();
   }, timeout: const Timeout(Duration(minutes: 3)));
 
+  test('byte counts are shown while a transfer runs', () async {
+    final server = await serve((s) {
+      final timer = Timer.periodic(const Duration(milliseconds: 100), (_) => s.add([1]));
+      s.listen((_) {}, onDone: timer.cancel, onError: (Object _) => timer.cancel());
+    });
+    final port = await start(await connect(), rule(ForwardType.local, to: server.port));
+    final client = await _Socks.open(port);
+    await client.read(1);
+    var shown = 0;
+    service.addListener(() => shown = service.statusOf('r')?.bytesIn ?? shown);
+    unawaited(client.read(1000).then((_) {}, onError: (Object _) {}));
+    await _until(() => shown > 1);
+    client.socket.destroy();
+  });
+
   test('a big upload waits for a slow server, and arrives whole', () async {
     const total = 64 * 1024 * 1024;
     final gate = Completer<void>();
@@ -407,6 +422,35 @@ void main() {
       await env.manager.connect(t, ScriptedInteraction());
       await _until(() => service.isRunning('a'));
       expect(service.isRunning('b'), isFalse);
+    });
+
+    test('one that could not come back with the next connection tries again with the one after', () async {
+      final r = rule(ForwardType.remote, id: 'a');
+      await env.forwards.upsert(r);
+      final t = target(profileId: 'c', port: link.port);
+      final first = await env.manager.connect(t, ScriptedInteraction());
+      await service.start(r, first);
+      link.cut();
+      await first.closed;
+      await _until(() => service.wasLost('a'));
+      // The server frees the port when it notices; something else has it then.
+      late ServerSocket taken;
+      for (var i = 0; ; i++) {
+        try {
+          taken = await ServerSocket.bind('127.0.0.1', r.bindPort);
+          break;
+        } on SocketException {
+          if (i > 100) rethrow;
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+      }
+      final second = await env.manager.connect(t, ScriptedInteraction());
+      await _until(() => service.statusOf('a')!.error?.contains('refused to listen') ?? false);
+      expect(service.wasLost('a'), isTrue);
+      await taken.close();
+      await second.close();
+      await env.manager.connect(t, ScriptedInteraction());
+      await _until(() => service.isRunning('a') && !service.wasLost('a'));
     });
 
     test('a forward whose connection the user closed stays stopped', () async {

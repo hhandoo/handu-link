@@ -188,6 +188,7 @@ class _RuleRow extends ConsumerWidget {
     final running = s?.status == ForwardStatus.active;
     final starting = s?.status == ForwardStatus.starting;
     final failed = s?.status == ForwardStatus.failed;
+    final waiting = failed && ref.read(forwardingServiceProvider).wasLost(rule.id);
     final (color, state) = switch (s?.status) {
       ForwardStatus.active => (StatusColors.online, 'Running'),
       ForwardStatus.starting => (StatusColors.connecting, 'Starting'),
@@ -226,11 +227,19 @@ class _RuleRow extends ConsumerWidget {
                       onPressed: profile == null ? null : () => startForward(context, ref, rule),
                       child: const Text('Start'),
                     ),
+                  if (waiting) ...[
+                    const SizedBox(width: Space.xs),
+                    IconAction(
+                      icon: LucideIcons.x,
+                      tooltip: 'Do not start again',
+                      onPressed: () => ref.read(forwardingServiceProvider).stop(rule.id),
+                    ),
+                  ],
                   const SizedBox(width: Space.xs),
                   IconAction(
                     icon: LucideIcons.pencil,
-                    tooltip: running ? 'Stop the rule to edit it' : 'Edit',
-                    onPressed: running ? null : () => ForwardingPage._edit(context, ref, existing: rule),
+                    tooltip: running || starting ? 'Stop the rule to edit it' : 'Edit',
+                    onPressed: running || starting ? null : () => ForwardingPage._edit(context, ref, existing: rule),
                   ),
                   IconAction(
                     icon: LucideIcons.trash2,
