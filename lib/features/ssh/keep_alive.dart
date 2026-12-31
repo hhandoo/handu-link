@@ -22,8 +22,19 @@ class CountingSocket implements SSHSocket {
   StreamSink<List<int>> get sink => _inner.sink;
   @override
   Future<void> get done => _inner.done;
+
+  /// The SSH library waits for neither [close] nor its failure, so a server
+  /// that hangs up at once would leave an unhandled "broken pipe" here. The
+  /// failure itself is not lost: [done] and [stream] report it.
   @override
-  Future<void> close() => _inner.close();
+  Future<void> close() async {
+    try {
+      await _inner.close();
+    } on Object {
+      _inner.destroy();
+    }
+  }
+
   @override
   void destroy() => _inner.destroy();
   @override
