@@ -34,6 +34,13 @@ class ConnectionManager {
   final _changes = StreamController<List<SshConnection>>.broadcast();
   final _pending = <String, (SshTarget, Future<SshConnection>)>{};
 
+  /// Ids of the connections [shared] opened.
+  final _pooled = <String>{};
+
+  /// Whether [connection] was opened with [connect] by itself, as terminals
+  /// do, and not for SFTP, a forward or the app's own commands.
+  bool openedForTerminal(SshConnection connection) => !_pooled.contains(connection.id);
+
   List<SshConnection> get active => List.unmodifiable(_active.values);
   Stream<List<SshConnection>> get changes => _changes.stream;
 
@@ -70,8 +77,17 @@ class ConnectionManager {
     SshInteraction interaction, {
     ConnectCancellation? cancellation,
     ConnectProgress? onProgress,
+  }) => _connect(target, interaction, cancellation: cancellation, onProgress: onProgress);
+
+  Future<SshConnection> _connect(
+    SshTarget target,
+    SshInteraction interaction, {
+    ConnectCancellation? cancellation,
+    ConnectProgress? onProgress,
+    bool pooled = false,
   }) async {
     final connection = await connector.connect(target, interaction, cancellation: cancellation, onProgress: onProgress);
+    if (pooled) _pooled.add(connection.id);
     _register(connection);
     if (target.profileId != null) {
       await connections.recordConnected(target.profileId!, DateTime.now());
@@ -95,7 +111,7 @@ class ConnectionManager {
       final pending = _pending[profileId];
       if (pending != null && sameRoute(pending.$1, pooled)) return pending.$2;
     }
-    final future = connect(pooled, interaction, onProgress: onProgress);
+    final future = _connect(pooled, interaction, onProgress: onProgress, pooled: true);
     if (profileId != null) {
       _pending[profileId] = (pooled, future);
       future.whenComplete(() {
@@ -110,6 +126,7 @@ class ConnectionManager {
     _emit();
     connection.closed.then((failure) async {
       _active.remove(connection.id);
+      _pooled.remove(connection.id);
       _emit();
       final target = connection.target;
       final lost = connection.closedByUser ? null : failure;

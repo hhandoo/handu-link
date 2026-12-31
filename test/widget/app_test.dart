@@ -8,6 +8,7 @@ import 'package:handu_link/shared/dialogs/app_dialogs.dart';
 import 'package:handu_link/app/app.dart';
 import 'package:handu_link/app/providers.dart';
 import 'package:handu_link/app/router.dart';
+import 'package:handu_link/features/port_forwarding/forwarding_service.dart';
 import 'package:handu_link/features/settings/ui/settings_page.dart';
 import 'package:handu_link/core/platform/platform_info.dart';
 import 'package:handu_link/domain/entities/entities.dart';
@@ -147,6 +148,31 @@ void main() {
     expectNoOverflow(tester);
     await finish(tester, env);
   });
+
+  for (final (name, size) in [('desktop', const Size(1280, 800)), ('phone', const Size(390, 844))]) {
+    testApp('$name: a forward waiting for its server can be called off', (tester) async {
+      final service = _LostForward();
+      final env = await pumpApp(
+        tester,
+        size: size,
+        location: '/forwarding',
+        overrides: [forwardingServiceProvider.overrideWith((ref) => service)],
+        before: (env) async {
+          await env.connections.upsert(
+            ConnectionProfile(id: 'c', name: 'srv', host: 'srv.example', username: 'u', createdAt: at, updatedAt: at),
+          );
+          await env.forwards.upsert(service.rule);
+        },
+      );
+      expect(find.text('gone'), findsOneWidget);
+      expect(find.text('Start'), findsOneWidget);
+      expectNoOverflow(tester);
+      await tester.tap(find.byWidgetPredicate((w) => w is IconAction && w.tooltip == 'Do not start again'));
+      await settle(tester);
+      expect(service.stopped, ['f']);
+      await finish(tester, env);
+    });
+  }
 
   testApp('the editor sets which commands the app may run on a server', (tester) async {
     final env = await pumpApp(tester, data: true, location: '/connections?id=c1');
@@ -340,4 +366,28 @@ void main() {
     expect(find.textContaining('is locked'), findsNothing);
     await finish(tester, env);
   });
+}
+
+/// One rule whose connection was lost.
+class _LostForward extends ForwardingService {
+  final rule = PortForwardRule(
+    id: 'f',
+    connectionId: 'c',
+    type: ForwardType.dynamic,
+    bindPort: 1080,
+    autoStart: true,
+    createdAt: DateTime(2026),
+  );
+  final stopped = <String>[];
+
+  @override
+  ActiveForward? statusOf(String ruleId) => ActiveForward(rule)
+    ..status = ForwardStatus.failed
+    ..error = 'gone';
+
+  @override
+  bool wasLost(String ruleId) => true;
+
+  @override
+  Future<void> stop(String ruleId) async => stopped.add(ruleId);
 }

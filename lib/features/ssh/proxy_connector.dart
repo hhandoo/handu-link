@@ -1,12 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 
 import '../../core/errors/app_exception.dart';
 import '../../domain/entities/network_proxy.dart';
+import 'handshake_reader.dart';
 
 /// Opens the TCP connection of a route's first hop through a saved
 /// SOCKS5 or HTTP CONNECT proxy, and hands back a socket the SSH layer
@@ -104,7 +104,7 @@ class SocketProxyConnector implements ProxyConnector {
         hint: 'Check that the proxy is running and that its address and port are right.',
       );
     }
-    final reader = _HandshakeReader(socket);
+    final reader = HandshakeReader(socket, peer: 'The proxy');
     final left = timeout - watch.elapsed;
     try {
       final exchange = proxy.type == ProxyType.socks5
@@ -122,7 +122,7 @@ class SocketProxyConnector implements ProxyConnector {
   // ------------------------------------------------------------------ SOCKS5
 
   Future<void> _socks5(
-    _HandshakeReader reader,
+    HandshakeReader reader,
     Socket socket,
     NetworkProxy proxy,
     String host,
@@ -229,7 +229,7 @@ class SocketProxyConnector implements ProxyConnector {
   // ------------------------------------------------------------ HTTP CONNECT
 
   Future<void> _httpConnect(
-    _HandshakeReader reader,
+    HandshakeReader reader,
     Socket socket,
     NetworkProxy proxy,
     String host,
@@ -289,141 +289,4 @@ class SocketProxyConnector implements ProxyConnector {
       AppException(FailureKind.network, 'The proxy ${proxy.name} failed: $why.');
 
   static bool _hasControl(String s) => s.codeUnits.any((c) => c < 0x20 || c == 0x7f);
-}
-
-/// Reads the proxy's handshake from the socket, then hands the socket on
-/// with whatever came after the handshake.
-class _HandshakeReader {
-  _HandshakeReader(this._socket) {
-    _sub = _socket.listen(
-      (chunk) {
-        _buffer.add(chunk);
-        _wake();
-      },
-      onError: (Object e) {
-        _error = e;
-        _wake();
-      },
-      onDone: () {
-        _done = true;
-        _wake();
-      },
-    );
-  }
-
-  final Socket _socket;
-  late final StreamSubscription<Uint8List> _sub;
-  final _buffer = BytesBuilder();
-  Completer<void>? _waiting;
-  bool _done = false;
-  Object? _error;
-
-  void _wake() {
-    final w = _waiting;
-    _waiting = null;
-    w?.complete();
-  }
-
-  Future<void> _more() async {
-    if (_error != null) {
-      throw AppException(FailureKind.network, 'The proxy connection failed.', cause: _error);
-    }
-    if (_done) throw AppException(FailureKind.network, 'The proxy closed the connection.');
-    _waiting = Completer<void>();
-    await _waiting!.future;
-  }
-
-  Future<Uint8List> read(int n) async {
-    while (_buffer.length < n) {
-      await _more();
-    }
-    final all = _buffer.takeBytes();
-    _buffer.add(Uint8List.sublistView(all, n));
-    return Uint8List.sublistView(all, 0, n);
-  }
-
-  /// The header up to and including the blank line; null when it grows
-  /// past [max] bytes.
-  Future<String?> readHeader(int max) async {
-    var scanned = 0;
-    while (true) {
-      final bytes = _buffer.toBytes();
-      for (var i = scanned < 3 ? 3 : scanned; i < bytes.length && i < max; i++) {
-        if (bytes[i - 3] == 13 && bytes[i - 2] == 10 && bytes[i - 1] == 13 && bytes[i] == 10) {
-          return latin1.decode(await read(i + 1));
-        }
-      }
-      if (bytes.length >= max) return null;
-      scanned = bytes.length;
-      await _more();
-    }
-  }
-
-  void cancel() => unawaited(_sub.cancel());
-
-  SSHSocket handOver() {
-    _sub.pause();
-    final leftover = _buffer.takeBytes();
-    return _ProxiedSocket(_socket, _sub, leftover, done: _done, error: _error);
-  }
-}
-
-/// The socket to the proxy once it relays to the server: bytes that
-/// arrived with the proxy's reply come first, and pausing the stream
-/// pauses reading from the network (back-pressure).
-class _ProxiedSocket implements SSHSocket {
-  _ProxiedSocket(
-    this._socket,
-    StreamSubscription<Uint8List> sub,
-    Uint8List leftover, {
-    bool done = false,
-    Object? error,
-  }) : _sub = sub {
-    _controller = StreamController<Uint8List>(
-      onListen: () {
-        if (leftover.isNotEmpty) _controller.add(leftover);
-        if (error != null) _controller.addError(error);
-        if (done) {
-          unawaited(_controller.close());
-          return;
-        }
-        _sub
-          ..onData(_controller.add)
-          ..onError(_controller.addError)
-          ..onDone(() => unawaited(_controller.close()))
-          ..resume();
-      },
-      onPause: _sub.pause,
-      onResume: _sub.resume,
-      onCancel: _sub.cancel,
-    );
-  }
-
-  final Socket _socket;
-  final StreamSubscription<Uint8List> _sub;
-  late final StreamController<Uint8List> _controller;
-
-  @override
-  Stream<Uint8List> get stream => _controller.stream;
-
-  @override
-  StreamSink<List<int>> get sink => _socket;
-
-  @override
-  Future<void> get done => _socket.done;
-
-  @override
-  Future<void> close() => _socket.close();
-
-  @override
-  void destroy() {
-    _socket.destroy();
-    unawaited(_sub.cancel());
-  }
-
-  @override
-  Future<void> flush() => _socket.flush();
-
-  @override
-  String toString() => '_ProxiedSocket';
 }

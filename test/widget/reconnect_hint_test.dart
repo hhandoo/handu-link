@@ -115,6 +115,12 @@ void main() {
     expect(a.differsForSession(a.copyWith(startupCommand: 'htop')), isTrue);
     expect(a.differsForSession(a.copyWith(agentForwarding: AgentForwarding.on)), isTrue);
     expect(a.differsForSession(a.copyWith(jumpChain: [opened('jump')])), isTrue);
+    // The password typed for it was saved: the same login. Another is not.
+    SshTarget login(String? credentialId) =>
+        SshTarget(label: 'a', host: 'h', username: 'u', credentialId: credentialId);
+    expect(login(null).differsForSession(login('saved')), isFalse);
+    expect(login('saved').differsForSession(login('other')), isTrue);
+    expect(login('saved').differsForSession(login(null)), isTrue);
     final viaJump = a.copyWith(jumpChain: [opened('jump')]);
     expect(viaJump.differsForSession(a.copyWith(jumpChain: [opened('jump')])), isFalse);
   });

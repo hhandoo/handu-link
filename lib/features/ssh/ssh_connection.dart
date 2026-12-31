@@ -6,12 +6,18 @@ import 'package:logging/logging.dart';
 
 import '../../core/errors/app_exception.dart';
 import '../../core/logging/app_logger.dart';
+import 'keep_alive.dart';
 import 'session_setup_notice.dart';
 import 'ssh_target.dart';
 
 final _log = Logger('ssh.connection');
 
 enum SshConnectionState { connected, disconnected }
+
+/// Closes [client] politely, and cuts the socket when that takes too long: on
+/// a dead line the last bytes never leave, and the socket would stay open.
+void closeClient(SSHClient client) =>
+    client.close().timeout(const Duration(seconds: 5)).catchError((Object _) => client.socket.destroy()).ignore();
 
 /// A live, authenticated SSH connection (plus any jump-host connections it
 /// tunnels through). Many terminals, one SFTP client and port forwards can
@@ -32,8 +38,19 @@ class SshConnection {
     this._environment,
   }) : notices = notices ?? const Stream.empty() {
     client.done.then((_) => _onClosed(null), onError: (Object e) => _onClosed(e));
-    _pingTimer = Timer.periodic(const Duration(seconds: 15), (_) => _measureLatency());
-    unawaited(_measureLatency());
+    _keepAlive = KeepAlive(
+      ping: client.ping,
+      received: () => switch (client.socket) {
+        final CountingSocket s => s.received,
+        _ => 0,
+      },
+      interval: target.keepAlive,
+      onLatency: (latency) {
+        _latency = latency;
+        if (!_latencyController.isClosed) _latencyController.add(latency);
+      },
+      onDead: _lose,
+    );
   }
 
   final String id;
@@ -60,7 +77,7 @@ class SshConnection {
   final _stateController = StreamController<SshConnectionState>.broadcast();
   final _latencyController = StreamController<Duration?>.broadcast();
   final _closed = Completer<AppException?>();
-  Timer? _pingTimer;
+  late final KeepAlive _keepAlive;
   Duration? _latency;
   SshConnectionState _state = SshConnectionState.connected;
   Future<SftpClient>? _sftp;
@@ -69,9 +86,13 @@ class SshConnection {
 
   SshConnectionState get state => _state;
   Stream<SshConnectionState> get states => _stateController.stream;
-  bool get isConnected => _state == SshConnectionState.connected;
 
-  /// Round-trip time of the last keep-alive request.
+  /// Usable now. False from the moment it starts closing, so nobody is
+  /// handed a connection that is about to go.
+  bool get isConnected => _state == SshConnectionState.connected && !_closing;
+
+  /// Round-trip time of the last keep-alive request; null while one goes
+  /// unanswered. With keep-alive off it is measured once, after connecting.
   Duration? get latency => _latency;
   Stream<Duration?> get latencyChanges => _latencyController.stream;
 
@@ -141,16 +162,19 @@ class SshConnection {
     }
   }
 
-  Future<void> _measureLatency() async {
+  /// Nothing comes back from the server any more: the connection counts as
+  /// lost now, not when the system gives up on it, which can take a quarter
+  /// of an hour.
+  void _lose() {
     if (!isConnected) return;
-    final sw = Stopwatch()..start();
-    try {
-      await client.ping().timeout(const Duration(seconds: 10));
-      _latency = sw.elapsed;
-    } on Object {
-      _latency = null;
-    }
-    if (!_latencyController.isClosed) _latencyController.add(_latency);
+    _onClosed(
+      AppException(
+        FailureKind.disconnected,
+        'The server stopped answering.',
+        hint: 'It did not answer ${_keepAlive.maxUnanswered} keep-alive messages in a row.',
+      ),
+    );
+    closeClient(client);
   }
 
   Future<void> close() async {
@@ -163,10 +187,8 @@ class SshConnection {
     } on Object {
       // The connection is going away regardless.
     }
-    unawaited(client.close());
-    for (final j in jumpClients.reversed) {
-      unawaited(j.close());
-    }
+    closeClient(client);
+    jumpClients.reversed.forEach(closeClient);
   }
 
   /// Ends the connection when the app quits: tells the server it is going
@@ -189,10 +211,8 @@ class SshConnection {
   void _onClosed(Object? error) {
     if (_state == SshConnectionState.disconnected) return;
     _state = SshConnectionState.disconnected;
-    _pingTimer?.cancel();
-    for (final j in jumpClients.reversed) {
-      unawaited(j.close());
-    }
+    _keepAlive.stop();
+    jumpClients.reversed.forEach(closeClient);
     final failure = _closing
         ? null
         : error == null

@@ -17,6 +17,8 @@ import '../../shared/layout.dart';
 import '../../shared/widgets/common.dart';
 import '../../shared/widgets/responsive.dart';
 import '../../shared/widgets/skeleton.dart';
+import 'host_key_dialog.dart';
+import 'trusted_keys.dart';
 
 class KnownHostsPage extends ConsumerStatefulWidget {
   const KnownHostsPage({super.key});
@@ -115,6 +117,24 @@ class _KnownHostsPageState extends ConsumerState<KnownHostsPage> {
     }
   }
 
+  Future<void> _add([({String host, int port})? at]) => showAppDialog<void>(
+    context,
+    (_) => at == null ? const HostKeyDialog() : HostKeyDialog(host: at.host, port: at.port),
+  );
+
+  Future<void> _revoke(KnownHost h) async {
+    final ok = await confirmDialog(
+      context,
+      title: 'Mark this key as revoked?',
+      message:
+          'Use this when the server\'s private key may have been stolen. The key is refused from then on, whichever '
+          'server presents it, and nobody is asked.',
+      confirmLabel: 'Revoke',
+      destructive: true,
+    );
+    if (ok && mounted) await guarded(context, () => ref.read(trustedKeysProvider).revoke(h));
+  }
+
   @override
   Widget build(BuildContext context) {
     final async = ref.watch(knownHostsProvider);
@@ -144,6 +164,12 @@ class _KnownHostsPageState extends ConsumerState<KnownHostsPage> {
               leading: const Icon(LucideIcons.download, size: 14),
               onPressed: _import,
               child: const Text('Import known_hosts'),
+            ),
+            OutlineButton(
+              size: ButtonSize.small,
+              leading: const Icon(LucideIcons.plus, size: 14),
+              onPressed: _add,
+              child: const Text('Add key'),
             ),
           ],
         ),
@@ -191,6 +217,7 @@ class _KnownHostsPageState extends ConsumerState<KnownHostsPage> {
                   itemBuilder: (context, i) {
                     final h = list[i];
                     final hashed = h.hostPattern.startsWith('|1|');
+                    final single = h.revoked ? null : singleHostOf(h);
                     return Container(
                       padding: const EdgeInsets.symmetric(vertical: Space.md),
                       decoration: BoxDecoration(
@@ -209,16 +236,29 @@ class _KnownHostsPageState extends ConsumerState<KnownHostsPage> {
                             tooltip: 'Copy fingerprint',
                             onPressed: () => copyText(context, h.fingerprint, 'Fingerprint copied'),
                           ),
+                          if (single != null)
+                            IconAction(
+                              icon: LucideIcons.replace,
+                              tooltip: 'Replace key',
+                              onPressed: () => _add(single),
+                            ),
+                          if (!h.revoked)
+                            IconAction(
+                              icon: LucideIcons.shieldOff,
+                              tooltip: 'Mark as revoked',
+                              onPressed: () => _revoke(h),
+                            ),
                           IconAction(
                             icon: LucideIcons.trash2,
-                            tooltip: 'Remove trusted key',
+                            tooltip: h.revoked ? 'Remove revoked key' : 'Remove trusted key',
                             onPressed: () async {
                               final ok = await confirmDialog(
                                 context,
-                                title: 'Remove this trusted key?',
-                                message:
-                                    'The next connection to ${hashed ? 'this host' : h.hostPattern} will ask you to verify '
-                                    'its ${h.keyType} key again.',
+                                title: h.revoked ? 'Remove this revoked key?' : 'Remove this trusted key?',
+                                message: h.revoked
+                                    ? 'The key is no longer refused. A server that presents it can be trusted again.'
+                                    : 'The next connection to ${hashed ? 'this host' : h.hostPattern} will ask you to verify '
+                                          'its ${h.keyType} key again.',
                                 confirmLabel: 'Remove',
                                 destructive: true,
                               );
