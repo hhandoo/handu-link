@@ -5,6 +5,7 @@ import 'package:handu_link/domain/entities/entities.dart';
 import 'package:handu_link/domain/services/ssh_config_parser.dart';
 import 'package:handu_link/domain/services/ssh_key_codec.dart';
 import 'package:handu_link/features/connections/ssh_config_importer.dart';
+import 'package:handu_link/features/credentials/credential_vault.dart';
 import 'package:path/path.dart' as p;
 
 import '../support/test_env.dart';
@@ -38,6 +39,29 @@ void main() {
     expect(result.created, 1);
     expect(result.keysImported, 0);
     expect(result.warnings.where((w) => w.contains('network share')), hasLength(2));
+  });
+
+  test('variables are kept, secret-looking ones in the credential store only', () async {
+    final parsed = parse('Host a\n User me\n SetEnv LANG=C.UTF-8 API_TOKEN=hunter2 1BAD=x\n');
+    final result = await importer.import(await importer.candidates(parsed), settings: const AppSettings());
+    final c = (await env.connections.getAll()).single;
+    expect(c.envVars.map((v) => (v.name, v.value, v.secret)), [('LANG', 'C.UTF-8', false), ('API_TOKEN', '', true)]);
+    expect(await env.vault.envValues(SecretScope.connection(c.id), c.envVars), {
+      'LANG': 'C.UTF-8',
+      'API_TOKEN': 'hunter2',
+    });
+    expect(result.warnings.single, contains('1BAD'));
+    expect(result.warnings.single, isNot(contains('=x')));
+  });
+
+  test('times the app cannot use take a value it can', () async {
+    final parsed = parse(
+      'Host none\n User me\n ConnectTimeout 0\nHost long\n User me\n ConnectTimeout 1h\n ServerAliveInterval 2h\n',
+    );
+    await importer.import(await importer.candidates(parsed), settings: const AppSettings(connectTimeoutSeconds: 20));
+    final all = {for (final c in await env.connections.getAll()) c.name: c};
+    expect(all['none']!.connectTimeoutSeconds, 20);
+    expect((all['long']!.connectTimeoutSeconds, all['long']!.keepAliveSeconds), (300, 3600));
   });
 
   test('a forward on all interfaces is imported with a warning', () async {
