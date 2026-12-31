@@ -1,90 +1,11 @@
 import 'dart:async';
-import 'dart:collection';
-import 'dart:io';
 
-import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path/path.dart' as p;
 
 import '../../core/errors/app_exception.dart';
+import 'folder_walk.dart';
 
-/// One entry as the size walk sees it: metadata only, links not followed.
-class SizeWalkEntry {
-  const SizeWalkEntry({required this.name, required this.kind, this.size = 0});
-  final String name;
-  final SizeWalkKind kind;
-  final int size;
-}
-
-enum SizeWalkKind { file, directory, symlink, other }
-
-/// Lists one folder for a size walk. Implementations never follow links and
-/// never open a file: only the listing's metadata is used.
-abstract interface class SizeWalkSource {
-  Future<List<SizeWalkEntry>> listForSize(String dir);
-  String join(String dir, String name);
-}
-
-/// Reads a remote folder over SFTP. One `READDIR` round trip per folder,
-/// no `stat` per entry: the listing already carries type and size.
-class SftpSizeWalkSource implements SizeWalkSource {
-  SftpSizeWalkSource(this.client);
-  final SftpClient client;
-
-  @override
-  Future<List<SizeWalkEntry>> listForSize(String dir) async {
-    final names = await client.listdir(dir);
-    return [
-      for (final n in names)
-        if (n.filename != '.' && n.filename != '..' && !n.filename.contains('/') && n.filename.isNotEmpty)
-          SizeWalkEntry(
-            name: n.filename,
-            kind: n.attr.isSymbolicLink
-                ? SizeWalkKind.symlink
-                : n.attr.isDirectory
-                ? SizeWalkKind.directory
-                : n.attr.isFile
-                ? SizeWalkKind.file
-                : SizeWalkKind.other,
-            size: n.attr.size ?? 0,
-          ),
-    ];
-  }
-
-  @override
-  String join(String dir, String name) => p.posix.join(dir, name);
-}
-
-/// Reads a local folder. `followLinks: false`, so a link is reported as a
-/// link and never walked into.
-class LocalSizeWalkSource implements SizeWalkSource {
-  const LocalSizeWalkSource();
-
-  @override
-  Future<List<SizeWalkEntry>> listForSize(String dir) async {
-    final out = <SizeWalkEntry>[];
-    await for (final e in Directory(dir).list(followLinks: false)) {
-      final name = p.basename(e.path);
-      if (e is Link) {
-        out.add(SizeWalkEntry(name: name, kind: SizeWalkKind.symlink));
-      } else if (e is Directory) {
-        out.add(SizeWalkEntry(name: name, kind: SizeWalkKind.directory));
-      } else if (e is File) {
-        int size;
-        try {
-          size = (await e.stat()).size;
-        } on FileSystemException {
-          size = 0;
-        }
-        out.add(SizeWalkEntry(name: name, kind: SizeWalkKind.file, size: size));
-      }
-    }
-    return out;
-  }
-
-  @override
-  String join(String dir, String name) => p.join(dir, name);
-}
+export 'folder_walk.dart';
 
 enum DirectorySizeStatus {
   running('Calculating'),
@@ -159,13 +80,6 @@ class DirectorySizeResult {
   );
 }
 
-/// Cancels a running calculation.
-class SizeCancellation {
-  bool _cancelled = false;
-  bool get isCancelled => _cancelled;
-  void cancel() => _cancelled = true;
-}
-
 /// Adds up a folder's contents on request.
 ///
 /// * Metadata only: one listing per folder, no file is opened.
@@ -202,12 +116,8 @@ class DirectorySizeCalculator {
     var dirs = 0;
     var links = 0;
     final unreadable = <String>[];
-    final seen = <String>{root};
-    final queue = Queue<(String, int)>()..add((root, 0));
     var lastReport = Duration.zero;
     String? current;
-    var rootFailed = false;
-    Object? rootError;
 
     DirectorySizeResult snapshot(DirectorySizeStatus status, {String? error}) => DirectorySizeResult(
       path: root,
@@ -231,58 +141,28 @@ class DirectorySizeCalculator {
       onProgress(snapshot(DirectorySizeStatus.running));
     }
 
-    Future<void> visit(String dir, int depth) async {
-      current = dir;
-      List<SizeWalkEntry> entries;
-      try {
-        entries = await source.listForSize(dir);
-      } on Object catch (e) {
-        if (dir == root) {
-          rootFailed = true;
-          rootError = e;
-        } else {
-          unreadable.add(dir);
-        }
-        return;
-      }
-      for (final e in entries) {
+    final walk = await FolderWalk(source: source, parallel: parallel, maxDepth: maxDepth).run(
+      root,
+      cancellation: cancel,
+      unreadable: unreadable,
+      onFolder: (dir) => current = dir,
+      onEntry: (_, e) {
         switch (e.kind) {
-          case SizeWalkKind.file:
+          case SizeWalkKind.file || SizeWalkKind.other:
             files++;
             bytes += e.size;
           case SizeWalkKind.directory:
-            final child = source.join(dir, e.name);
-            if (depth + 1 > maxDepth || !seen.add(child)) {
-              unreadable.add(child);
-              continue;
-            }
             dirs++;
-            queue.add((child, depth + 1));
           case SizeWalkKind.symlink:
             links++;
-          case SizeWalkKind.other:
-            files++;
-            bytes += e.size;
         }
-      }
-      report();
-    }
-
-    final running = <Future<void>>{};
-    while ((queue.isNotEmpty || running.isNotEmpty) && !cancel.isCancelled) {
-      while (queue.isNotEmpty && running.length < parallel) {
-        final (dir, depth) = queue.removeFirst();
-        late final Future<void> f;
-        f = visit(dir, depth).whenComplete(() => running.remove(f));
-        running.add(f);
-      }
-      if (running.isNotEmpty) await Future.any(running);
-    }
-    if (running.isNotEmpty) await Future.wait(running);
+      },
+      onFolderDone: report,
+    );
     watch.stop();
 
-    if (rootFailed) {
-      return snapshot(DirectorySizeStatus.failed, error: AppException.from(rootError!).message);
+    if (walk.rootError != null) {
+      return snapshot(DirectorySizeStatus.failed, error: AppException.from(walk.rootError!).message);
     }
     if (cancel.isCancelled) return snapshot(DirectorySizeStatus.cancelled);
     return snapshot(unreadable.isEmpty ? DirectorySizeStatus.complete : DirectorySizeStatus.incomplete);
