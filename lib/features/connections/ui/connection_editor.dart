@@ -306,7 +306,9 @@ class _ConnectionEditorState extends ConsumerState<ConnectionEditor> {
       final settings = ref.read(settingsProvider);
       final activity = ref.read(activityRecorderProvider);
       final entered = _envVars.value;
-      var credentialId = _auth == AuthMethod.password || _auth == AuthMethod.keyboardInteractive ? _credentialId : null;
+      final credentialId = _auth == AuthMethod.password || _auth == AuthMethod.keyboardInteractive
+          ? _credentialId
+          : null;
       final metadata = <String, String>{
         for (final line in _metadata.text.split('\n'))
           if (line.contains('='))
@@ -354,31 +356,35 @@ class _ConnectionEditorState extends ConsumerState<ConnectionEditor> {
         _revealFirstError();
         return;
       }
+      Future<void> store(String? credentialId) async {
+        profile = profile.copyWith(credentialId: () => credentialId);
+        if (SecretScope.isUsableId(id)) {
+          // Secret values go to the credential store under this connection's
+          // id; the database gets the variables with those values empty.
+          await vault.withEnvVars(
+            SecretScope.connection(id),
+            entered,
+            previous: widget.existing?.envVars ?? const [],
+            save: (stored) => repository.upsert(profile = profile.copyWith(envVars: stored)),
+          );
+        } else {
+          profile = profile.copyWith(envVars: [for (final v in entered.where((v) => !v.secret)) v]);
+          await repository.upsert(profile);
+        }
+      }
+
       if (_auth == AuthMethod.password && _password.text.isNotEmpty && _savePassword) {
         // A saved credential may be shared: change its secret, not its name.
         final shared = (ref.read(credentialsProvider).value ?? const []).where((c) => c.id == credentialId).firstOrNull;
-        final cred = await vault.savePassword(
+        await vault.withPassword(
           existingId: credentialId,
           label: shared?.label ?? name,
           username: shared?.username ?? _user.text.trim(),
           password: _password.text,
-        );
-        // Remembered: a second try after a failure changes this one.
-        credentialId = _credentialId = cred.id;
-      }
-      profile = profile.copyWith(credentialId: () => credentialId);
-      if (SecretScope.isUsableId(id)) {
-        // Secret values go to the credential store under this connection's
-        // id; the database gets the variables with those values empty.
-        await vault.withEnvVars(
-          SecretScope.connection(id),
-          entered,
-          previous: widget.existing?.envVars ?? const [],
-          save: (stored) => repository.upsert(profile = profile.copyWith(envVars: stored)),
+          save: (saved) => store(saved.id),
         );
       } else {
-        profile = profile.copyWith(envVars: [for (final v in entered.where((v) => !v.secret)) v]);
-        await repository.upsert(profile);
+        await store(credentialId);
       }
       await activity.record(
         ActivityCategory.configuration,

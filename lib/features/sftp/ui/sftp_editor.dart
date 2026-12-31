@@ -160,33 +160,33 @@ class _SftpEditorState extends ConsumerState<SftpEditor> {
     if (_saving || !_validate()) return;
     setState(() => _saving = true);
     try {
-      String? credentialId;
+      final repository = ref.read(sftpProfileRepositoryProvider);
+      final activity = ref.read(activityRecorderProvider);
+      var profile = _profile();
       if (_auth == AuthMethod.password && _password.text.isNotEmpty && _savePassword) {
         final shared = (ref.read(credentialsProvider).value ?? const [])
             .where((c) => c.id == _credentialId)
             .firstOrNull;
         final name = _name.text.trim().isEmpty ? _host.text.trim() : _name.text.trim();
-        final cred = await ref
+        await ref
             .read(credentialVaultProvider)
-            .savePassword(
+            .withPassword(
               existingId: _credentialId,
               label: shared?.label ?? name,
               username: shared?.username ?? _user.text.trim(),
               password: _password.text,
+              save: (saved) => repository.upsert(profile = _profile(credentialId: saved.id)),
             );
-        credentialId = cred.id;
+      } else {
+        await repository.upsert(profile);
       }
-      final profile = _profile(credentialId: credentialId);
-      await ref.read(sftpProfileRepositoryProvider).upsert(profile);
-      await ref
-          .read(activityRecorderProvider)
-          .record(
-            ActivityCategory.configuration,
-            widget.existing == null ? 'sftp_server_added' : 'sftp_server_updated',
-            outcome: ActivityOutcome.success,
-            summary: '${widget.existing == null ? 'Added' : 'Changed'} the SFTP server "${profile.name}"',
-            target: profile.address,
-          );
+      await activity.record(
+        ActivityCategory.configuration,
+        widget.existing == null ? 'sftp_server_added' : 'sftp_server_updated',
+        outcome: ActivityOutcome.success,
+        summary: '${widget.existing == null ? 'Added' : 'Changed'} the SFTP server "${profile.name}"',
+        target: profile.address,
+      );
       if (mounted) Navigator.of(context).pop(profile);
     } on Object catch (e) {
       if (mounted) showError(context, e, title: 'Could not save');
