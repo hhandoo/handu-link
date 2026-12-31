@@ -424,53 +424,55 @@ class _SftpPageState extends ConsumerState<SftpPage> {
           decoration: BoxDecoration(
             border: Border(bottom: BorderSide(color: theme.colorScheme.border)),
           ),
-          child: Row(
-            children: [
-              SizedBox(width: 320, child: chooser),
-              const SizedBox(width: Space.xs),
-              add,
-              manage,
-              const SizedBox(width: Space.md),
-              if (connecting) ...[
-                const CircularProgressIndicator(size: 14),
-                const SizedBox(width: Space.sm),
-                const Text('Connecting…', style: TextStyle(fontSize: 14)),
+          child: LayoutBuilder(
+            builder: (context, box) => Row(
+              children: [
+                SizedBox(width: 320, child: chooser),
+                const SizedBox(width: Space.xs),
+                add,
+                manage,
                 const SizedBox(width: Space.md),
-                OutlineButton(size: ButtonSize.small, onPressed: _disconnect, child: const Text('Cancel')),
-              ] else if (connected) ...[
-                Expanded(
-                  child: Row(
-                    children: [
-                      const StatusDot(color: StatusColors.online, size: 7, semanticLabel: 'Connected'),
-                      const SizedBox(width: Space.sm),
-                      Flexible(
-                        child: Text(
-                          session.connection!.target.address,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontFamily: monoFont,
-                            fontSize: 12,
-                            color: theme.colorScheme.mutedForeground,
+                if (connecting) ...[
+                  const CircularProgressIndicator(size: 14),
+                  const SizedBox(width: Space.sm),
+                  const Text('Connecting…', style: TextStyle(fontSize: 14)),
+                  const SizedBox(width: Space.md),
+                  OutlineButton(size: ButtonSize.small, onPressed: _disconnect, child: const Text('Cancel')),
+                ] else if (connected) ...[
+                  Expanded(
+                    child: Row(
+                      children: [
+                        const StatusDot(color: StatusColors.online, size: 7, semanticLabel: 'Connected'),
+                        const SizedBox(width: Space.sm),
+                        Flexible(
+                          child: Text(
+                            session.connection!.target.address,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: monoFont,
+                              fontSize: 12,
+                              color: theme.colorScheme.mutedForeground,
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: Space.sm),
-                      OutlineButton(size: ButtonSize.small, onPressed: _disconnect, child: const Text('Disconnect')),
-                    ],
+                        const SizedBox(width: Space.sm),
+                        OutlineButton(size: ButtonSize.small, onPressed: _disconnect, child: const Text('Disconnect')),
+                      ],
+                    ),
                   ),
-                ),
-              ] else if (session.choice != null)
-                OutlineButton(
-                  size: ButtonSize.small,
-                  onPressed: () => _connect(session.choice!),
-                  child: const Text('Reconnect'),
-                ),
-              const SizedBox(width: Space.lg),
-              // Only where the address keeps enough room beside it.
-              if (connected && MediaQuery.sizeOf(context).width >= 1200)
-                const Text('Drag files between the panes, or in from your file manager').xSmall().muted(),
-            ],
+                ] else if (session.choice != null)
+                  OutlineButton(
+                    size: ButtonSize.small,
+                    onPressed: () => _connect(session.choice!),
+                    child: const Text('Reconnect'),
+                  ),
+                const SizedBox(width: Space.lg),
+                // Only where the address keeps enough room beside it.
+                if (connected && box.maxWidth >= 1000)
+                  const Text('Drag files between the panes, or in from your file manager').xSmall().muted(),
+              ],
+            ),
           ),
         ),
         Expanded(
