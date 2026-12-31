@@ -55,6 +55,7 @@ class SshTarget {
     this.keepAlive = const Duration(seconds: 30),
     this.jumpChain = const [],
     this.startupCommand = '',
+    this.startFolder = '',
     this.terminalProfileId,
     this.tryAgentAndPassword = false,
     this.proxy,
@@ -84,6 +85,11 @@ class SshTarget {
   /// Jump hosts, outermost first.
   final List<SshTarget> jumpChain;
   final String startupCommand;
+
+  /// The folder a terminal opened from the file browser starts in; empty
+  /// for the login folder. It belongs to that terminal, not to the saved
+  /// connection, so it does not count as a change of its settings.
+  final String startFolder;
   final String? terminalProfileId;
 
   /// For hops without a saved profile (ProxyJump strings): offer agent keys
@@ -185,6 +191,7 @@ class SshTarget {
     List<SshEnvVar>? envVars,
     String? Function()? agentKeyFingerprint,
     String? startupCommand,
+    String? startFolder,
     String? Function()? terminalProfileId,
   }) => SshTarget(
     profileId: profileId != null ? profileId() : this.profileId,
@@ -200,6 +207,7 @@ class SshTarget {
     keepAlive: keepAlive,
     jumpChain: jumpChain ?? this.jumpChain,
     startupCommand: startupCommand ?? this.startupCommand,
+    startFolder: startFolder ?? this.startFolder,
     terminalProfileId: terminalProfileId != null ? terminalProfileId() : this.terminalProfileId,
     tryAgentAndPassword: tryAgentAndPassword,
     proxy: proxy != null ? proxy() : this.proxy,

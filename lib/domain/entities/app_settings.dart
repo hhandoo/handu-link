@@ -8,6 +8,17 @@ T _enum<T extends Enum>(List<T> values, Object? v, T fallback) =>
 
 enum ThemePreference { system, dark, light }
 
+/// What the file browser sorts by. Folders always come first.
+enum FileSortKey {
+  name('Name'),
+  size('Size'),
+  modified('Modified'),
+  type('Type');
+
+  const FileSortKey(this.label);
+  final String label;
+}
+
 enum StartupBehavior {
   dashboard('Show dashboard'),
   restoreWorkspace('Restore previous workspace');
@@ -84,6 +95,9 @@ class AppSettings {
     this.sftpConflictPolicy = TransferConflictPolicy.ask,
     this.sftpPreserveTimestamps = true,
     this.sftpShowHiddenFiles = false,
+    this.localShowHiddenFiles = false,
+    this.fileSortKey = FileSortKey.name,
+    this.fileSortDescending = false,
     this.transferConcurrency = 2,
     this.defaultPort = 22,
     this.defaultUsername = '',
@@ -186,6 +200,13 @@ class AppSettings {
 
   /// Show dot files in the file browser by default.
   final bool sftpShowHiddenFiles;
+
+  /// Whether the file browser's local side shows dot files: as last left.
+  final bool localShowHiddenFiles;
+
+  /// The order last chosen in the file browser.
+  final FileSortKey fileSortKey;
+  final bool fileSortDescending;
 
   /// How many transfers run at once; the rest wait in the queue.
   final int transferConcurrency;
@@ -298,6 +319,9 @@ class AppSettings {
     TransferConflictPolicy? sftpConflictPolicy,
     bool? sftpPreserveTimestamps,
     bool? sftpShowHiddenFiles,
+    bool? localShowHiddenFiles,
+    FileSortKey? fileSortKey,
+    bool? fileSortDescending,
     int? transferConcurrency,
     int? defaultPort,
     String? defaultUsername,
@@ -351,6 +375,9 @@ class AppSettings {
     sftpConflictPolicy: sftpConflictPolicy ?? this.sftpConflictPolicy,
     sftpPreserveTimestamps: sftpPreserveTimestamps ?? this.sftpPreserveTimestamps,
     sftpShowHiddenFiles: sftpShowHiddenFiles ?? this.sftpShowHiddenFiles,
+    localShowHiddenFiles: localShowHiddenFiles ?? this.localShowHiddenFiles,
+    fileSortKey: fileSortKey ?? this.fileSortKey,
+    fileSortDescending: fileSortDescending ?? this.fileSortDescending,
     transferConcurrency: transferConcurrency ?? this.transferConcurrency,
     defaultPort: defaultPort ?? this.defaultPort,
     defaultUsername: defaultUsername ?? this.defaultUsername,
@@ -408,6 +435,9 @@ class AppSettings {
     'sftpConflictPolicy': sftpConflictPolicy.name,
     'sftpPreserveTimestamps': sftpPreserveTimestamps,
     'sftpShowHiddenFiles': sftpShowHiddenFiles,
+    'localShowHiddenFiles': localShowHiddenFiles,
+    'fileSortKey': fileSortKey.name,
+    'fileSortDescending': fileSortDescending,
     'transferConcurrency': transferConcurrency,
     'defaultPort': defaultPort,
     'defaultUsername': defaultUsername,
@@ -474,6 +504,9 @@ class AppSettings {
       sftpConflictPolicy: _enum(TransferConflictPolicy.values, j['sftpConflictPolicy'], d.sftpConflictPolicy),
       sftpPreserveTimestamps: b('sftpPreserveTimestamps', d.sftpPreserveTimestamps),
       sftpShowHiddenFiles: b('sftpShowHiddenFiles', d.sftpShowHiddenFiles),
+      localShowHiddenFiles: b('localShowHiddenFiles', d.localShowHiddenFiles),
+      fileSortKey: _enum(FileSortKey.values, j['fileSortKey'], d.fileSortKey),
+      fileSortDescending: b('fileSortDescending', d.fileSortDescending),
       transferConcurrency: i('transferConcurrency', d.transferConcurrency).clamp(1, 8),
       defaultPort: i('defaultPort', d.defaultPort).clamp(1, 65535),
       defaultUsername: (j['defaultUsername'] as String?) ?? d.defaultUsername,

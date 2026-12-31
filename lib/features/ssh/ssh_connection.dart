@@ -120,8 +120,23 @@ class SshConnection {
   }
 
   /// One SFTP subsystem channel per connection, created lazily and shared.
-  Future<SftpClient> sftp() {
+  ///
+  /// The server can end that channel while the connection lives on (its
+  /// sftp-server was killed, or timed out). With [check] the channel is
+  /// tried first and replaced when it no longer answers.
+  Future<SftpClient> sftp({bool check = false}) async {
     _ensureOpen();
+    final cached = _sftp;
+    if (check && cached != null) {
+      try {
+        await (await cached).absolute('.').timeout(const Duration(seconds: 10));
+      } on SftpStatusError {
+        // It answered: the channel works.
+      } on Object {
+        if (identical(_sftp, cached)) _sftp = null;
+        _ensureOpen();
+      }
+    }
     return _sftp ??= client.sftp().catchError((Object e) {
       _sftp = null;
       throw AppException.from(e, action: 'Starting SFTP');

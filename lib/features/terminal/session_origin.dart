@@ -1,3 +1,4 @@
+import '../../core/security/shell.dart';
 import '../../domain/entities/endpoint.dart';
 import '../../domain/protocols/protocol.dart';
 import '../ssh/ssh_target.dart';
@@ -87,7 +88,8 @@ final class SshOrigin extends SessionOrigin {
   @override
   String? get terminalProfileId => target.terminalProfileId;
   @override
-  String get startupCommand => target.startupCommand;
+  String get startupCommand =>
+      [if (target.startFolder.isNotEmpty) changeFolderCommand(target.startFolder), target.startupCommand].join('\n');
   @override
   String get logHost => target.host;
   @override
