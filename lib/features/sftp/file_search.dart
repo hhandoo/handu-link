@@ -42,7 +42,8 @@ bool Function(String name) nameMatcher(String query) {
   final q = query.trim().toLowerCase();
   if (!q.contains('*') && !q.contains('?')) return (name) => name.toLowerCase().contains(q);
   final pattern = RegExp(
-    '^${q.split('').map((c) => switch (c) {
+    // A run of stars means no more than one, and would take far longer.
+    '^${q.replaceAll(RegExp(r'\*+'), '*').split('').map((c) => switch (c) {
       '*' => '.*',
       '?' => '.',
       _ => RegExp.escape(c),

@@ -302,6 +302,14 @@ void main() {
       expect(owner('outside.txt'), before);
       final e = await entry(src, 'tree');
       expect((e.uid, e.gid), (1234, 77));
+
+      // Listed before someone else changed the group: only the owner was
+      // asked for, so theirs stays.
+      Process.runSync('chown', ['1234:88', r('tree')]);
+      await operate(FileOperationKind.owner, src, [
+        e,
+      ], (e, run) => changeOwner(src, e, run, uid: 4321, gid: null, recursive: false));
+      expect(owner('tree'), '4321:88');
     }, skip: _isRoot ? false : 'only root may give files away');
   });
 

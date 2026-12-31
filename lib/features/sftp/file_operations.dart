@@ -222,7 +222,7 @@ class FileOperations extends Notifier<Map<String, FileOperation>> {
         op.kind.action,
         outcome: op.failed > 0
             ? ActivityOutcome.failure
-            : op.stopped
+            : op.stopped && op.done < op.total
             ? ActivityOutcome.cancelled
             : ActivityOutcome.success,
         summary:
@@ -256,7 +256,10 @@ Future<bool> deleteTree(FileSource source, FileEntry entry, OperationRun run) as
 
 Future<bool> _deleteFolder(FileSource source, String path, OperationRun run) async {
   final walker = source.sizeWalker;
-  final entries = await _list(walker, path);
+  final entries = [
+    for (final e in await _list(walker, path))
+      if (!await _hasNoUsableName(source, walker.join(path, e.name))) e,
+  ];
   var all = true;
   final files = [
     for (final e in entries)
@@ -292,12 +295,18 @@ Future<bool> _deleteFolder(FileSource source, String path, OperationRun run) asy
       run.fail(folder, err);
     }
   }
-  // Only once it is empty: deleting it now would take what was left on
-  // purpose or by a refusal.
+  // Only once nothing else is left: deleting it now would take what was
+  // left on purpose or by a refusal.
   if (!all || run.isOver) return false;
   await source.delete(FileEntry(name: path, path: path, isDirectory: true));
   return true;
 }
+
+/// Whether [path] was listed here under a name that does not lead back to
+/// it: one not in UTF-8, common in old archives. It goes with its folder,
+/// which the system deletes without spelling the names out.
+Future<bool> _hasNoUsableName(FileSource source, String path) async =>
+    !source.isRemote && path.contains('\uFFFD') && !await source.exists(path);
 
 /// Sets permissions: [folders] on folders and [files] on files, and with
 /// [recursive] on everything inside the folders too. A link inside a folder
@@ -369,7 +378,9 @@ Future<bool> _changeTree(
     return true;
   }
   if (!recursive || !entry.isDirectory) {
-    await change(entry.path, entry.isDirectory, entry.uid, entry.gid);
+    // The owner is asked for again: the one listed may be out of date, and
+    // half of it is sent back.
+    await change(entry.path, entry.isDirectory, null, null);
     return true;
   }
   final now = await source.stat(entry.path, followLinks: false);

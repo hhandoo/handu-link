@@ -2,11 +2,13 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:handu_link/core/errors/app_exception.dart';
 import 'package:handu_link/core/security/shell.dart';
 import 'package:handu_link/core/utilities/format.dart';
 import 'package:handu_link/domain/entities/entities.dart';
+import 'package:handu_link/features/sftp/file_operations.dart';
 import 'package:handu_link/features/sftp/file_preview.dart';
 import 'package:handu_link/features/sftp/file_search.dart';
 import 'package:handu_link/features/sftp/file_sort.dart';
@@ -181,6 +183,31 @@ void main() {
       await src.delete(broken);
       expect(FileSystemEntity.typeSync(at('broken'), followLinks: false), FileSystemEntityType.notFound);
     }, skip: Platform.isWindows ? 'links need a privilege' : false);
+
+    test('a link to a device is not broken, and the device is not read', () async {
+      Link(at('masked')).createSync('/dev/null');
+      final e = (await src.list(dir.path)).single;
+      expect((e.isBroken, e.isSpecial, e.linkTarget), (false, true, '/dev/null'));
+    }, skip: Platform.isWindows ? 'no devices' : false);
+
+    test('a folder is deleted with names that are not UTF-8 in it', () async {
+      final folder = at('old');
+      Process.runSync('bash', [
+        '-c',
+        r'''mkdir -p "$1/sub"; touch "$1/sub/"$'caf\xe9' "$1/a"; mkfifo "$1/pipe"''',
+        '-',
+        folder,
+      ]);
+      expect(Directory(p.join(folder, 'sub')).listSync(), hasLength(1));
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final op = await container
+          .read(fileOperationsProvider.notifier)
+          .run(FileOperationKind.delete, src, await src.list(dir.path), (e, run) => deleteTree(src, e, run));
+      expect(op!.failures, isEmpty);
+      expect(op.done, 1);
+      expect(Directory(folder).existsSync(), isFalse);
+    }, skip: !Platform.isLinux);
 
     test('special permission bits are set, kept and cleared', () async {
       Directory(at('shared')).createSync();

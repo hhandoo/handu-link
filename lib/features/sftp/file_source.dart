@@ -216,8 +216,10 @@ class LocalFileSource implements FileSource {
     final isLink = e is Link;
     final stat = await FileStat.stat(e.path);
     // FileStat does not throw for what is missing: it reports a size of -1
-    // and a date in 1970. For a listed link, its target is gone.
+    // and a date in 1970. A device is reported the same way (many a service
+    // is switched off with a link to /dev/null), but its path leads somewhere.
     final known = stat.type != FileSystemEntityType.notFound;
+    final device = !known && await _leadsSomewhere(e.path);
     final isDir = stat.type == FileSystemEntityType.directory;
     String? target;
     if (isLink) {
@@ -235,10 +237,19 @@ class LocalFileSource implements FileSource {
       size: isDir || !known ? null : stat.size,
       modified: known ? stat.modified : null,
       mode: Platform.isWindows || !known ? null : stat.mode & 0xFFF,
-      isSpecial: stat.type == FileSystemEntityType.pipe || stat.type == FileSystemEntityType.unixDomainSock,
+      isSpecial: device || stat.type == FileSystemEntityType.pipe || stat.type == FileSystemEntityType.unixDomainSock,
       linkTarget: target,
-      isBroken: isLink && !known,
+      isBroken: isLink && !known && !device,
     );
+  }
+
+  static Future<bool> _leadsSomewhere(String path) async {
+    try {
+      await File(path).resolveSymbolicLinks();
+      return true;
+    } on FileSystemException {
+      return false;
+    }
   }
 
   @override
@@ -247,7 +258,9 @@ class LocalFileSource implements FileSource {
   @override
   Future<FileEntry> stat(String path, {bool followLinks = true}) => _wrap('Opening $path', () async {
     final type = await FileSystemEntity.type(path, followLinks: followLinks);
-    if (type == FileSystemEntityType.notFound) throw AppException(FailureKind.notFound, 'Not found: $path');
+    if (type == FileSystemEntityType.notFound && !await _leadsSomewhere(path)) {
+      throw AppException(FailureKind.notFound, 'Not found: $path');
+    }
     return _entry(type == FileSystemEntityType.link ? Link(path) : File(path));
   });
 
