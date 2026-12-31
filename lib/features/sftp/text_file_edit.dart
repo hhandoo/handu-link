@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
@@ -54,6 +55,10 @@ class EditConflict implements Exception {
   String toString() => 'The file changed since it was opened';
 }
 
+/// The file as a save found it, the checksum of its content, and how much of
+/// it was read for that.
+typedef _Seen = (EditedFile file, String digest, int limit);
+
 /// One text file being edited: where it is and what was last read from or
 /// written to it. Its text is only held in memory, never in a file on this
 /// computer other than the one edited. The source is given to each call, as
@@ -90,8 +95,16 @@ class TextFileEdit {
   /// incomplete.
   bool get isInterrupted => _interrupted;
 
-  /// The temporary file last made, until it is known to be gone.
-  String? _left;
+  /// The temporary files made, until they are known to be gone.
+  final _temps = <String>{};
+
+  /// The old version while it is put aside, on servers that cannot replace a
+  /// file in one step, and the path it belongs at.
+  (String backup, String real)? _aside;
+
+  /// The name the old version may have on the server, when the last save was
+  /// cut off before it was back in its place.
+  String? get asideAt => _aside?.$1;
 
   /// Reads the file at [path]. Throws [NotEditable] when it is no UTF-8 text
   /// of at most [TextContent.maxBytes].
@@ -108,6 +121,8 @@ class TextFileEdit {
     _known = known;
     _sha = _digest(bytes);
     _interrupted = false;
+    // Perhaps another file under the same name.
+    _countLinks(_Place.of(source));
   }
 
   static Future<(EditedFile, Uint8List, TextContent)> _read(_Place place, FileSource source, String path) async {
@@ -147,7 +162,7 @@ class TextFileEdit {
   Future<bool> save(FileSource source, Uint8List bytes, {required AskSaveWay ask, EditConflict? replacing}) async {
     final place = _Place.of(source);
     final real = await place.resolve(path);
-    await _tidy(place, real);
+    await _tidy(place);
     final now = await place.stat(real);
     if (now == null) {
       if (replacing == null || !replacing.isGone) throw const EditConflict();
@@ -158,7 +173,8 @@ class TextFileEdit {
     if (!now.isFile) {
       throw AppException(FailureKind.validation, '${_name(source, path)} is no longer a regular file.');
     }
-    final there = _digest(await place.read(real, _readLimit(now, bytes)));
+    final limit = _readLimit(bytes);
+    final there = _digest(await place.read(real, limit));
     if (there == _digest(bytes)) {
       // Nothing to write; perhaps the last save got through although its
       // connection was lost before the answer came.
@@ -187,7 +203,8 @@ class TextFileEdit {
       );
     }
 
-    if (real != target) _links = null;
+    // Another file, or perhaps one, than that whose names were counted.
+    if (real != target || replacing != null) _links = null;
     if (_links == null) {
       _known = now;
       _countLinks(place);
@@ -198,11 +215,11 @@ class TextFileEdit {
       inPlace = true;
     }
     if (!inPlace) {
-      final way = await _replace(place, real, bytes, now, ask);
+      final way = await _replace(place, real, bytes, (now, there, limit), ask);
       if (way == null) return false;
       inPlace = way == SaveWay.inPlace;
     }
-    if (inPlace) await _writeInPlace(place, real, bytes, now);
+    if (inPlace) await _writeInPlace(place, real, bytes, (now, there, limit));
     await _saved(place, real, bytes);
     return true;
   }
@@ -211,6 +228,7 @@ class TextFileEdit {
   /// file.
   Future<void> saveAs(FileSource source, String newPath, Uint8List bytes) async {
     final place = _Place.of(source);
+    await _tidy(place);
     if (await source.exists(newPath)) {
       throw AppException(FailureKind.validation, '${_name(source, newPath)} already exists.');
     }
@@ -220,18 +238,19 @@ class TextFileEdit {
     _links = Future.value(1);
   }
 
-  /// Removes what a save had to leave when its connection dropped.
+  /// Sees to what a save had to leave when its connection dropped.
   Future<void> cleanUp(FileSource source) async {
-    final left = _left;
-    if (left == null) return;
-    await _remove(_Place.of(source), left);
+    if (_temps.isEmpty && _aside == null) return;
+    try {
+      await _tidy(_Place.of(source));
+    } on Object catch (e) {
+      _log.warn('Could not clean up after a save', error: e);
+    }
   }
 
-  /// More than either version, so that a longer file is seen as another.
-  static int _readLimit(EditedFile now, Uint8List bytes) {
-    final longest = [TextContent.maxBytes, bytes.length].reduce((a, b) => a > b ? a : b);
-    return longest + 1;
-  }
+  /// More than either version, so that a longer file is seen as another. A
+  /// text may have grown past [TextContent.maxBytes] here.
+  int _readLimit(Uint8List bytes) => [TextContent.maxBytes, bytes.length, _known.size].reduce(math.max) + 1;
 
   Future<void> _saved(_Place place, String real, Uint8List bytes) async {
     _sha = _digest(bytes);
@@ -255,23 +274,27 @@ class TextFileEdit {
 
   /// Sees to what an earlier save left: the old version comes back when the
   /// new one never took its place.
-  Future<void> _tidy(_Place place, String real) async {
-    final left = _left;
-    if (left == null) return;
-    final backup = _backup(place, real);
-    if (await place.stat(backup) != null) {
-      await place.stat(real) == null ? await place.rename(backup, real) : await _remove(place, backup);
+  Future<void> _tidy(_Place place) async {
+    if (_aside case (final backup, final real)) {
+      if (await place.stat(backup, followLinks: false) != null) {
+        await place.stat(real, followLinks: false) == null
+            ? await place.rename(backup, real)
+            : await place.remove(backup);
+      }
+      _aside = null;
     }
-    await _remove(place, left);
+    for (final temp in _temps.toList()) {
+      await _remove(place, temp);
+    }
   }
 
   Future<void> _remove(_Place place, String temp) async {
     try {
       await place.remove(temp);
-      if (_left == temp) _left = null;
+      _temps.remove(temp);
     } on Object catch (e) {
       if (_isMissing(e)) {
-        if (_left == temp) _left = null;
+        _temps.remove(temp);
       } else {
         // Private, and found again by the next save.
         _log.warn('Could not remove a temporary file', error: e);
@@ -282,10 +305,11 @@ class TextFileEdit {
   /// Puts a new version in place of the file: [SaveWay.replace] once that is
   /// done, [SaveWay.inPlace] when the user wants the file itself written,
   /// null to leave it.
-  Future<SaveWay?> _replace(_Place place, String real, Uint8List bytes, EditedFile now, AskSaveWay ask) async {
+  Future<SaveWay?> _replace(_Place place, String real, Uint8List bytes, _Seen seen, AskSaveWay ask) async {
+    final (now, _, _) = seen;
     final temp = _temp(place, real);
     try {
-      _left = temp;
+      _temps.add(temp);
       await place.create(temp, bytes);
       await _verify(place, temp, bytes);
       if (!await place.giveAttributes(temp, now)) {
@@ -293,15 +317,27 @@ class TextFileEdit {
         if (way != SaveWay.replace) return way;
         await place.giveMode(temp, now.mode);
       }
-      await _checkStill(place, real, now);
-      await place.replace(temp, real, _backup(place, real));
-      _left = null;
+      await _checkStill(place, real, seen);
+      final backup = _backup(place, real);
+      await place.replace(temp, real, backup, aside: (yes) => _aside = yes ? (backup, real) : null);
+      _temps.remove(temp);
       return SaveWay.replace;
     } on Object catch (e) {
       if (!_isRefused(e)) rethrow;
       return await ask(SaveHurdle.folder) == null ? null : SaveWay.inPlace;
     } finally {
-      if (_left != null) await _remove(place, temp);
+      if (_aside != null) await _bringBack(place);
+      if (_temps.contains(temp)) await _remove(place, temp);
+    }
+  }
+
+  /// After a replacement that failed half way. Tried once more by the next
+  /// save, or when the editor closes, if it does not work now.
+  Future<void> _bringBack(_Place place) async {
+    try {
+      await _tidy(place);
+    } on Object catch (e) {
+      _log.warn('Could not put the old version back yet', error: e);
     }
   }
 
@@ -309,7 +345,7 @@ class TextFileEdit {
   Future<void> _createAt(_Place place, String path, Uint8List bytes, int? mode) async {
     final temp = _temp(place, path);
     try {
-      _left = temp;
+      _temps.add(temp);
       await place.create(temp, bytes);
       await _verify(place, temp, bytes);
       await place.giveMode(temp, mode);
@@ -317,7 +353,7 @@ class TextFileEdit {
         throw AppException(FailureKind.validation, '${printable(place.context.basename(path))} already exists.');
       }
       await place.rename(temp, path);
-      _left = null;
+      _temps.remove(temp);
     } on Object catch (e) {
       if (!_isRefused(e)) rethrow;
       throw AppException(
@@ -326,12 +362,12 @@ class TextFileEdit {
         cause: e,
       );
     } finally {
-      if (_left != null) await _remove(place, temp);
+      if (_temps.contains(temp)) await _remove(place, temp);
     }
   }
 
-  Future<void> _writeInPlace(_Place place, String real, Uint8List bytes, EditedFile now) async {
-    await _checkStill(place, real, now);
+  Future<void> _writeInPlace(_Place place, String real, Uint8List bytes, _Seen seen) async {
+    await _checkStill(place, real, seen);
     _interrupted = true;
     await place.overwrite(real, bytes);
     await _verify(place, real, bytes);
@@ -339,11 +375,13 @@ class TextFileEdit {
 
   /// The questions and the writing take time: whoever changed the file
   /// meanwhile must not lose it.
-  Future<void> _checkStill(_Place place, String real, EditedFile before) async {
+  Future<void> _checkStill(_Place place, String real, _Seen seen) async {
+    final (before, digest, limit) = seen;
     final now = await place.stat(real);
     if (now == null) throw const EditConflict();
-    if (now.size == before.size && now.modified == before.modified) return;
-    throw EditConflict(seen: _digest(await place.read(real, TextContent.maxBytes + 1)));
+    // The content too: SFTP has times in whole seconds only.
+    final there = _digest(await place.read(real, limit));
+    if (now.size != before.size || there != digest) throw EditConflict(seen: there);
   }
 
   Future<void> _verify(_Place place, String path, Uint8List bytes) async {
@@ -450,7 +488,11 @@ abstract class _Place {
   /// Writes over the file's own content.
   Future<void> overwrite(String path, Uint8List bytes);
   Future<void> rename(String from, String to);
-  Future<void> replace(String temp, String target, String backup);
+
+  /// Puts [temp] in the place of [target]. Where that takes two steps,
+  /// [aside] is told before the old version becomes [backup], and once there
+  /// is no such file any more.
+  Future<void> replace(String temp, String target, String backup, {required void Function(bool yes) aside});
   Future<void> remove(String path);
 }
 
@@ -571,20 +613,33 @@ class _RemotePlace extends _Place {
   /// OpenSSH replaces in one step. With other servers the old version is put
   /// aside first, and comes back should the second step fail.
   @override
-  Future<void> replace(String temp, String target, String backup) async {
+  Future<void> replace(String temp, String target, String backup, {required void Function(bool yes) aside}) async {
     try {
       return await rename(temp, target);
     } on SftpStatusError catch (e) {
       if (e.code == SftpStatusCode.permissionDenied) rethrow;
     }
-    await rename(target, backup);
+    aside(true);
+    try {
+      await rename(target, backup);
+    } on SftpStatusError {
+      aside(false);
+      rethrow;
+    }
     try {
       await rename(temp, target);
     } on SftpStatusError {
       await rename(backup, target);
+      aside(false);
       rethrow;
     }
-    await _tried(() => _sftp.remove(backup));
+    try {
+      await remove(backup);
+      aside(false);
+    } on Object catch (e) {
+      // The new version is in place; the old one is looked for again later.
+      _log.warn('Could not remove the old version', error: e);
+    }
   }
 
   @override
@@ -676,7 +731,8 @@ class _LocalPlace extends _Place {
   Future<void> rename(String from, String to) async => File(from).rename(to);
 
   @override
-  Future<void> replace(String temp, String target, String backup) => rename(temp, target);
+  Future<void> replace(String temp, String target, String backup, {required void Function(bool yes) aside}) =>
+      rename(temp, target);
 
   @override
   Future<void> remove(String path) async => File(path).delete();

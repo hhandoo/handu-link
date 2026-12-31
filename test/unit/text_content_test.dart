@@ -65,6 +65,22 @@ void main() {
     expect(utf8.decode(content.encode(text)), 'x\r\ny');
   });
 
+  test('undoing gives lines the ends they had', () {
+    const raw = 'a\r\nb\nc\r\nd\ne\r\n';
+    final content = TextContent.decode(u(raw));
+    final states = ['a\nb\nc\nd\ne\n', 'a\nb\nc\nd!\ne\n', 'a\nc\nd!\ne\n', 'a\n'];
+    final written = <String>[];
+    for (var i = 0; i < states.length; i++) {
+      if (i > 0) content.edited(states[i - 1], states[i]);
+      written.add(utf8.decode(content.encode(states[i])));
+    }
+    for (var i = states.length - 1; i > 0; i--) {
+      content.edited(states[i], states[i - 1]);
+      expect(utf8.decode(content.encode(states[i - 1])), written[i - 1]);
+    }
+    expect(written.first, raw);
+  });
+
   test('what could not be kept exactly is refused', () {
     void refused(List<int> bytes, String why) =>
         expect(() => TextContent.decode(b(bytes)), throwsA(isA<NotEditable>()), reason: why);

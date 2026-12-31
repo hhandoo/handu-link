@@ -56,12 +56,12 @@ void main() {
       if (TransferPartial.isPartial(p.basename(e.path))) e.path,
   ];
 
-  Future<void> addServer(String id, String user) => env.sftpProfiles.upsert(
+  Future<void> addServer(String id, String user, {int? port}) => env.sftpProfiles.upsert(
     SftpProfile(
       id: id,
       name: id,
       host: '127.0.0.1',
-      port: relay.port,
+      port: port ?? relay.port,
       username: user,
       authMethod: AuthMethod.publicKey,
       keyId: keyId,
@@ -248,6 +248,123 @@ void main() {
     expect(leftovers(), isEmpty);
     expect(read('big.conf'), 'old\n');
   });
+
+  test('a change of the same size and time made during the question is not lost', () async {
+    write('a.txt', 'port=1\n');
+    Process.runSync('ln', [r('a.txt'), r('b.txt')]);
+    final src = await connect();
+    final edit = await TextFileEdit.open(src, r('a.txt'));
+    final time = File(r('a.txt')).lastModifiedSync();
+    await expectLater(
+      edit.save(
+        src,
+        encoded(edit, 'port=3\n'),
+        ask: (_) async {
+          File(r('a.txt'))
+            ..writeAsStringSync('port=2\n')
+            ..setLastModifiedSync(time);
+          return SaveWay.inPlace;
+        },
+      ),
+      throwsA(isA<EditConflict>()),
+    );
+    expect(read('a.txt'), 'port=2\n');
+  });
+
+  test('a file put there meanwhile is looked at for hard links again', () async {
+    write('a.txt', 'mine\n');
+    final src = await connect();
+    final edit = await TextFileEdit.open(src, r('a.txt'));
+    // The names are counted after the file was opened.
+    Future<void> counted() => Future<void>.delayed(const Duration(milliseconds: 500));
+    await counted();
+    write('new', 'hers');
+    Process.runSync('ln', [r('new'), r('other-hers')]);
+    File(r('new')).renameSync(r('a.txt'));
+    EditConflict? conflict;
+    try {
+      await edit.save(src, encoded(edit, 'x\n'), ask: unasked);
+    } on EditConflict catch (e) {
+      conflict = e;
+    }
+    expect(await edit.save(src, encoded(edit, 'x\n'), ask: answer(SaveWay.inPlace), replacing: conflict), isTrue);
+    expect(asked, [SaveHurdle.hardLinked]);
+    expect(read('other-hers'), 'x\n');
+
+    write('b.txt', 'mine\n');
+    final second = await TextFileEdit.open(src, r('b.txt'));
+    await counted();
+    File(r('b.txt')).deleteSync();
+    File(r('a.txt')).copySync(r('c.txt'));
+    Process.runSync('ln', [r('c.txt'), r('b.txt')]);
+    await second.reload(src);
+    asked.clear();
+    expect(await second.save(src, encoded(second, 'y\n'), ask: answer(SaveWay.inPlace)), isTrue);
+    expect(asked, [SaveHurdle.hardLinked]);
+    expect(read('c.txt'), 'y\n');
+  });
+
+  test('a text that grew past the limit is still known as its own', () async {
+    write('a.txt', 'small\n');
+    final src = await connect();
+    final edit = await TextFileEdit.open(src, r('a.txt'));
+    expect(await edit.save(src, encoded(edit, 'x' * (TextContent.maxBytes + 5000)), ask: unasked), isTrue);
+    expect(await edit.save(src, encoded(edit, 'small again\n'), ask: unasked), isTrue);
+    expect(read('a.txt'), 'small again\n');
+  });
+
+  test('saving under another name also clears what a cut save left', () async {
+    write('big.conf', 'old\n');
+    final src = await connect();
+    final edit = await TextFileEdit.open(src, r('big.conf'));
+    final cut = relay.cutAfter(upBytes: 60000);
+    final bytes = encoded(edit, 'new line\n' * 12000);
+    await expectLater(edit.save(src, bytes, ask: unasked), throwsA(anything));
+    await cut;
+    expect(leftovers(), hasLength(1));
+    await edit.saveAs(await connect(), r('copy.conf'), bytes);
+    expect(leftovers(), isEmpty);
+  });
+
+  test('on a server that cannot replace in one step, a cut save never costs the file', () async {
+    final plain = await TestSshd.start(
+      extraConfig: ['Match all', 'ForceCommand /usr/lib/openssh/sftp-server -P posix-rename'],
+    );
+    addTearDown(plain.dispose);
+    final wire = await CuttableRelay.start(plain.port);
+    addTearDown(wire.close);
+    final pem = await plain.createClientKey('plain');
+    keyId = (await env.vault.importKey(label: 'plain', privatePem: pem)).id;
+    await addServer('plain', plain.user, port: wire.port);
+
+    write('a.conf', 'old\n', '640');
+    var src = await connect('plain');
+    var edit = await TextFileEdit.open(src, r('a.conf'));
+    // What a whole save takes, to cut inside its last steps.
+    wire.reset();
+    expect(await edit.save(src, encoded(edit, 'new\n'), ask: unasked), isTrue);
+    final whole = wire.up;
+    expect((read('a.conf'), modeOf('a.conf')), ('new\n', '640'));
+    expect(leftovers(), isEmpty);
+
+    var aside = 0;
+    for (var after = whole - 700; after < whole; after += 40) {
+      write('a.conf', 'old\n', '640');
+      src = await connect('plain');
+      edit = await TextFileEdit.open(src, r('a.conf'));
+      final cut = wire.cutAfter(upBytes: after);
+      final saving = edit.save(src, encoded(edit, 'new\n'), ask: unasked).then<Object?>((ok) => ok, onError: (e) => e);
+      if (await saving == true) wire.cut();
+      await cut;
+      if (!File(r('a.conf')).existsSync()) aside++;
+      // Closed without saving again.
+      await edit.cleanUp(await connect('plain'));
+      expect(File(r('a.conf')).existsSync(), isTrue, reason: 'cut after $after of $whole');
+      expect(['old\n', 'new\n'], contains(read('a.conf')));
+      expect(leftovers(), isEmpty, reason: 'cut after $after of $whole');
+    }
+    expect(aside, greaterThan(0), reason: 'some cuts came between the two renames');
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
   test('a read-only file is refused and stays as it is; the text goes under another name', () async {
     write('locked.conf', 'old\n', '444');

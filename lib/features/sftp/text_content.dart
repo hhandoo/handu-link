@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../../core/errors/app_exception.dart';
@@ -92,7 +93,7 @@ class TextContent {
 /// always; or, where they are mixed, one for each line, moved along as the
 /// text is edited.
 class LineEnds {
-  LineEnds._(this._crlf, this._each);
+  LineEnds._(this._crlf, this._each, this._text);
 
   factory LineEnds.of(String raw) {
     final each = <bool>[];
@@ -101,18 +102,27 @@ class LineEnds {
     }
     final crlf = each.where((e) => e).length;
     final most = crlf * 2 > each.length;
-    return LineEnds._(most, crlf == 0 || crlf == each.length ? null : each);
+    return LineEnds._(most, crlf == 0 || crlf == each.length ? null : each, raw.replaceAll('\r\n', '\n'));
   }
 
   /// What most lines end with, and new ones get.
   final bool _crlf;
-  final List<bool>? _each;
+  List<bool>? _each;
+
+  /// The text as it was read, whose ends come back when every change to it
+  /// is undone, and the ends of the texts before the last few changes of
+  /// lines, for undoing (or redoing) those.
+  final String _text;
+  late final List<bool>? _first = _each;
+  final _earlier = <(String, List<bool>)>[];
+  static const _remembered = 20;
 
   LineEnding get ending => _each != null ? LineEnding.mixed : (_crlf ? LineEnding.crlf : LineEnding.lf);
 
   void edited(String before, String after) {
     final each = _each;
     if (each == null || before == after) return;
+    final first = _first!;
     final shorter = before.length < after.length ? before.length : after.length;
     var start = 0;
     while (start < shorter && before.codeUnitAt(start) == after.codeUnitAt(start)) {
@@ -126,12 +136,18 @@ class LineEnds {
     final line = _breaks(before, 0, start);
     final gone = _breaks(before, start, before.length - tail);
     final added = _breaks(after, start, after.length - tail);
+    if (added == 0 && gone == 0) return;
+    final known = after == _text ? first : _earlier.where((e) => e.$1 == after).lastOrNull?.$2;
+    _earlier.add((before, each));
+    if (_earlier.length > _remembered) _earlier.removeAt(0);
     // Lines typed over keep their ends, one for one.
-    if (added > gone) {
-      each.insertAll(line + gone, List.filled(added - gone, _crlf));
-    } else {
-      each.removeRange(line + added, line + gone);
-    }
+    _each =
+        known ??
+        [
+          ...each.take(line + math.min(gone, added)),
+          for (var i = gone; i < added; i++) _crlf,
+          ...each.skip(line + gone),
+        ];
   }
 
   static int _breaks(String text, int from, int to) {

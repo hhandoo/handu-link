@@ -9,6 +9,7 @@ import '../../../app/providers.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../app/unsaved_edits.dart';
 import '../../../core/errors/app_exception.dart';
+import '../../../core/platform/android_bridge.dart';
 import '../../../core/platform/platform_info.dart';
 import '../../../core/utilities/format.dart';
 import '../../../domain/entities/activity_event.dart';
@@ -16,6 +17,7 @@ import '../../../shared/dialogs/app_dialogs.dart';
 import '../../../shared/layout.dart';
 import '../../../shared/widgets/common.dart';
 import '../../../shared/widgets/responsive.dart';
+import '../../settings/app_lock.dart';
 import '../file_source.dart';
 import '../sftp_session.dart';
 import '../text_content.dart';
@@ -120,6 +122,10 @@ class _TextEditorDialogState extends ConsumerState<_TextEditorDialog> {
     super.dispose();
   }
 
+  /// Whether closing would close this editor: not a dialog over it, nor the
+  /// page below while the editor fades out.
+  bool get _isOnTop => ModalRoute.of(context)?.isCurrent ?? false;
+
   // --------------------------------------------------------------- the text
 
   Future<void> _load() async {
@@ -134,7 +140,8 @@ class _TextEditorDialogState extends ConsumerState<_TextEditorDialog> {
         if (mounted) _focus.requestFocus();
       });
     } on NotEditable catch (e) {
-      if (mounted) Navigator.of(context).pop(e);
+      if (!mounted) return;
+      _isOnTop ? Navigator.of(context).pop(e) : setState(() => _loadError = e);
     } on Object catch (e) {
       if (mounted) setState(() => _loadError = AppException.from(e));
     }
@@ -151,6 +158,7 @@ class _TextEditorDialogState extends ConsumerState<_TextEditorDialog> {
       _text.value = TextEditingValue(text: text, selection: const TextSelection.collapsed(offset: 0));
       _setModified();
     });
+    if (_finding) _search();
   }
 
   void _onText() {
@@ -210,8 +218,14 @@ class _TextEditorDialogState extends ConsumerState<_TextEditorDialog> {
     return way;
   }
 
-  /// Saves; true once the file holds the text as it was when asked.
-  Future<bool> _save({EditConflict? replacing}) async =>
+  /// The save under way, with the questions it asks.
+  Future<bool>? _running;
+
+  /// Saves; true once the file holds the text as it was when asked. One
+  /// that is under way is not started again.
+  Future<bool> _save() => _running ??= _saveNow().whenComplete(() => _running = null);
+
+  Future<bool> _saveNow({EditConflict? replacing}) async =>
       !_modified || await _write((edit, source, bytes) => edit.save(source, bytes, ask: _askWay, replacing: replacing));
 
   /// Runs one way of saving at a time, and says and records how it went.
@@ -309,7 +323,7 @@ class _TextEditorDialogState extends ConsumerState<_TextEditorDialog> {
     if (!mounted) return false;
     switch (choice) {
       case _ConflictChoice.overwrite:
-        return _save(replacing: conflict);
+        return _saveNow(replacing: conflict);
       case _ConflictChoice.reload:
         await _reload();
         return false;
@@ -360,7 +374,19 @@ class _TextEditorDialogState extends ConsumerState<_TextEditorDialog> {
 
   // --------------------------------------------------------------- closing
 
+  bool _closing = false;
+
   Future<void> _close() async {
+    if (_closing) return;
+    _closing = true;
+    try {
+      await _askAndClose();
+    } finally {
+      _closing = false;
+    }
+  }
+
+  Future<void> _askAndClose() async {
     if (_modified) {
       final save = await showAppDialog<bool>(
         context,
@@ -372,12 +398,26 @@ class _TextEditorDialogState extends ConsumerState<_TextEditorDialog> {
             OutlineButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Don\'t save')),
             PrimaryButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Save')),
           ],
-          child: const Text('Your changes are lost if you do not save them.').small(),
+          child: Text(
+            [
+              'Your changes are lost if you do not save them.',
+              if (_edit?.asideAt case final aside?)
+                'The last save was cut off, and the old version may still be named "${printable(aside)}". Reconnect '
+                    'before you close to have it put back.',
+            ].join('\n\n'),
+          ).small(),
         ),
       );
       if (save == null || !mounted) return;
-      if (save && (!await _save() || !mounted)) return;
+      if (save) {
+        // One that was started before has an older text.
+        await _running;
+        if (!mounted || _modified && !await _save()) return;
+        // Typed while it was saved.
+        if (!mounted || _modified) return;
+      }
     }
+    if (!_isOnTop) return;
     final source = _reach(ref.read(sftpSessionProvider));
     if (source != null && !_saving) unawaited(_edit?.cleanUp(source));
     Navigator.of(context).pop(_savedOnce);
@@ -499,9 +539,12 @@ class _TextEditorDialogState extends ConsumerState<_TextEditorDialog> {
       ],
     );
     return PopScope(
-      canPop: !_modified,
+      // Always by way of _close, which tells the list what was saved.
+      canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) unawaited(_close());
+        if (didPop) return;
+        // Behind the lock screen, which Back does not answer.
+        unawaited(ref.read(appLockProvider).locked ? AndroidBridge.moveToBackground() : _close());
       },
       child: CallbackShortcuts(
         bindings: {

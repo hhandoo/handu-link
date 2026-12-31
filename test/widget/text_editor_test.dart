@@ -233,6 +233,61 @@ void main() {
     await until(tester, () => modified.evaluate().isEmpty, 'saved');
   });
 
+  testApp('what is typed while the closing save runs is not lost', (tester, env) async {
+    File(at('a')).writeAsStringSync('old');
+    await open(tester, 'a');
+    await tester.enterText(body, 'new');
+    await settle(tester);
+    await press(tester, LogicalKeyboardKey.escape);
+    await tester.tap(find.text('Save').last);
+    for (var i = 0; i < 200 && find.text('Saving…').evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 5));
+    }
+    expect(find.text('Saving…'), findsOneWidget);
+    text(tester).text = 'new and more';
+    await settle(tester);
+    expect(closedWith, isNull);
+    expect((read('a'), text(tester).text), ('new', 'new and more'));
+    expect(modified, findsOneWidget);
+  });
+
+  testApp('closing with Save while a save runs saves what was typed since', (tester, env) async {
+    File(at('a')).writeAsStringSync('old');
+    await open(tester, 'a');
+    await tester.enterText(body, 'new');
+    await settle(tester);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.control);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
+    await tester.pump();
+    text(tester).text = 'newer';
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    // No real time passes here, so the first save is still under way.
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(find.text('Saving…'), findsOneWidget);
+    await tester.tap(find.text('Save').last);
+    await until(tester, () => closedWith != null, 'closed');
+    expect((closedWith, read('a')), (true, 'newer'));
+  });
+
+  testApp('find looks again in a text that was reloaded', (tester, env) async {
+    File(at('a')).writeAsStringSync('${'x' * 500} port');
+    await open(tester, 'a');
+    await press(tester, LogicalKeyboardKey.keyF, hold: LogicalKeyboardKey.control);
+    await tester.enterText(find.byType(TextField).at(find.byType(TextField).evaluate().length - 2), 'port');
+    await settle(tester);
+    text(tester).text = '${text(tester).text}!';
+    File(at('a')).writeAsStringSync('a port');
+    await press(tester, LogicalKeyboardKey.keyS, hold: LogicalKeyboardKey.control);
+    await tap(tester, 'Reload');
+    await press(tester, LogicalKeyboardKey.f3);
+    expect(tester.takeException(), isNull);
+    expect(text(tester).selection, const TextSelection(baseOffset: 2, extentOffset: 6));
+  });
+
   testApp('a refused save says why and keeps the text', (tester, env) async {
     File(at('a')).writeAsStringSync('old');
     Process.runSync('chmod', ['444', at('a')]);
@@ -409,6 +464,10 @@ void main() {
       await press(tester, LogicalKeyboardKey.keyS, hold: LogicalKeyboardKey.control);
       expect(read('a'), 'old', reason: 'its keys do nothing');
 
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(find.textContaining('Save changes to', skipOffstage: false), findsNothing, reason: 'nor does Back');
+
       // Quitting would lose the text: the question waits behind the lock.
       AppExitResponse? answer;
       unawaited(tester.binding.handleRequestAppExit().then((r) => answer = r));
@@ -441,6 +500,15 @@ void main() {
       expectNoOverflow(tester);
       await tap(tester, 'Don\'t save');
       expect(closedWith, isFalse);
+
+      await open(tester, 'a-file-with-a-rather-long-name-for-a-phone.conf');
+      await tester.enterText(body, 'new');
+      await settle(tester);
+      await tap(tester, 'Save');
+      await until(tester, () => modified.evaluate().isEmpty, 'saved');
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(closedWith, isTrue, reason: 'Back tells the list to read the folder again');
     },
     size: const Size(360, 640),
     phone: true,
