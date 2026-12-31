@@ -4,6 +4,7 @@ import 'package:shadcn_flutter/shadcn_flutter.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../core/utilities/format.dart';
+import '../../../shared/layout.dart';
 import '../../../shared/widgets/common.dart';
 import '../file_source.dart';
 
@@ -153,7 +154,10 @@ class _PathBarState extends State<PathBar> {
                     selected: i == crumbs.length - 1,
                     onPressed: () => widget.onOpen(c.path),
                     builder: (context, state) => Container(
-                      constraints: const BoxConstraints(minWidth: Targets.minDesktop, maxWidth: 240),
+                      constraints: BoxConstraints(
+                        minWidth: Layout.isTouch(context) ? Targets.minTouch : Targets.minDesktop,
+                        maxWidth: 240,
+                      ),
                       padding: const EdgeInsets.symmetric(horizontal: Space.xs + 2),
                       decoration: BoxDecoration(
                         color: state.highlight ? cs.muted : null,

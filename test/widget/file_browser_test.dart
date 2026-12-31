@@ -62,6 +62,7 @@ void main() {
     double? width,
     ValueNotifier<int>? token,
     ValueNotifier<bool>? shown,
+    ValueNotifier<FileSource>? sources,
   }) async {
     tester.view
       ..physicalSize = size
@@ -79,7 +80,7 @@ void main() {
           ),
           home: Scaffold(
             child: ListenableBuilder(
-              listenable: Listenable.merge([?token, ?shown]),
+              listenable: Listenable.merge([?token, ?shown, ?sources]),
               builder: (_, _) => shown?.value == false
                   ? const SizedBox.shrink()
                   : Align(
@@ -88,7 +89,7 @@ void main() {
                         width: width,
                         child: FilePane(
                           title: 'Local',
-                          source: src,
+                          source: sources?.value ?? src,
                           refreshToken: token?.value ?? 0,
                           transferLabel: 'Upload',
                           onTransfer: (_) async {},
@@ -512,6 +513,134 @@ void main() {
     expect(measured().status, DirectorySizeStatus.complete);
   });
 
+  testPane('holding the right button on a row opens one menu, the row\'s', (tester) async {
+    write('a.txt');
+    await pump(tester);
+    final press = await tester.startGesture(tester.getCenter(find.text('a.txt')), buttons: kSecondaryButton);
+    await tester.pump(const Duration(milliseconds: 400));
+    await press.up();
+    await settle(tester);
+    expect(find.text('Rename…'), findsOneWidget);
+    expect(find.text('Sort by'), findsNothing);
+  });
+
+  testPane('the house button goes home when the start folder is gone', (tester) async {
+    write('start/a.txt');
+    write('b.txt');
+    await pump(tester, source: _FixedHome(at('start'), userFolder: dir.path));
+    expect(pane(tester).currentDir, at('start'));
+    await tester.tap(find.byIcon(LucideIcons.arrowUp));
+    await settle(tester);
+    Directory(at('start')).deleteSync(recursive: true);
+    write('elsewhere/c.txt');
+    await tester.tap(find.byIcon(LucideIcons.refreshCw));
+    await settle(tester);
+    await click(tester, 'elsewhere');
+    await keys(tester, LogicalKeyboardKey.enter);
+    await settle(tester);
+    await tester.tap(find.byIcon(LucideIcons.house));
+    await settle(tester);
+    expect(pane(tester).currentDir, dir.path);
+    expect(find.byType(ErrorPanel), findsNothing);
+  });
+
+  testPane('a new folder goes where it was asked for, although the pane has moved on', (tester) async {
+    write('one/a.txt');
+    write('two/b.txt');
+    final source = ValueNotifier<FileSource>(LocalFileSource(startPath: at('one')));
+    await pump(tester, sources: source);
+    await tester.tap(find.byIcon(LucideIcons.folderPlus));
+    await tester.pump(const Duration(milliseconds: 300));
+    // The server that was connecting has a start folder of its own.
+    source.value = LocalFileSource(startPath: at('two'));
+    await settle(tester);
+    await tester.enterText(inDialog(find.byType(TextField)), 'new');
+    await tester.tap(inDialog(find.text('Create')));
+    await settle(tester);
+    expect(Directory(at('one/new')).existsSync(), isTrue);
+    expect(Directory(at('two/new')).existsSync(), isFalse);
+  });
+
+  testPane('the folder menu reaches the selection without a mouse on its row', (tester) async {
+    write('a.txt');
+    await pump(tester);
+    await click(tester, 'a.txt');
+    await tester.tap(find.byIcon(LucideIcons.ellipsis));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('1 selected'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Permissions…'));
+    await settle(tester);
+    expect(inDialog(find.text('Permissions for a.txt')), findsOneWidget);
+  });
+
+  testPane('coming back to a pane says that a stopped delete was not finished', (tester) async {
+    write('a.txt');
+    write('b.txt');
+    final shown = ValueNotifier(true);
+    final container = await pump(tester, shown: shown);
+    shown.value = false;
+    await tester.pump();
+    final operations = container.read(fileOperationsProvider.notifier);
+    final source = LocalFileSource(startPath: dir.path);
+    await tester.runAsync(
+      () async => operations.run(FileOperationKind.delete, source, await source.list(dir.path), (e, run) async {
+        operations.stop(source);
+        return deleteTree(source, e, run);
+      }),
+    );
+    shown.value = true;
+    await settle(tester);
+    expect(find.textContaining('Stopped. Deleted 1 of 2 items'), findsOneWidget);
+  });
+
+  testPane('with a finger, a folder opens although a hidden file is still selected', phone: true, (tester) async {
+    write('Aria.txt');
+    write('folder/in.txt');
+    await pump(
+      tester,
+      size: const Size(400, 800),
+      source: _FixedHome(dir.path, userFolder: dir.path),
+    );
+    await tester.tap(find.text('Aria.txt'));
+    await tester.pump();
+    await tester.tap(find.byTooltipText('More actions').first);
+    await settle(tester);
+    await tester.tap(find.text('Filter this folder'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField), 'fold');
+    await tester.pump();
+    await tester.tap(find.text('folder'));
+    await settle(tester);
+    expect(pane(tester).currentDir, at('folder'));
+  });
+
+  testPane('a low pane (a phone on its side) still fits an error, the filter and a selection', phone: true, (
+    tester,
+  ) async {
+    write('a.txt');
+    Directory(at('locked')).createSync();
+    await pump(tester, size: const Size(640, 220), source: _FixedHome(dir.path, userFolder: dir.path));
+    await tester.tap(find.text('locked'));
+    Directory(at('locked')).deleteSync();
+    await settle(tester);
+    expect(find.byType(ErrorPanel), findsOneWidget);
+    expectNoOverflow(tester);
+    pane(tester).refresh();
+    await settle(tester);
+    await tester.tap(find.text('a.txt'));
+    await tester.pump();
+    await tester.tap(find.byTooltipText('More actions').first);
+    await settle(tester);
+    await tester.ensureVisible(find.text('Filter this folder'));
+    await tester.pump();
+    await tester.tap(find.text('Filter this folder'));
+    await settle(tester);
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.text('1 selected'), findsOneWidget);
+    expectNoOverflow(tester);
+  });
+
   for (final phone in [false, true]) {
     testPane('nothing overflows at large text on ${phone ? 'a phone' : 'a small window'}', phone: phone, (
       tester,
@@ -542,6 +671,19 @@ void main() {
       }
     });
   }
+}
+
+/// A start folder that is not checked first, as on a server.
+class _FixedHome extends LocalFileSource {
+  _FixedHome(String start, {required this.userFolder}) : super(startPath: start);
+  final String userFolder;
+
+  @override
+  String? get root => null;
+  @override
+  Future<String> home() async => startPath;
+  @override
+  Future<String> userHome() async => userFolder;
 }
 
 /// Folders whose sizes come when the test says so.

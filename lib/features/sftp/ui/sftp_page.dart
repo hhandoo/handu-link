@@ -226,17 +226,19 @@ class _SftpPageState extends ConsumerState<SftpPage> {
     final conn = s.connection;
     final dir = _remoteKey.currentState?.currentDir;
     if (conn == null || s.source == null || dir == null) return showInfo(context, 'Connect to a server first.');
+    // Before waiting: the user may have left the page by the time the names
+    // are checked, and the transfer starts all the same.
+    final preserveTimestamps = s.server?.preserveTimestamps ?? ref.read(settingsProvider).sftpPreserveTimestamps;
     final list = await _transfer(() => _resolveConflicts(entries, s.source!, dir, namesFromServer: false));
     if (list == null) return;
-    final queue = ref.read(transferQueueProvider);
     for (final (e, name) in list) {
-      queue.enqueue(
+      _queue.enqueue(
         direction: TransferDirection.upload,
         localPath: e.path,
         remotePath: p.posix.join(dir, name),
         isDirectory: e.isDirectory,
         connection: conn,
-        preserveTimestamps: s.server?.preserveTimestamps ?? ref.read(settingsProvider).sftpPreserveTimestamps,
+        preserveTimestamps: preserveTimestamps,
       );
     }
   }
@@ -246,11 +248,11 @@ class _SftpPageState extends ConsumerState<SftpPage> {
     final conn = s.connection;
     final dir = _localKey.currentState?.currentDir;
     if (conn == null || dir == null) return;
+    final preserveTimestamps = s.server?.preserveTimestamps ?? ref.read(settingsProvider).sftpPreserveTimestamps;
     // Names come from the server: each is checked before anything here is
     // looked at.
     final list = await _transfer(() => _resolveConflicts(entries, _local, dir, namesFromServer: true));
     if (list == null) return;
-    final queue = ref.read(transferQueueProvider);
     for (final (e, name) in list) {
       final String localPath;
       try {
@@ -259,13 +261,13 @@ class _SftpPageState extends ConsumerState<SftpPage> {
         if (mounted) showError(context, err);
         continue;
       }
-      queue.enqueue(
+      _queue.enqueue(
         direction: TransferDirection.download,
         localPath: localPath,
         remotePath: e.path,
         isDirectory: e.isDirectory,
         connection: conn,
-        preserveTimestamps: s.server?.preserveTimestamps ?? ref.read(settingsProvider).sftpPreserveTimestamps,
+        preserveTimestamps: preserveTimestamps,
       );
     }
   }
@@ -278,7 +280,7 @@ class _SftpPageState extends ConsumerState<SftpPage> {
       if (type == FileSystemEntityType.notFound) continue;
       entries.add(FileEntry(name: p.basename(path), path: path, isDirectory: type == FileSystemEntityType.directory));
     }
-    if (entries.isNotEmpty) await _upload(entries);
+    if (entries.isNotEmpty && mounted) await _upload(entries);
   }
 
   @override

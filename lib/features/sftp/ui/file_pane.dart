@@ -221,11 +221,16 @@ class FilePaneState extends ConsumerState<FilePane> {
   Future<void> _init() async {
     final src = widget.source;
     if (src == null) return;
-    // A result with nothing to say; one with problems stays to be read.
+    // One with problems stays on show; of another, only what was left undone
+    // is worth saying.
     final done = ref.read(fileOperationsProvider)[src.cacheId];
     if (done != null && !done.running && done.failed == 0) {
       // Not while the page is being built.
-      unawaited(Future.microtask(() => mounted ? ref.read(fileOperationsProvider.notifier).dismiss(src) : null));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _report(done);
+        ref.read(fileOperationsProvider.notifier).dismiss(src);
+      });
     }
     final last = _lastVisit(src);
     if (last != null) {
@@ -257,7 +262,7 @@ class FilePaneState extends ConsumerState<FilePane> {
     }
     // The start folder saved with the server is gone or closed: without
     // another one the pane would have nowhere to go.
-    if (!mounted || src != widget.source || _dir != null || _error == null) return;
+    if (!mounted || src != widget.source || _error == null) return;
     final load = _loads;
     final error = _error;
     try {
@@ -503,7 +508,8 @@ class FilePaneState extends ConsumerState<FilePane> {
   void _touchTap(FileEntry e) {
     // The list takes the keyboard, so a connected keyboard acts on it.
     _focus.requestFocus();
-    if (e.isDirectory && _selected.isEmpty) return _open(e);
+    // Counted as shown: the filter may hide what is selected.
+    if (e.isDirectory && selection.isEmpty) return _open(e);
     _toggle(e);
   }
 
@@ -628,26 +634,29 @@ class FilePaneState extends ConsumerState<FilePane> {
 
   Future<void> _mkdir() async {
     final src = widget.source;
-    if (src == null || _dir == null) return;
+    // Where it was asked for: the pane can change while the question is open.
+    final dir = _dir;
+    if (src == null || dir == null) return;
     final typed = await promptText(context, title: 'New folder', label: 'Name', confirmLabel: 'Create');
     final name = typed?.trim() ?? '';
     if (name.isEmpty || !mounted) return;
     final error = _nameError(src, name, ifPath: 'Folder names cannot contain path separators.');
     if (error != null) return showError(context, AppException(FailureKind.validation, error));
-    final path = src.pathContext.join(_dir!, name);
+    final path = src.pathContext.join(dir, name);
     await guarded(context, () => src.mkdir(path));
     _showNew(path);
   }
 
   Future<void> _newFile() async {
     final src = widget.source;
-    if (src == null || _dir == null) return;
+    final dir = _dir;
+    if (src == null || dir == null) return;
     final typed = await promptText(context, title: 'New file', label: 'Name', confirmLabel: 'Create');
     final name = typed?.trim() ?? '';
     if (name.isEmpty || !mounted) return;
     final error = _nameError(src, name, ifPath: 'File names cannot contain path separators.');
     if (error != null) return showError(context, AppException(FailureKind.validation, error));
-    final path = src.pathContext.join(_dir!, name);
+    final path = src.pathContext.join(dir, name);
     await guarded(context, () => src.createFile(path));
     _showNew(path);
   }
@@ -672,7 +681,7 @@ class FilePaneState extends ConsumerState<FilePane> {
       confirmLabel: 'Rename',
     );
     final name = typed?.trim() ?? '';
-    if (name.isEmpty || name == e.name || !mounted) return;
+    if (name.isEmpty || typed == e.name || name == e.name || !mounted) return;
     final error = _nameError(
       src,
       name,
@@ -707,6 +716,13 @@ class FilePaneState extends ConsumerState<FilePane> {
   void _onOperation(FileOperation? before, FileOperation? now) {
     if (now == null || now.running || before == null || !before.running) return;
     refresh();
+    _report(now);
+    final src = widget.source;
+    if (now.failed == 0 && src != null) ref.read(fileOperationsProvider.notifier).dismiss(src);
+  }
+
+  /// Says what an operation without problems left undone, if anything.
+  void _report(FileOperation now) {
     if (now.stopped && now.total > 0 && now.failed == 0 && now.done < now.total) {
       final left = now.total - now.done;
       showInfo(
@@ -719,8 +735,6 @@ class FilePaneState extends ConsumerState<FilePane> {
       );
     }
     if (now.skippedLinks > 0) showInfo(context, '${plural(now.skippedLinks, 'link')} left alone.');
-    final src = widget.source;
-    if (now.failed == 0 && src != null) ref.read(fileOperationsProvider.notifier).dismiss(src);
   }
 
   Future<void> _move(List<FileEntry> entries) async {
@@ -975,7 +989,17 @@ class FilePaneState extends ConsumerState<FilePane> {
     final src = widget.source;
     final dir = _dir;
     if (src == null) return const [];
+    final sel = selection;
     return [
+      // For the keyboard, which has no right click.
+      if (sel.isNotEmpty && !Layout.isTouch(context)) ...[
+        MenuButton(
+          leading: const Icon(LucideIcons.copyCheck, size: 14),
+          subMenu: _entryMenu(null, sel),
+          child: Text('${sel.length} selected'),
+        ),
+        const MenuDivider(),
+      ],
       _item(LucideIcons.folderPlus, 'New folder…', _mkdir),
       _item(LucideIcons.filePlus, 'New file…', _newFile),
       const MenuDivider(),
@@ -1192,8 +1216,8 @@ class FilePaneState extends ConsumerState<FilePane> {
       LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter => () {
         if (selection case [final only]) only.isDirectory ? _open(only) : _preview(only);
       },
-      LogicalKeyboardKey.escape when _selected.isNotEmpty || _filtering => () => setState(() {
-        _selected.isNotEmpty ? _selected.clear() : _closeFilter();
+      LogicalKeyboardKey.escape when selection.isNotEmpty || _filtering => () => setState(() {
+        selection.isNotEmpty ? _selected.clear() : _closeFilter();
       }),
       LogicalKeyboardKey.keyA when command => _selectAll,
       LogicalKeyboardKey.keyF when command && !shift => _openFilter,
@@ -1552,24 +1576,42 @@ class FilePaneState extends ConsumerState<FilePane> {
         : math.max(26, scaler.scale(13) + 10);
     final cursor = _focus.hasPrimaryFocus ? _cursor : null;
 
-    Widget list(FileColumns columns) =>
-        placeholder ??
-        ListView.builder(
-          controller: _scroll,
-          itemExtent: _rowHeight,
-          itemCount: visible.length,
-          itemBuilder: (context, i) => touch
-              ? _touchRow(context, visible[i])
-              : _desktopRow(
-                  context,
-                  visible[i],
-                  odd: i.isOdd,
-                  cursor: visible[i].path == cursor,
-                  selected: selected,
-                  columns: columns,
-                  measured: id == null ? null : cache[DirectorySizeCache.key(id, visible[i].path)],
-                ),
-        );
+    // The folder's own menu covers only the room the rows leave free: were
+    // it behind them, holding the button on a row would open both.
+    Widget withFolderMenu(Widget body, {double from = 0}) => touch
+        ? body
+        : Stack(
+            fit: StackFit.expand,
+            children: [
+              body,
+              Positioned.fill(
+                top: from,
+                child: ContextMenu(items: _folderMenu(), child: const SizedBox.expand()),
+              ),
+            ],
+          );
+
+    Widget list(FileColumns columns) => placeholder != null
+        ? withFolderMenu(placeholder)
+        : withFolderMenu(
+            from: visible.length * _rowHeight,
+            ListView.builder(
+              controller: _scroll,
+              itemExtent: _rowHeight,
+              itemCount: visible.length,
+              itemBuilder: (context, i) => touch
+                  ? _touchRow(context, visible[i])
+                  : _desktopRow(
+                      context,
+                      visible[i],
+                      odd: i.isOdd,
+                      cursor: visible[i].path == cursor,
+                      selected: selected,
+                      columns: columns,
+                      measured: id == null ? null : cache[DirectorySizeCache.key(id, visible[i].path)],
+                    ),
+            ),
+          );
 
     Widget dropArea(Widget body) {
       Widget pane = DragTarget<FileDragData>(
@@ -1582,7 +1624,7 @@ class FilePaneState extends ConsumerState<FilePane> {
               width: 1.5,
             ),
           ),
-          child: touch ? body : ContextMenu(items: _folderMenu(), child: body),
+          child: body,
         ),
       );
       if (widget.onOsDrop != null) {
