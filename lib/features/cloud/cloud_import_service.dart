@@ -79,7 +79,7 @@ class CloudImportService {
     required this.connections,
     required this.groups,
     this.activity,
-    this.defaultUsername = '',
+    this.settings = const AppSettings(),
   });
 
   final LocalProcessRunner runner;
@@ -87,7 +87,10 @@ class CloudImportService {
   final ConnectionRepository connections;
   final GroupRepository groups;
   final ActivityRecorder? activity;
-  final String defaultUsername;
+
+  /// Where the user name, timeout, keep-alive and compression of new
+  /// connections come from.
+  final AppSettings settings;
 
   static const identityTimeout = Duration(seconds: 90);
   static const listTimeout = Duration(minutes: 3);
@@ -193,7 +196,7 @@ class CloudImportService {
     final typed = o.username.trim();
     if (typed.isNotEmpty) return typed;
     if (s.defaultUser case final u?) return u;
-    if (defaultUsername.trim().isNotEmpty) return defaultUsername.trim();
+    if (settings.defaultUsername.trim().isNotEmpty) return settings.defaultUsername.trim();
     return switch (s.provider) {
       CloudProvider.aws => 'ec2-user',
       CloudProvider.digitalOcean => 'root',
@@ -256,6 +259,9 @@ class CloudImportService {
             CloudLogin.agent => AuthMethod.agent,
           },
           keyId: options.login == CloudLogin.key ? options.keyId : null,
+          connectTimeoutSeconds: settings.connectTimeoutSeconds,
+          keepAliveSeconds: settings.keepAliveSeconds,
+          compression: settings.compression,
           description: '${provider.label} ${provider.serversLabel.toLowerCase()} ${s.displayId}',
           metadata: {
             CloudMetadata.provider: provider.id,
