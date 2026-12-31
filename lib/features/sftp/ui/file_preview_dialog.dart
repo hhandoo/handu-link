@@ -9,6 +9,7 @@ import '../../../shared/dialogs/app_dialogs.dart';
 import '../../../shared/widgets/common.dart';
 import '../file_preview.dart';
 import '../file_source.dart';
+import '../folder_walk.dart';
 
 /// Shows the start of a text file or a picture, read only.
 Future<void> showFilePreview(BuildContext context, FileSource source, FileEntry entry) =>
@@ -27,6 +28,10 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
   FilePreview? _preview;
   AppException? _error;
 
+  /// A picture may take long to arrive; nobody wants the rest once this is
+  /// closed.
+  final _reading = SizeCancellation();
+
   @override
   void initState() {
     super.initState();
@@ -35,6 +40,7 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
 
   @override
   void dispose() {
+    _reading.cancel();
     if (_preview case ImagePreview(:final image)) image.dispose();
     super.dispose();
   }
@@ -42,7 +48,7 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
   Future<void> _load() async {
     setState(() => _error = null);
     try {
-      final preview = await loadPreview(widget.source, widget.entry);
+      final preview = await loadPreview(widget.source, widget.entry, cancel: _reading);
       if (!mounted) {
         if (preview is ImagePreview) preview.image.dispose();
         return;
