@@ -8,6 +8,7 @@ import 'package:handu_link/features/connections/ssh_config_importer.dart';
 import 'package:handu_link/features/credentials/credential_vault.dart';
 import 'package:path/path.dart' as p;
 
+import '../support/lock_fakes.dart';
 import '../support/test_env.dart';
 
 void main() {
@@ -52,6 +53,22 @@ void main() {
     });
     expect(result.warnings.single, contains('1BAD'));
     expect(result.warnings.single, isNot(contains('=x')));
+  });
+
+  test('without a credential store the hosts are imported all the same', () async {
+    final store = FlakySecretStore()..failing = true;
+    final flaky = SshConfigImporter(
+      connections: env.connections,
+      forwards: env.forwards,
+      vault: CredentialVault(secrets: store, credentials: env.credentials, keys: env.keys, sessionStore: env.session),
+      keys: env.keys,
+    );
+    final parsed = parse('Host a\n User me\n SetEnv LANG=C API_TOKEN=hunter2\nHost b\n User me\n');
+    final result = await flaky.import(await flaky.candidates(parsed), settings: const AppSettings());
+    final all = {for (final c in await env.connections.getAll()) c.name: c};
+    expect(all.keys, unorderedEquals(['a', 'b']));
+    expect(all['a']!.envVars.map((v) => (v.name, v.value)), [('LANG', 'C')]);
+    expect(result.warnings.single, allOf(contains('secret names'), isNot(contains('hunter2'))));
   });
 
   test('times the app cannot use take a value it can', () async {

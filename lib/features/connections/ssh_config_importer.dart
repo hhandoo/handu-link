@@ -171,39 +171,50 @@ class SshConfigImporter {
       }
       final id = _uuid.v4();
       created[h.alias] = id;
-      await vault.withEnvVars(
-        SecretScope.connection(id),
-        _environment(h, result),
-        previous: const [],
-        save: (envVars) => connections.upsert(
-          ConnectionProfile(
-            id: id,
-            name: h.alias.length > ConnectionProfile.maxNameLength
-                ? h.alias.substring(0, ConnectionProfile.maxNameLength)
-                : h.alias,
-            host: h.effectiveHost,
-            port: h.port ?? 22,
-            username: user,
-            groupId: groupId,
-            authMethod: keyId != null
-                ? AuthMethod.publicKey
-                : (PlatformInfo.hasSshAgent ? AuthMethod.agent : AuthMethod.password),
-            keyId: keyId,
-            connectTimeoutSeconds: timeout,
-            keepAliveSeconds: keepAlive,
-            compression: h.compression ?? false,
-            proxyJump: h.proxyJump ?? '',
-            description: h.warnings.isEmpty ? 'Imported from ssh_config' : 'Imported from ssh_config (with warnings)',
-            metadata: {
-              if (h.serverAliveCountMax != null) 'ServerAliveCountMax': '${h.serverAliveCountMax}',
-              if (h.preferredAuthentications != null) 'PreferredAuthentications': h.preferredAuthentications!,
-            },
-            envVars: envVars,
-            createdAt: now,
-            updatedAt: now,
-          ),
+      final variables = _environment(h, result);
+      Future<void> save(List<ConnectionEnvVar> envVars) => connections.upsert(
+        ConnectionProfile(
+          id: id,
+          name: h.alias.length > ConnectionProfile.maxNameLength
+              ? h.alias.substring(0, ConnectionProfile.maxNameLength)
+              : h.alias,
+          host: h.effectiveHost,
+          port: h.port ?? 22,
+          username: user,
+          groupId: groupId,
+          authMethod: keyId != null
+              ? AuthMethod.publicKey
+              : (PlatformInfo.hasSshAgent ? AuthMethod.agent : AuthMethod.password),
+          keyId: keyId,
+          connectTimeoutSeconds: timeout,
+          keepAliveSeconds: keepAlive,
+          compression: h.compression ?? false,
+          proxyJump: h.proxyJump ?? '',
+          description: h.warnings.isEmpty ? 'Imported from ssh_config' : 'Imported from ssh_config (with warnings)',
+          metadata: {
+            if (h.serverAliveCountMax != null) 'ServerAliveCountMax': '${h.serverAliveCountMax}',
+            if (h.preferredAuthentications != null) 'PreferredAuthentications': h.preferredAuthentications!,
+          },
+          envVars: envVars,
+          createdAt: now,
+          updatedAt: now,
         ),
       );
+      if (variables.any((v) => v.secret)) {
+        try {
+          await vault.withEnvVars(SecretScope.connection(id), variables, previous: const [], save: save);
+        } on AppException catch (e) {
+          // No credential store: the rest of the file is still worth having.
+          final plain = [
+            for (final v in variables)
+              if (!v.secret) v,
+          ];
+          result.warnings.add('${h.alias}: the SetEnv variables with secret names were not imported. ${e.message}');
+          await save(plain);
+        }
+      } else {
+        await save(variables);
+      }
       result.created++;
       for (final w in h.warnings) {
         result.warnings.add('${h.alias}: $w');
