@@ -259,6 +259,9 @@ class _AppLockGateState extends ConsumerState<AppLockGate> {
   TextEditingController? _typing;
   late final AppLifecycleListener _lifecycle;
 
+  /// The key that found the period passed.
+  KeyEvent? _lockingKey;
+
   /// Toasts are drawn above this gate, so they are held back while locked.
   late final _toastsHeld = ValueNotifier<bool>(ref.read(appLockProvider).locked);
 
@@ -266,6 +269,7 @@ class _AppLockGateState extends ConsumerState<AppLockGate> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
+    FocusManager.instance.addEarlyKeyEventHandler(_onFocusKey);
     _lifecycle = AppLifecycleListener(onStateChange: _onLifecycle);
     UserActivity.instance.addListener(_onInput);
     FocusManager.instance.addListener(_followTyping);
@@ -280,6 +284,7 @@ class _AppLockGateState extends ConsumerState<AppLockGate> {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
+    FocusManager.instance.removeEarlyKeyEventHandler(_onFocusKey);
     UserActivity.instance.removeListener(_onInput);
     FocusManager.instance.removeListener(_followTyping);
     _typing?.removeListener(_onInput);
@@ -292,7 +297,16 @@ class _AppLockGateState extends ConsumerState<AppLockGate> {
 
   /// A key pressed after the period has passed only locks: it is not passed
   /// on to what was open before.
-  bool _onKey(KeyEvent _) => _onInput();
+  bool _onKey(KeyEvent event) {
+    final locks = _onInput();
+    if (locks) _lockingKey = event;
+    return locks;
+  }
+
+  /// The focused widget gets every key, whatever [_onKey] returned, and is
+  /// still the one from before the lock until the next frame.
+  KeyEventResult _onFocusKey(KeyEvent event) =>
+      identical(event, _lockingKey) ? KeyEventResult.handled : KeyEventResult.ignored;
 
   void _onPointer(PointerEvent event) {
     if (_onInput() && event is PointerDownEvent) GestureBinding.instance.cancelPointer(event.pointer);

@@ -119,9 +119,23 @@ void main() {
     expect(GoRouter.of(rootNavigatorKey.currentContext!).routerDelegate.currentConfiguration.uri.path, '/connections');
     await finish(tester, env);
 
-    env = await open(tester);
+    env = await open(tester, location: '/connections');
+    await tester.showKeyboard(find.byType(TextField).first);
+    await tester.pump();
+    final reached = <KeyEvent>[];
+    // What had the focus, a terminal say, still has it when the key comes.
+    FocusManager.instance.primaryFocus!.onKeyEvent = (_, event) {
+      reached.add(event);
+      return KeyEventResult.handled;
+    };
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyA);
+    expect(reached, hasLength(1));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyA);
+    reached.clear();
     slept = const Duration(hours: 8);
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+    expect(reached, isEmpty);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
     await tester.pump();
     expect(container().read(appLockProvider).locked, isTrue);
     await finish(tester, env);
