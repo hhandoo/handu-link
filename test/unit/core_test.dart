@@ -137,9 +137,40 @@ void main() {
         'autoLockMinutes': -5,
         'accent': 7,
       });
-      expect(s.hostKeyPolicy, const AppSettings().hostKeyPolicy);
+      expect(s.hostKeyPolicy, HostKeyPolicy.strict, reason: 'damage never relaxes host keys');
       expect(s.defaultPort, 65535);
-      expect(s.autoLockMinutes, 1);
+      expect(s.autoLockMinutes, const AppSettings().autoLockMinutes);
+    });
+    test('"never" is kept as the auto-lock time', () {
+      final s = AppSettings.fromJson(const AppSettings(autoLockMinutes: 0).toJson());
+      expect(s.autoLockMinutes, 0);
+    });
+    test('a value of the wrong type costs only its own setting', () {
+      final unreadable = <String>[];
+      final json = {
+        ...const AppSettings(defaultPort: 2200, checkForUpdates: false).toJson(),
+        'recordActivity': 'yes',
+        'defaultUsername': 7,
+        'connectTimeoutSeconds': double.infinity,
+        'terminal': {'fontSize': 'large'},
+      };
+      final s = AppSettings.fromJson(json, onUnreadable: unreadable.add);
+      expect(s.defaultPort, 2200);
+      expect(s.checkForUpdates, isFalse);
+      expect(s.recordActivity, const AppSettings().recordActivity);
+      expect(s.defaultUsername, const AppSettings().defaultUsername);
+      expect(unreadable, containsAll(['recordActivity', 'defaultUsername', 'connectTimeoutSeconds']));
+      expect(unreadable, isNot(contains('defaultPort')));
+    });
+    test('an app lock or host key policy that cannot be read counts as on and strict', () {
+      for (final damaged in ['true', 1, null, <String>[]]) {
+        final s = AppSettings.fromJson({'appLockEnabled': damaged, 'hostKeyPolicy': damaged});
+        expect(s.appLockEnabled, isTrue, reason: '$damaged');
+        expect(s.hostKeyPolicy, HostKeyPolicy.strict, reason: '$damaged');
+      }
+      final fresh = AppSettings.fromJson(const {});
+      expect(fresh.appLockEnabled, isFalse, reason: 'never set is not damaged');
+      expect(fresh.hostKeyPolicy, HostKeyPolicy.ask);
     });
     test('watched servers and the monitor interval survive a round trip, within their limits', () {
       const watched = AppSettings(monitoredServers: ['a', 'b'], monitorIntervalSeconds: 10);
