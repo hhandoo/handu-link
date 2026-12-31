@@ -100,6 +100,10 @@ abstract class TransferJob {
   /// Deletes the partial file of [file], if there is one.
   Future<void> discardPartial(TransferFile file);
 
+  /// What is at the destination of [file] now, links not followed; null when
+  /// that is neither nothing nor a regular file.
+  Future<TransferExpectation?> destinationNow(TransferFile file);
+
   /// Copies [file], or goes on copying it.
   Future<void> copy(TransferFile file);
 
@@ -122,6 +126,7 @@ abstract class TransferJob {
         await planFolder(TransferFile(seq: 0, path: '', isDirectory: true));
       } else {
         final file = TransferFile(seq: 0, path: '');
+        await checkDestination(file);
         await planFile(file);
         await host.addFiles(task, [file]);
       }
@@ -409,6 +414,22 @@ abstract class TransferJob {
     } else if (!old.contains(text)) {
       task.note = '$old $text';
     }
+  }
+
+  /// Ends the transfer when [TransferOptions.destination] is given and
+  /// something else is there. Nothing of the copy stays behind.
+  Future<void> checkDestination(TransferFile f) async {
+    final expected = options.destination;
+    if (expected == null || task.isDirectory || await destinationNow(f) == expected) return;
+    await discardPartial(f);
+    setBytes(f, 0);
+    f.status = TransferFileStatus.pending;
+    throw TransferFailure(
+      TransferFailureKind.destinationChanged,
+      expected.isNothing
+          ? '"${printable(_shownName(f))}" is $destinationPlace now, and was not when the folders were compared.'
+          : '"${printable(_shownName(f))}" $destinationPlace has changed since the folders were compared.',
+    );
   }
 
   /// Settles what happens to [f], whose destination is taken by a file of

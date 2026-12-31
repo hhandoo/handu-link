@@ -188,6 +188,13 @@ class RemoteFs {
     }
   }
 
+  /// Makes a folder that only the user may open.
+  Future<void> mkdirPrivate(String path) =>
+      _wrap('Creating folder $path', (c) => c.mkdir(path, SftpFileAttrs(mode: const SftpFileMode.value(0x1C0))));
+
+  /// Deletes a folder with nothing in it; refused by the server otherwise.
+  Future<void> removeEmptyFolder(String path) => _wrap('Deleting $path', (c) => c.rmdir(path));
+
   Future<void> rename(String from, String to) => _wrap('Renaming', (c) => c.rename(from, to));
 
   Future<void> chmod(String path, int mode) =>

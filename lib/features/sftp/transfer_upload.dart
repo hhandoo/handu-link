@@ -134,6 +134,14 @@ class UploadJob extends TransferJob {
     }
   }
 
+  @override
+  Future<TransferExpectation?> destinationNow(TransferFile f) async {
+    final st = await run.guard(_lstat(sftp, _target(f)));
+    if (st == null) return const TransferExpectation.nothing();
+    if (st.size == null || !TransferJob.isRegular(st.mode?.value)) return null;
+    return TransferExpectation.file(size: st.size!, modified: st.modifyTime);
+  }
+
   Future<Set<String>> _names(String dir) async => {for (final n in await sftp.listdir(dir)) n.filename};
 
   Future<void> _decide(
@@ -434,6 +442,8 @@ class UploadJob extends TransferJob {
     }
     setSize(f, st.size);
     setBytes(f, 0);
+    // Begun before: what is there is what this upload has made of it.
+    final again = f.inPlace;
     f
       ..modified = epochSeconds(st.modified)
       ..inPlace = false;
@@ -456,6 +466,7 @@ class UploadJob extends TransferJob {
       }
     } on SftpStatusError catch (e) {
       if (e.code != SftpStatusCode.permissionDenied || there == null) rethrow;
+      if (!again) await checkDestination(f);
       return _beginInPlace(f, target);
     }
     final usual = (await run.guard(handle.stat())).mode?.value;
@@ -681,6 +692,7 @@ class UploadJob extends TransferJob {
     if (!direct) {
       f.status = TransferFileStatus.finishing;
       await _stored(f);
+      await checkDestination(f);
       if (!f.replaces && await run.guard(_lstat(sftp, target)) != null) return _taken(f);
       await _place(f, path, target);
     }

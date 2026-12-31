@@ -96,6 +96,9 @@ enum TransferFailureKind {
   /// The source is not what it was when copying began.
   sourceChanged,
 
+  /// The destination is not what it was when the copy was planned.
+  destinationChanged,
+
   /// The partial file does not match the source.
   damagedPartial,
   checksumMismatch,
@@ -131,6 +134,36 @@ enum TransferVerification {
   static TransferVerification parse(String? v) => _parse(values, v, none);
 }
 
+/// What the user saw at the destination when agreeing to a copy: nothing, or
+/// a file of a certain size and time (seconds since the epoch).
+class TransferExpectation {
+  const TransferExpectation.nothing() : size = null, modified = null;
+  const TransferExpectation.file({required int this.size, required this.modified});
+
+  /// Null when nothing is to be there.
+  final int? size;
+
+  /// Null when the server does not tell.
+  final int? modified;
+
+  bool get isNothing => size == null;
+
+  Map<String, Object?> toJson() => {'size': size, 'modified': modified};
+
+  /// Anything unclear reads as "nothing there", which replaces nothing.
+  static TransferExpectation? fromJson(Object? json) => switch (json) {
+    null => null,
+    {'size': final int size, 'modified': final int? modified} => .file(size: size, modified: modified),
+    _ => const .nothing(),
+  };
+
+  @override
+  bool operator ==(Object other) => other is TransferExpectation && other.size == size && other.modified == modified;
+
+  @override
+  int get hashCode => Object.hash(size, modified);
+}
+
 /// What the user chose for one transfer.
 class TransferOptions {
   const TransferOptions({
@@ -138,6 +171,7 @@ class TransferOptions {
     this.preserveTimestamps = true,
     this.preservePermissions = false,
     this.verifyChecksum = false,
+    this.destination,
   });
 
   /// What to do with a file that is at the destination already. The default
@@ -156,11 +190,25 @@ class TransferOptions {
   /// Compare SHA-256 checksums where the server can compute one.
   final bool verifyChecksum;
 
+  /// For a single file: what must be at the destination, both when copying
+  /// begins and when the copy is put in place. Anything else there is left
+  /// alone and the transfer fails.
+  final TransferExpectation? destination;
+
+  /// These, whatever is at the destination by now.
+  TransferOptions withoutExpectation() => TransferOptions(
+    conflict: conflict,
+    preserveTimestamps: preserveTimestamps,
+    preservePermissions: preservePermissions,
+    verifyChecksum: verifyChecksum,
+  );
+
   TransferOptions copyWith({TransferConflictPolicy? conflict}) => TransferOptions(
     conflict: conflict ?? this.conflict,
     preserveTimestamps: preserveTimestamps,
     preservePermissions: preservePermissions,
     verifyChecksum: verifyChecksum,
+    destination: destination,
   );
 
   Map<String, Object?> toJson() => {
@@ -168,6 +216,7 @@ class TransferOptions {
     'preserveTimestamps': preserveTimestamps,
     'preservePermissions': preservePermissions,
     'verifyChecksum': verifyChecksum,
+    if (destination != null) 'destination': destination!.toJson(),
   };
 
   static TransferOptions fromJson(Map<String, Object?> j) => TransferOptions(
@@ -176,6 +225,7 @@ class TransferOptions {
     preserveTimestamps: j['preserveTimestamps'] as bool? ?? true,
     preservePermissions: j['preservePermissions'] as bool? ?? false,
     verifyChecksum: j['verifyChecksum'] as bool? ?? false,
+    destination: TransferExpectation.fromJson(j['destination']),
   );
 }
 
