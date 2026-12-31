@@ -77,6 +77,10 @@ class WorkspaceController extends Notifier<WorkspaceState> {
   final _sessions = <String, TerminalSession>{};
   Timer? _persistTimer;
 
+  /// Saved connections the last [restore] could not bring back, each with
+  /// the reason.
+  final notRestored = <String, String>{};
+
   @override
   WorkspaceState build() {
     ref.onDispose(() {
@@ -260,7 +264,10 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     state = state.copyWith(tabs: [for (final t in state.tabs) t.id == tab.id ? tab : t]);
   }
 
-  void activateTab(String tabId) => state = state.copyWith(activeTabId: () => tabId);
+  void activateTab(String tabId) {
+    state = state.copyWith(activeTabId: () => tabId);
+    _schedulePersist();
+  }
 
   void activateIndex(int index) {
     if (index >= 0 && index < state.tabs.length) activateTab(state.tabs[index].id);
@@ -278,6 +285,7 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     if (tab == null || (tab.focusedSessionId == sessionId && state.activeTabId == tab.id)) return;
     _replaceTab(tab.copyWith(focusedSessionId: sessionId));
     state = state.copyWith(activeTabId: () => tab.id);
+    _schedulePersist();
   }
 
   void focusNeighbour({bool forward = true}) {
@@ -316,7 +324,13 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     _persistTimer = Timer(const Duration(milliseconds: 600), () => unawaited(persist()));
   }
 
+  /// Saves a change still waiting to be saved. Called when the app closes.
+  Future<void> flush() async {
+    if (_persistTimer?.isActive ?? false) await persist();
+  }
+
   Future<void> persist() async {
+    _persistTimer?.cancel();
     try {
       await ref.read(settingsRepositoryProvider).write(_layoutKey, jsonEncode(state.toJson()));
     } on Object catch (e) {
@@ -326,8 +340,11 @@ class WorkspaceController extends Notifier<WorkspaceState> {
 
   /// Recreates the saved layout, reconnecting each pane that refers to a
   /// saved connection profile or endpoint. Panes without one, or whose
-  /// endpoint this build cannot open, are dropped.
+  /// endpoint this build cannot open, are dropped; those whose connection
+  /// cannot be used as it is set up now are dropped and named in
+  /// [notRestored]. Returns how many panes came back.
   Future<int> restore() async {
+    notRestored.clear();
     final raw = await ref.read(settingsRepositoryProvider).read(_layoutKey);
     if (raw == null) return 0;
     final Map<String, Object?> json;
@@ -340,10 +357,12 @@ class WorkspaceController extends Notifier<WorkspaceState> {
     final endpoints = ref.read(endpointRepositoryProvider);
     final tabs = <WorkspaceTab>[];
     final toStart = <TerminalSession>[];
+    String? activeId;
     for (final t in (json['tabs'] as List<Object?>? ?? const [])) {
       if (t is! Map<String, Object?>) continue;
       var root = PaneNode.fromJson(t['root']);
       if (root == null) continue;
+      String? focused;
       for (final leaf in PaneTree.leaves(root)) {
         final s = switch (leaf.kind) {
           PaneKind.ssh => await _restoreSsh(repo, leaf.profileId),
@@ -354,20 +373,22 @@ class WorkspaceController extends Notifier<WorkspaceState> {
           continue;
         }
         toStart.add(s);
+        if (leaf.sessionId == t['focused']) focused = s.id;
         root = _replaceLeaf(root!, leaf.sessionId, s.origin.leaf(_uuid.v4(), s.id));
       }
       if (root == null) continue;
-      tabs.add(
-        WorkspaceTab(
-          id: _uuid.v4(),
-          root: root,
-          focusedSessionId: PaneTree.leaves(root).first.sessionId,
-          customTitle: t['title'] as String?,
-        ),
+      final title = t['title'];
+      final tab = WorkspaceTab(
+        id: _uuid.v4(),
+        root: root,
+        focusedSessionId: focused ?? PaneTree.leaves(root).first.sessionId,
+        customTitle: title is String ? title : null,
       );
+      if (t['id'] != null && t['id'] == json['active']) activeId = tab.id;
+      tabs.add(tab);
     }
     if (tabs.isEmpty) return 0;
-    state = WorkspaceState(tabs: [...state.tabs, ...tabs], activeTabId: tabs.first.id);
+    state = WorkspaceState(tabs: [...state.tabs, ...tabs], activeTabId: activeId ?? tabs.first.id);
     // Each server is connected at the same time as the others, so a slow or
     // unreachable one holds up no other. Sessions sharing a profile reuse the
     // first one's connection. Questions (passwords, host keys) still come
@@ -383,21 +404,31 @@ class WorkspaceController extends Notifier<WorkspaceState> {
       final key = s.origin.splitStrategy == SplitStrategy.shareConnection ? 'ssh:${s.origin.savedId}' : s.id;
       (byProfile[key] ??= []).add(s);
     }
-    await Future.wait(
-      byProfile.values.map((sessions) async {
+    // Not waited for: the tabs show at once, whatever a server does.
+    for (final sessions in byProfile.values) {
+      unawaited(() async {
         final first = sessions.first;
         await first.start();
         for (final s in sessions.skip(1)) {
           unawaited(s.start(reuse: first.connection));
         }
-      }),
-    );
+      }());
+    }
     return toStart.length;
   }
 
   Future<TerminalSession?> _restoreSsh(ConnectionRepository repo, String? profileId) async {
     final profile = profileId == null ? null : await repo.getById(profileId);
-    return profile == null ? null : _createSession(await targetFor(profile));
+    if (profile == null) return null;
+    try {
+      return _createSession(await targetFor(profile));
+    } on AppException catch (e) {
+      // A jump host that is gone, a loop, a missing proxy: only this pane is
+      // lost, not the whole workspace.
+      _log.warn('A pane could not be restored', error: e.kind.name);
+      notRestored[profile.name] = e.message;
+      return null;
+    }
   }
 
   Future<TerminalSession?> _restoreEndpoint(EndpointRepository repo, String? endpointId) async {
