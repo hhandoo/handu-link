@@ -11,6 +11,7 @@ import 'package:handu_link/domain/entities/entities.dart';
 import 'package:handu_link/features/terminal/ui/terminal_find_bar.dart';
 import 'package:handu_link/features/terminal/ui/terminal_workspace.dart';
 import 'package:handu_link/features/terminal/workspace_model.dart';
+import 'package:handu_link/shared/shell/app_shortcuts.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart' show EditableText, MenuButton, Text;
 
 import '../support/app_harness.dart';
@@ -47,6 +48,78 @@ void main() {
       expect(app.workspace.focusedSession, same(a));
       await app.key(_enter);
       expect((shellA.sent.toString(), shellB.sent.toString()), ('\r', '\r'));
+      await app.close();
+    });
+
+    testApp('it does in a narrow window too', (tester) async {
+      final app = await TerminalApp.open(tester, size: const Size(620, 800));
+      final (_, shellA) = await app.session('a');
+      await app.session('b');
+      app.workspace.cycleTab();
+      await app.pump();
+      await app.key(_enter);
+      expect(shellA.sent.toString(), '\r');
+      await app.close();
+    });
+
+    testWidgets('on Android it does while the on-screen keyboard is open, or by a real key', (tester) async {
+      PlatformInfo.debugIsAndroid = true;
+      addTearDown(() => PlatformInfo.debugIsAndroid = null);
+      final app = await TerminalApp.open(tester, size: const Size(400, 800));
+      final (a, _) = await app.session('a');
+      final (b, _) = await app.session('b');
+      app.workspace.cycleTab();
+      await app.pump();
+      expect((a.hasFocus, b.hasFocus), (false, false), reason: 'the keyboard is not opened');
+
+      await tester.tapAt(app.at(a, 1, 1));
+      await app.pump();
+      expect(a.hasFocus, isTrue);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      addTearDown(tester.view.resetViewInsets);
+      await app.pump();
+      app.workspace.cycleTab();
+      await app.pump();
+      expect((a.hasFocus, b.hasFocus), (false, true));
+
+      tester.view.resetViewInsets();
+      await app.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.tab);
+      await app.pump();
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await app.pump();
+      expect((a.hasFocus, b.hasFocus), (true, false));
+      await app.close();
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testApp('it comes back after a closed tab, a menu, a dialog and a closed split', (tester) async {
+      final app = await TerminalApp.open(tester);
+      final (a, sa) = await app.session('a');
+      final (b, _) = await app.session('b');
+      app.workspace.closeSession(b.id);
+      await app.pump();
+      expect(a.hasFocus, isTrue, reason: 'closing tab');
+      await app.click(app.at(a, 2, 2), buttons: kSecondaryMouseButton);
+      expect(find.text('Select all'), findsWidgets);
+      await app.key(LogicalKeyboardKey.escape);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Select all'), findsNothing);
+      expect(a.hasFocus, isTrue, reason: 'after menu');
+      sa.sent.clear();
+      final run = app.container.read(commandDispatcherProvider).run;
+      run(AppCommand.sessionSettings);
+      await app.pump();
+      await app.tap('Done');
+      await tester.pump(const Duration(seconds: 1));
+      expect(a.hasFocus, isTrue, reason: 'after dialog');
+      app.workspace.splitFocused(SplitAxis.horizontal);
+      await app.pump();
+      final c = app.workspace.focusedSession!;
+      app.workspace.closeSession(c.id);
+      await app.pump();
+      expect(a.hasFocus, isTrue, reason: 'after closing split');
       await app.close();
     });
 
@@ -250,6 +323,20 @@ void main() {
   });
 
   group('selecting with the keyboard', () {
+    testApp('its hint fits in a very narrow pane', (tester) async {
+      final app = await TerminalApp.open(tester, size: const Size(720, 500));
+      final (a, _) = await app.session('a');
+      for (var i = 0; i < 2; i++) {
+        app.workspace.splitFocused(SplitAxis.horizontal);
+        await app.pump();
+      }
+      app.workspace.focusedSession!.markMode.start();
+      a.markMode.start();
+      await app.pump();
+      expectNoOverflow(tester);
+      await app.close();
+    });
+
     Future<void> mark(TerminalApp app) => app.key(LogicalKeyboardKey.keyM, ctrl: true, shift: true);
 
     testApp('arrows extend, Enter copies and leaves, nothing reaches the shell', (tester) async {
@@ -370,6 +457,17 @@ void main() {
     });
   });
 
+  testApp('only web addresses are offered as links, also when they are selected', (tester) async {
+    final app = await TerminalApp.open(tester);
+    final (a, _) = await app.session('a', 'ftp://example.com/x\r\nhttps://example.com/x\r\nhttps:///x');
+    final buffer = a.terminal.buffer;
+    for (final (y, length, link) in [(0, 19, null), (1, 21, 'https://example.com/x'), (2, 9, null)]) {
+      a.controller.setSelection(buffer.createAnchor(0, y), buffer.createAnchor(length, y));
+      expect(selectedLink(a), link);
+    }
+    await app.close();
+  });
+
   group('shortcuts', () {
     testApp('Ctrl+digit shows that tab, or is typed when there is none', (tester) async {
       final app = await TerminalApp.open(tester);
@@ -383,6 +481,23 @@ void main() {
       expect(app.workspace.focusedSession, same(b));
       expect(app.workspace.state.tabs, hasLength(2));
       expect(shell.closed, isFalse);
+      await app.close();
+    });
+
+    testApp('holding Ctrl+digit types nothing in the tab it shows', (tester) async {
+      final app = await TerminalApp.open(tester);
+      final (a, shell) = await app.session('a');
+      await app.session('b');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.digit1);
+      await app.pump();
+      expect(app.workspace.focusedSession, same(a));
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.digit1);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.digit1);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.digit1);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await app.pump();
+      expect(shell.sent.toString(), isEmpty);
       await app.close();
     });
 

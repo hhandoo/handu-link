@@ -31,6 +31,7 @@ import '../history/history_providers.dart';
 import '../history/ui/history_search_dialog.dart';
 import '../mark_mode.dart';
 import '../terminal_clipboard.dart';
+import '../terminal_links.dart';
 import '../terminal_session.dart';
 import '../workspace_controller.dart';
 import '../workspace_model.dart';
@@ -300,21 +301,18 @@ void scrollTerminalToBottom(TerminalSession session) {
   position.jumpTo(position.maxScrollExtent);
 }
 
-final _urlPattern = RegExp(r'^(https?://|ftp://)[^\s]+$');
-
 /// The most cells a selected link may cover: a long signed address wraps
 /// over a dozen lines or more, and no link comes near this.
 const _linkCells = 8192;
 
-/// The selected text when it is exactly one web address.
+/// The selected text when it is exactly one web address that may be opened.
 String? selectedLink(TerminalSession session) {
   // The menu follows the selection as it is dragged. A larger selection than
   // any link is not read out of the scrollback at all.
   final range = session.controller.selection?.normalized;
   if (range == null || (range.end.y - range.begin.y + 1) * session.terminal.viewWidth > _linkCells) return null;
   final text = TerminalClipboardText.selection(session.terminal, session.controller)?.trim();
-  if (text == null || !_urlPattern.hasMatch(text)) return null;
-  return text;
+  return text == null || TerminalLinks.openable(text) == null ? null : text;
 }
 
 /// One terminal: optional header, find bar, the xterm view and state
@@ -368,7 +366,9 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
     });
     _overrides = s.overrides;
     s.addListener(_onSession);
-    s.markMode.addListener(_onMarkMode);
+    s.markMode
+      ..addListener(_onMarkMode)
+      ..onCopy = _onCopyMarked;
     if (widget.focused && widget.onScreen) _requestFocus();
   }
 
@@ -404,8 +404,15 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
     super.didUpdateWidget(old);
     final wanted = widget.focused && widget.onScreen;
     if (!wanted || (old.focused && old.onScreen)) return;
-    // Focus opens the on-screen keyboard: only when it was open already.
-    if (Layout.isTouch(context) && old.focused && MediaQuery.viewInsetsOf(context).bottom == 0) return;
+    // Focus opens Android's on-screen keyboard: only when it is open
+    // already, or a real one is in use (its keys are down for a shortcut).
+    // Asked of the view, as the shell takes the insets out of MediaQuery.
+    if (PlatformInfo.isAndroid &&
+        old.focused &&
+        View.of(context).viewInsets.bottom == 0 &&
+        HardwareKeyboard.instance.physicalKeysPressed.isEmpty) {
+      return;
+    }
     _requestFocus();
   }
 
@@ -430,6 +437,7 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
     }
     s.removeListener(_onSession);
     s.markMode.removeListener(_onMarkMode);
+    if (s.markMode.onCopy == _onCopyMarked) s.markMode.onCopy = null;
     _focusNode.dispose();
     _paneNode.dispose();
     // The pane is keyed by its session, so it never shows another one.
@@ -543,6 +551,8 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
     }
     return KeyEventResult.handled;
   }
+
+  void _onCopyMarked() => unawaited(_copyMarked());
 
   Future<void> _copyMarked() async {
     final copied = await copyTerminalSelection(s);

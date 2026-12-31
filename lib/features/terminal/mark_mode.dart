@@ -30,6 +30,9 @@ class TerminalMarkMode extends ChangeNotifier {
 
   bool get active => _start != null;
 
+  /// Copies what is selected and leaves. Set by the terminal's view.
+  VoidCallback? onCopy;
+
   /// The line the moving end is on, to scroll it into view.
   int? get line => (_end?.attached ?? false) ? _end!.y : null;
 
@@ -208,6 +211,33 @@ class TerminalMarkMode extends ChangeNotifier {
       LogicalKeyboardKey.pageDown => MarkMove.pageDown,
       _ => null,
     };
+  }
+
+  /// A key from the key bar or an on-screen keyboard. True while active:
+  /// like a real key, it does its work here or nothing.
+  bool type(TerminalKey key, {required bool word, String? text}) {
+    if (!active) return false;
+    final to = switch (key) {
+      TerminalKey.arrowLeft => word ? MarkMove.wordLeft : MarkMove.left,
+      TerminalKey.arrowRight => word ? MarkMove.wordRight : MarkMove.right,
+      TerminalKey.arrowUp => MarkMove.up,
+      TerminalKey.arrowDown => MarkMove.down,
+      TerminalKey.home => word ? MarkMove.top : MarkMove.lineStart,
+      TerminalKey.end => word ? MarkMove.bottom : MarkMove.lineEnd,
+      TerminalKey.pageUp => MarkMove.pageUp,
+      TerminalKey.pageDown => MarkMove.pageDown,
+      _ => null,
+    };
+    if (to != null) {
+      move(to);
+    } else if (key == TerminalKey.escape) {
+      stop();
+    } else if (key == TerminalKey.enter || text == '\r' || text == '\n') {
+      onCopy?.call();
+    } else if (text == ' ') {
+      startHere();
+    }
+    return true;
   }
 
   @override

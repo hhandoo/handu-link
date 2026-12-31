@@ -47,7 +47,7 @@ class MarkModeHint extends StatelessWidget {
                     children: [
                       KeyHint(key),
                       const SizedBox(width: Space.xs),
-                      Text(does).xSmall().muted(),
+                      Flexible(child: Text(does, maxLines: 1, overflow: TextOverflow.ellipsis).xSmall().muted()),
                     ],
                   ),
               ],

@@ -32,6 +32,20 @@ class _SlowBackend extends FakeBackend {
   }
 }
 
+/// Fails like a server that cannot be reached, whatever its token says.
+class _FailingLate extends _SlowBackend {
+  @override
+  Future<void> open({
+    required (int columns, int rows) Function() size,
+    ConnectProgress? onProgress,
+    ConnectCancellation? cancel,
+    void Function(String message)? onNotice,
+  }) async {
+    await ready.future;
+    throw AppException(FailureKind.disconnected, 'No route to host.');
+  }
+}
+
 final _lost = Lost(AppException(FailureKind.disconnected, 'Connection lost.'));
 
 void main() {
@@ -112,6 +126,29 @@ void main() {
       expect(s.terminal.mouseMode, MouseMode.none);
     });
 
+    for (final marks in [true, false]) {
+      test('what the app says about it is not output of the command (${marks ? 'shell marks' : 'prompt'})', () async {
+        final s = session();
+        addTearDown(s.dispose);
+        final prompt = marks ? '\x1b]133;A\x07web:~\$ \x1b]133;B\x07' : r'web:~$ ';
+        await s.start();
+        backends.last.print(prompt);
+        await pumpEventQueue();
+        s.sendText('make');
+        backends.last.print('make');
+        await pumpEventQueue();
+        s.sendText('\r');
+        backends.last.print('\r\n${marks ? '\x1b]133;C\x07' : ''}step 1\r\n');
+        await pumpEventQueue();
+        backends.last.end(_lost);
+        await pumpEventQueue();
+        await s.reconnect();
+        backends.last.print('Welcome\r\n$prompt');
+        await pumpEventQueue();
+        expect(s.capture.lastOutput, isNull);
+      });
+    }
+
     test('held Ctrl of the key bar is let go', () async {
       final s = session();
       addTearDown(s.dispose);
@@ -180,6 +217,27 @@ void main() {
       await pumpEventQueue();
       expect(s.status, TerminalStatus.connected);
       expect(screen(s), isNot(contains('Cancelled.')));
+    });
+
+    test('Disconnect during a retry ends it, even when the attempt then fails', () async {
+      _SlowBackend? retry;
+      final s = session(
+        attempts: 3,
+        make: () => backends.isEmpty ? FakeBackend(encrypted: true) : (retry = _FailingLate()),
+      );
+      addTearDown(s.dispose);
+      await s.start();
+      backends.last.end(_lost);
+      await pumpEventQueue();
+      expect(s.isReconnecting, isTrue);
+      unawaited(s.start());
+      await pumpEventQueue();
+      await s.disconnect();
+      retry!.ready.complete();
+      await pumpEventQueue();
+      expect(s.isReconnecting, isFalse);
+      expect(s.status, TerminalStatus.exited);
+      expect(s.statusMessage, 'Disconnected');
     });
 
     test('closing the session while it reconnects opens nothing', () async {

@@ -133,10 +133,20 @@ class _AppShellState extends ConsumerState<AppShell> {
     if (ref.read(terminalViewStateProvider).fullScreen == on) return;
     view.setFullScreen(on);
     AppWindow.contentOnly.value = on;
-    if (on) {
+    await (_windowChange = _windowChange.then((_) => _fillWindow()));
+  }
+
+  /// One change of the window at a time: leaving while it is still going
+  /// full screen would otherwise find nothing to undo.
+  Future<void> _windowChange = Future.value();
+
+  Future<void> _fillWindow() async {
+    if (!mounted) return;
+    final on = ref.read(terminalViewStateProvider).fullScreen;
+    if (on && !_windowFilled) {
       _windowFilled = !await AppWindow.isFullScreen();
       if (_windowFilled) await AppWindow.setFullScreen(true);
-    } else if (_windowFilled) {
+    } else if (!on && _windowFilled) {
       _windowFilled = false;
       await AppWindow.setFullScreen(false);
     }
@@ -280,6 +290,10 @@ class _AppShellState extends ConsumerState<AppShell> {
     ref.listen<int>(workspaceProvider.select((s) => s.tabs.length), (prev, next) {
       if (next > (prev ?? 0) && !_onTerminal) _go(AppDestination.terminal.path);
       if (next == 0 && _onTerminal) _go(AppDestination.dashboard.path);
+    });
+    // The lock screen has no way out of it, and needs the window buttons.
+    ref.listen<bool>(appLockProvider.select((s) => s.locked), (_, locked) {
+      if (locked) unawaited(_setTerminalFullScreen(false));
     });
     final fullScreen = _onTerminal && ref.watch(terminalViewStateProvider.select((v) => v.fullScreen));
     final compact = ref.watch(settingsProvider.select((s) => s.sidebarDensity == SidebarDensity.compact));

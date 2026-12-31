@@ -86,7 +86,14 @@ class _SessionSettingsState extends ConsumerState<_SessionSettings> {
           onPressed: s.overrides == SessionOverrides.none ? null : _reset,
           child: const Text('Reset to profile'),
         ),
-        PrimaryButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Done')),
+        PrimaryButton(
+          onPressed: () {
+            // A tap here does not take the focus from the field on a phone.
+            _setFont();
+            Navigator.of(context).pop();
+          },
+          child: const Text('Done'),
+        ),
       ],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -76,6 +76,7 @@ final endpointBackendsProvider = Provider<EndpointBackendFactory>((ref) {
 class WorkspaceController extends Notifier<WorkspaceState> {
   final _sessions = <String, TerminalSession>{};
   Timer? _persistTimer;
+  Future<void> _saving = Future.value();
 
   /// Saved connections the last [restore] could not bring back, each with
   /// the reason.
@@ -327,10 +328,16 @@ class WorkspaceController extends Notifier<WorkspaceState> {
   /// Saves a change still waiting to be saved. Called when the app closes.
   Future<void> flush() async {
     if (_persistTimer?.isActive ?? false) await persist();
+    // Or one that is being written this moment.
+    await _saving;
   }
 
-  Future<void> persist() async {
+  Future<void> persist() {
     _persistTimer?.cancel();
+    return _saving = _write();
+  }
+
+  Future<void> _write() async {
     try {
       await ref.read(settingsRepositoryProvider).write(_layoutKey, jsonEncode(state.toJson()));
     } on Object catch (e) {

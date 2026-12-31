@@ -184,6 +184,15 @@ class CommandCapture {
     }
   }
 
+  /// The shell this followed is gone. What the screen shows next comes from
+  /// the app or from another shell, and is not the last command's output.
+  void shellEnded() {
+    if (_disposed) return;
+    if (!_shellMarks) _finishOutputAtPrompt();
+    _outputs.abandon();
+    _reset();
+  }
+
   void _type(String text) {
     final typed = _typed;
     if (typed == null) return;

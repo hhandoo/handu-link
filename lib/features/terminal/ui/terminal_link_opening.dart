@@ -6,9 +6,9 @@ import '../../../shared/dialogs/app_dialogs.dart';
 import '../terminal_links.dart';
 import '../terminal_session.dart';
 
-/// Opens [url] in the browser.
+/// Opens [url] in the browser, if it is a web address.
 Future<void> openTerminalUrl(BuildContext context, String url) async {
-  final uri = Uri.tryParse(url);
+  final uri = TerminalLinks.openable(url);
   var opened = false;
   try {
     opened = uri != null && await launchUrl(uri, mode: LaunchMode.externalApplication);

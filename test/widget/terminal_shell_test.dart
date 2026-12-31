@@ -13,6 +13,7 @@ import 'package:handu_link/app/theme/terminal_themes.dart';
 import 'package:handu_link/core/platform/app_window.dart';
 import 'package:handu_link/core/platform/platform_info.dart';
 import 'package:handu_link/domain/entities/entities.dart';
+import 'package:handu_link/features/settings/app_lock.dart';
 import 'package:handu_link/features/terminal/connection_loss.dart';
 import 'package:handu_link/features/terminal/terminal_session.dart';
 import 'package:handu_link/features/terminal/ui/terminal_key_bar.dart';
@@ -21,7 +22,7 @@ import 'package:handu_link/shared/shell/app_shell.dart';
 import 'package:handu_link/shared/shell/app_shortcuts.dart';
 import 'package:handu_link/shared/shell/window_frame.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart' show EditableText, LucideIcons, Switch;
-import 'package:xterm2/xterm.dart' show TerminalCursorType, TerminalView;
+import 'package:xterm2/xterm.dart' show TerminalCursorType, TerminalKey, TerminalView;
 
 import '../support/app_harness.dart';
 import '../support/fonts.dart';
@@ -95,6 +96,51 @@ void main() {
       await app.close();
     });
 
+    testApp('leaving at once leaves the window as it was', (tester) async {
+      var full = false;
+      const channel = MethodChannel('window_manager');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'setFullScreen') full = (call.arguments as Map)['isFullScreen'] as bool;
+        return call.method.startsWith('is') ? call.method == 'isFullScreen' && full : null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final app = await TerminalApp.open(tester);
+      await app.session('a');
+      final run = app.container.read(commandDispatcherProvider).run;
+      run(AppCommand.terminalFullScreen);
+      await app.pump();
+      expect(full, isTrue);
+      run(AppCommand.terminalFullScreen);
+      await app.pump();
+      expect(full, isFalse);
+
+      run(AppCommand.terminalFullScreen);
+      run(AppCommand.terminalFullScreen);
+      await app.pump();
+      expect(find.byType(TopBar), findsOneWidget);
+      expect(full, isFalse);
+      await app.close();
+    });
+
+    testApp('locking the app leaves it, so the lock screen has its window buttons', (tester) async {
+      AppWindow.customFrame.value = true;
+      addTearDown(() => AppWindow.customFrame.value = false);
+      final app = await TerminalApp.open(tester);
+      // Deriving the key needs real time.
+      await tester.runAsync(() => AppLockVault(app.env.secrets).setPassphrase('open sesame'));
+      unawaited(app.container.read(settingsProvider.notifier).update((s) => s.copyWith(appLockEnabled: true)));
+      await app.session('a');
+      app.container.read(commandDispatcherProvider).run(AppCommand.terminalFullScreen);
+      await app.pump();
+      expect(find.byType(WindowButtons), findsNothing);
+      app.container.read(appLockProvider.notifier).lock();
+      await app.pump();
+      expect(find.textContaining('is locked'), findsOneWidget);
+      expect(find.byType(WindowButtons), findsOneWidget);
+      await app.close();
+    });
+
     testWidgets('on a phone the way out stays in view, and Back works', (tester) async {
       PlatformInfo.debugIsAndroid = true;
       addTearDown(() => PlatformInfo.debugIsAndroid = null);
@@ -113,6 +159,38 @@ void main() {
       await app.close();
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   });
+
+  testWidgets('on a phone the key bar and on-screen keyboard select text too, and send nothing', (tester) async {
+    PlatformInfo.debugIsAndroid = true;
+    addTearDown(() => PlatformInfo.debugIsAndroid = null);
+    final app = await TerminalApp.open(tester, size: const Size(400, 800));
+    final (a, shell) = await app.session('a', 'alpha beta');
+    final run = app.container.read(commandDispatcherProvider).run;
+    run(AppCommand.markMode);
+    await app.pump();
+    expectNoOverflow(tester);
+    await tester.tap(find.bySemanticsLabel('Left'));
+    await tester.tap(find.bySemanticsLabel('Left'));
+    await app.pump();
+    a.terminal.textInput('x');
+    expect(a.markMode.active, isTrue);
+    a.terminal.keyInput(TerminalKey.enter);
+    await app.pump();
+    expect(shell.sent.toString(), isEmpty);
+    expect(app.clipboard, 'ta');
+    expect(a.markMode.active, isFalse);
+
+    run(AppCommand.markMode);
+    await app.pump();
+    await tester.tap(find.text('Esc').last);
+    await app.pump();
+    expect(a.markMode.active, isFalse);
+    expect(shell.sent.toString(), isEmpty);
+    await tester.tap(find.text('Esc').last);
+    await app.pump();
+    expect(shell.sent.toString(), '\x1b');
+    await app.close();
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   group('a lost connection', () {
     testApp('in another tab is told with a way there, and marked until it is seen', (tester) async {

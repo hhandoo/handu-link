@@ -178,9 +178,10 @@ class AppKeymap {
 
   static String get tabKeysLabel => PlatformInfo.isMacOS ? '⌘1 to ⌘9' : 'Ctrl+1 to Ctrl+9';
 
-  /// The tab [event] asks for, counted from 0, or null.
+  /// The tab [event] asks for, counted from 0, or null. A repeat counts as
+  /// well: it shows the same tab again, where the key would otherwise be
+  /// typed into the terminal the press just went to.
   static int? tabIndex(KeyEvent event) {
-    if (event is! KeyDownEvent) return null;
     final keyboard = HardwareKeyboard.instance;
     for (final (i, digit) in _digits.indexed) {
       if (_ctrlOrCmd(digit).accepts(event, keyboard)) return i;

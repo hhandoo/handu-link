@@ -56,6 +56,42 @@ class SessionTerminal extends Terminal {
   @override
   set onClipboardQuery(FutureOr<String?> Function(String selector)? _) {}
 
+  /// Offered what the key bar and the on-screen keyboard type (a real
+  /// keyboard's keys are decided by the view); true keeps it from the shell.
+  bool Function(TerminalKey key, {required bool word, String? text}) takesKey = _takesNone;
+
+  static bool _takesNone(TerminalKey key, {required bool word, String? text}) => false;
+
+  @override
+  bool keyInput(
+    TerminalKey key, {
+    bool shift = false,
+    bool alt = false,
+    bool ctrl = false,
+    bool superKey = false,
+    bool capsLock = false,
+    bool numLock = false,
+    TerminalKeyEventType type = TerminalKeyEventType.press,
+    String? text,
+  }) =>
+      takesKey(key, word: ctrl || alt, text: text) ||
+      super.keyInput(
+        key,
+        shift: shift,
+        alt: alt,
+        ctrl: ctrl,
+        superKey: superKey,
+        capsLock: capsLock,
+        numLock: numLock,
+        type: type,
+        text: text,
+      );
+
+  @override
+  void textInput(String text) {
+    if (!takesKey(TerminalKey.none, word: false, text: text)) super.textInput(text);
+  }
+
   void _setClipboard(String selector, String text) {
     if (!canSetClipboard()) return;
     unawaited(Clipboard.setData(ClipboardData(text: text)));
@@ -131,6 +167,7 @@ class TerminalSession extends ChangeNotifier {
       }
     };
     terminal.onBell = () => onBell?.call();
+    terminal.takesKey = (key, {required word, text}) => markMode.type(key, word: word, text: text);
     terminal.onOutput = (data) => _sendToRemote(_applySticky(data));
     terminal.onResize = (w, h, pw, ph) {
       // Dragging the window's edge, the sidebar sliding and the Android
@@ -323,7 +360,7 @@ class TerminalSession extends ChangeNotifier {
     if (!identical(_backend, backend) || _disposed) return;
     _backend = null;
     await _cancelOutput();
-    if (_userClosed) return;
+    if (_userClosed || _disposed || _backend != null) return;
     _stableTimer?.cancel();
     _resetScreenModes();
 
@@ -344,6 +381,7 @@ class TerminalSession extends ChangeNotifier {
   /// the next shell starts on the alternate screen, gets mouse reports as
   /// text and arrow keys in the wrong form. The scrollback stays.
   void _resetScreenModes() {
+    capture.shellEnded();
     // Ends a sequence that was cut off half way, then leaves the alternate
     // screen; a soft reset covers neither.
     terminal.write('\x1b\\');
@@ -518,6 +556,7 @@ class TerminalSession extends ChangeNotifier {
   int get scrollback => terminal.mainBuffer.lines.maxLength;
 
   set scrollback(int lines) {
+    if (_disposed) return;
     // The screen itself is part of the same list.
     final length = math.max(lines, terminal.viewHeight);
     if (length == scrollback) return;
@@ -559,6 +598,9 @@ class TerminalSession extends ChangeNotifier {
     if (_disposed) return;
     final wasLive = status == TerminalStatus.connected || status == TerminalStatus.connecting || isReconnecting;
     _userClosed = true;
+    // An attempt still going may fail after this; it must not say so, or
+    // plan another one.
+    _attempt++;
     _cancelReconnect();
     _cancellation?.cancel();
     await _closeShell();

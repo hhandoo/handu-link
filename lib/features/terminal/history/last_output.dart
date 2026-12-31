@@ -76,6 +76,15 @@ class LastOutputTracker {
     }
   }
 
+  /// The shell is gone, so the running command's output has no known end.
+  void abandon() {
+    _start?.dispose();
+    _start = null;
+    _running = false;
+    _content = null;
+    waitingFor = null;
+  }
+
   void clear() {
     _start?.dispose();
     _start = null;
