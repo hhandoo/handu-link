@@ -3,7 +3,7 @@ import 'dart:math' as math;
 
 import 'package:dartssh2/dartssh2.dart' show SftpAbortError;
 import 'package:desktop_drop/desktop_drop.dart';
-import 'package:flutter/gestures.dart' show kBackMouseButton, kForwardMouseButton;
+import 'package:flutter/gestures.dart' show kBackMouseButton, kDoubleTapTimeout, kForwardMouseButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart';
@@ -549,6 +549,25 @@ class FilePaneState extends ConsumerState<FilePane> {
   void _preview(FileEntry e) {
     final src = widget.source;
     if (src != null && _canPreview(e)) unawaited(showFilePreview(context, src, e));
+  }
+
+  (String path, DateTime at)? _clicked;
+
+  /// Two quick clicks open a folder or transfer a file. Told apart here, not
+  /// by a double-tap recogniser: that holds every click back until no second
+  /// one can follow, and misses two that arrive together on a busy machine.
+  void _click(FileEntry e) {
+    final keyboard = HardwareKeyboard.instance;
+    final now = DateTime.now();
+    final first = _clicked;
+    _clicked = null;
+    if (keyboard.isShiftPressed || keyboard.isControlPressed || keyboard.isMetaPressed) return _tap(e);
+    if (first != null && first.$1 == e.path && now.difference(first.$2) < kDoubleTapTimeout) {
+      e.isDirectory ? _open(e) : widget.onTransfer([e]);
+      return;
+    }
+    _clicked = (e.path, now);
+    _tap(e);
   }
 
   void _tap(FileEntry e) {
@@ -1505,8 +1524,7 @@ class FilePaneState extends ConsumerState<FilePane> {
       onTap: () => _tap(e),
       excludeSemantics: true,
       child: GestureDetector(
-        onTap: () => _tap(e),
-        onDoubleTap: () => e.isDirectory ? _open(e) : widget.onTransfer([e]),
+        onTap: () => _click(e),
         child: Container(
           padding: EdgeInsets.only(left: sel ? Space.md - selectedEdge : Space.md, right: Space.md),
           decoration: fileRowDecoration(context, selected: sel, rest: odd ? cs.muted.withValues(alpha: 0.18) : null),

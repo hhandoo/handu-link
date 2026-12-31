@@ -315,7 +315,9 @@ class _SftpPageState extends ConsumerState<SftpPage> {
       title: 'Remote',
       titleDetail: session.label,
       source: connected ? session.source : null,
-      whenNotConnected: servers.isEmpty && session.choice == null
+      whenNotConnected: session.choice != null
+          ? (connecting ? 'Its files appear here once it is connected.' : 'Reconnect above, or choose another server.')
+          : servers.isEmpty
           ? 'Add an SFTP connection above, or choose Browse files on an SSH connection.'
           : null,
       transferLabel: 'Download',

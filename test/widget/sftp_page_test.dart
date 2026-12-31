@@ -247,6 +247,7 @@ void main() {
     await settleFiles(tester);
     expect(find.text('Connecting…'), findsNothing);
     expect(find.text('Reconnect'), findsOneWidget);
+    expect(find.text('Reconnect above, or choose another server.'), findsOneWidget);
     await finish(tester, env);
   });
 
@@ -294,16 +295,20 @@ void main() {
     );
     await settleFiles(tester);
     await tester.tap(find.text('folder'));
-    // A second click would have opened it.
-    await tester.pump(const Duration(milliseconds: 400));
-    await settleFiles(tester);
-    expect(find.text('1 selected'), findsOneWidget);
+    await tester.pump();
+    expect(find.text('1 selected'), findsOneWidget, reason: 'at once, without waiting for a second click');
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.tap(find.text('a.bin'));
-    await tester.pump(const Duration(milliseconds: 400));
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await settleFiles(tester);
     expect(find.text('2 selected, 2.0 KB in files'), findsOneWidget);
+
+    // The second of two clicks opens, however close they are.
+    await tester.tap(find.text('folder'));
+    await tester.tap(find.text('folder'));
+    await settleFiles(tester);
+    expect(find.text('a.bin'), findsNothing);
+    expect(find.text('Empty folder'), findsOneWidget);
     await finish(tester, env);
   });
 
