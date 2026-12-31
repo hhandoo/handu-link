@@ -1,6 +1,7 @@
 import 'dart:ffi';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -90,6 +91,13 @@ void main() {
       // file transfers (see linux/runner/my_application.cc).
       final thread = DynamicLibrary.process().lookupFunction<Int32 Function(), int Function()>('gettid')();
       expect(thread, isNot(pid), reason: 'Dart runs on a thread of its own');
+      // The binding sets its own handler late, and must not win (KeyOrder).
+      final binding = ServicesBinding.instance;
+      await until(() {
+        final handler = binding.platformDispatcher.onKeyData;
+        // ignore: deprecated_member_use
+        return handler != null && handler != binding.keyEventManager.handleKeyData;
+      }, 'keys to be kept in order');
     }
 
     var vault = container.read(credentialVaultProvider);

@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 import '../core/logging/app_logger.dart';
 import '../core/logging/log_file.dart';
 import '../core/platform/app_window.dart';
+import '../core/platform/key_order.dart';
 import '../core/platform/platform_info.dart';
 import '../data/database/database_opener.dart';
 import '../data/migrations/data_folder_migration.dart';
@@ -40,6 +41,7 @@ final _log = Logger('bootstrap');
 /// saved connection after a confirmation (LaunchLinkListener).
 Future<void> bootstrap({Directory? dataDirectory, List<String> arguments = const []}) async {
   WidgetsFlutterBinding.ensureInitialized();
+  unawaited(KeyOrder.install());
   AppLogging.init(level: kDebugMode ? Level.FINE : Level.INFO, echoToConsole: kDebugMode);
 
   FlutterError.onError = (details) {
