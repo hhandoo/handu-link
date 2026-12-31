@@ -123,7 +123,9 @@ class SftpSessionController extends Notifier<SftpSessionState> {
         state = SftpSessionState(sshProfileId: id, label: profile.name, connecting: true);
         final target = await ref.read(workspaceProvider.notifier).targetFor(profile);
         if (outdated()) return;
-        conn = await ref.read(connectionManagerProvider).shared(target, ref.read(sshInteractionProvider));
+        conn = await ref
+            .read(connectionManagerProvider)
+            .shared(target, ref.read(sshInteractionProvider), cancellation: cancel);
       } else {
         server = await ref.read(sftpProfileRepositoryProvider).getById(id);
         if (outdated()) return;

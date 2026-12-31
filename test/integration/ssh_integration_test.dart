@@ -230,9 +230,26 @@ void main() {
     }
   });
 
-  test('cancelling the password prompt fails with authentication error, not a crash', () async {
+  test('cancelling the password prompt is not recorded as a failed login', () async {
+    await saveProfile('p', auth: AuthMethod.password);
     final ui = ScriptedInteraction(passwords: [null]);
-    await expectLater(env.connector.connect(target(auth: AuthMethod.password), ui), throwsA(isA<AppException>()));
+    await expectLater(
+      env.connector.connect(target(auth: AuthMethod.password, profileId: 'p'), ui),
+      throwsA(isA<AppException>().having((e) => e.kind, 'kind', FailureKind.cancelled)),
+    );
+    expect(await env.history.forConnection('p'), isEmpty);
+    final events = await env.activity.query(const ActivityFilter());
+    expect(events.where((e) => e.outcome == ActivityOutcome.failure), isEmpty);
+
+    // One the server has refused stays a failed login, whatever comes after.
+    await expectLater(
+      env.connector.connect(
+        target(auth: AuthMethod.password, profileId: 'p'),
+        ScriptedInteraction(passwords: ['wrong', null]),
+      ),
+      throwsA(isA<AppException>().having((e) => e.kind, 'kind', FailureKind.authentication)),
+    );
+    expect((await env.history.forConnection('p')).single.outcome, SessionOutcome.failed);
   });
 
   test('encrypted key: correct passphrase works and is not stored unless asked', () async {

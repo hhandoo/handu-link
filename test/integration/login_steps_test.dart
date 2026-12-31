@@ -307,7 +307,7 @@ void main() {
         ]
         ..questions = [(prompt: 'Password: ', answer: 'right', echo: false)];
       final ui = _Answers(passwords: [null, 'right']);
-      await expectLater(signIn(target(), ui), failure(FailureKind.authentication));
+      await expectLater(signIn(target(), ui), failure(FailureKind.cancelled));
       expect(ui.passwordRequests, 1);
       expect(ui.prompted, isEmpty);
     });
