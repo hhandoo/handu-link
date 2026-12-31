@@ -104,6 +104,11 @@ void main() {
     final binding = TestWidgetsFlutterBinding.ensureInitialized();
     final dispatcher = binding.platformDispatcher;
     bool late(KeyData _) => false;
+    // This binding does the same here, and must be done with it first.
+    for (var i = 0; i < 1000 && dispatcher.onKeyData == null; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+    expect(dispatcher.onKeyData, isNotNull);
     dispatcher.onKeyData = null;
     var trips = 0;
     binding.defaultBinaryMessenger.setMockMessageHandler('handulink/key_order', (_) async {
@@ -113,6 +118,6 @@ void main() {
     await KeyOrder.install();
     expect(trips, 3);
     expect(dispatcher.onKeyData, isNotNull);
-    expect(dispatcher.onKeyData, isNot(late));
+    expect(dispatcher.onKeyData == late, isFalse);
   }, testOn: 'linux');
 }
