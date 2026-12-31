@@ -36,6 +36,26 @@ abstract interface class TransferConnections {
   Future<bool> mayRunCommands(TransferServer server);
 }
 
+/// Why a transfer that began on [began] must not go on where its saved record
+/// leads [now] without a word of the user; null when it is the same server.
+TransferFailure? serverMoved(TransferServer began, TransferServer now) {
+  final sameAddress =
+      now.host.toLowerCase() == began.host.toLowerCase() && now.port == began.port && now.username == began.username;
+  if (!sameAddress) {
+    return TransferFailure(
+      TransferFailureKind.serverChanged,
+      'The saved connection now leads to ${now.address}; this transfer began on ${began.address}.',
+    );
+  }
+  if (began.hostKey == null || now.hostKey == null || began.hostKey == now.hostKey) return null;
+  return TransferFailure(
+    // Its key is trusted by now, so no dialog about it comes up: whether to
+    // go on there is asked instead.
+    TransferFailureKind.serverChanged,
+    '${began.label} shows another host key than when the transfer began.',
+  );
+}
+
 /// [TransferConnections] over the app's [ConnectionManager].
 class ManagedTransferConnections implements TransferConnections {
   ManagedTransferConnections({
@@ -63,7 +83,12 @@ class ManagedTransferConnections implements TransferConnections {
   SshConnection? live(TransferServer server) {
     for (final c in manager.active) {
       if (!c.isConnected || c.closedByUser || c.target.agentForwarding != AgentForwarding.off) continue;
-      if (server.isSameServer(TransferTask.serverOf(c))) return c;
+      final other = TransferTask.serverOf(c);
+      // Behind a jump host or proxy an address says little: another network
+      // has the same private ones, and machines made from one image even the
+      // same key. There, only the same record counts.
+      if ((c.target.jumpChain.isNotEmpty || c.target.proxy != null) && server.key != other.key) continue;
+      if (server.isSameServer(other)) return c;
     }
     return null;
   }
@@ -103,16 +128,14 @@ class ManagedTransferConnections implements TransferConnections {
         action: 'Connect to ${server.address} again to continue.',
       );
     }
-    final sameAddress =
-        target.host.toLowerCase() == server.host.toLowerCase() &&
-        target.port == server.port &&
-        target.username == server.username;
-    if (!sameAddress && !accepted) {
-      throw TransferFailure(
-        TransferFailureKind.serverChanged,
-        'The saved connection now leads to ${target.address}; this transfer began on ${server.address}.',
-      );
-    }
+    final leadsTo = TransferServer(
+      label: target.label,
+      host: target.host,
+      port: target.port,
+      username: target.username,
+    );
+    final moved = accepted ? null : serverMoved(server, leadsTo);
+    if (moved != null) throw moved;
     final cancel = cancellation ?? ConnectCancellation();
     final unattended = attended ? null : _Unattended(server, cancel);
     final SshConnection connection;
@@ -126,15 +149,10 @@ class ManagedTransferConnections implements TransferConnections {
       }
       rethrow;
     }
-    final key = connection.hostKeyFingerprint;
-    if (!accepted && server.hostKey != null && key != null && key != server.hostKey) {
+    final other = accepted ? null : serverMoved(server, TransferTask.serverOf(connection));
+    if (other != null) {
       await connection.close();
-      throw TransferFailure(
-        // Its key is trusted by now, so no dialog about it comes up: whether
-        // to go on there is asked instead.
-        TransferFailureKind.serverChanged,
-        '${server.label} shows another host key than when the transfer began.',
-      );
+      throw other;
     }
     return connection;
   }

@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/logging/app_logger.dart';
 import '../../core/platform/local_files.dart';
+import '../../core/security/path_guard.dart';
 import '../../core/security/private_files.dart';
 import '../../domain/entities/entities.dart';
 import '../../domain/interfaces/repositories.dart';
@@ -910,8 +911,13 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
   /// showing what it holds. Running it does so too.
   Future<void> loadFiles(TransferTask task) async {
     if (task.filesLoaded) return;
-    final files = await _store.loadFiles(task);
+    var files = await _store.loadFiles(task);
     if (task.filesLoaded) return;
+    if (files.any((f) => !_isPlausible(task, f))) {
+      // Not written by this app, which checks names before it stores them.
+      transferLog.warn('Ignored the stored files of a transfer', context: {'transfer': task.id});
+      files = [];
+    }
     task
       ..files = files
       ..filesLoaded = true;
@@ -923,6 +929,18 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
     }
     // A plan that was cut short, or is not there, is made again.
     if (files.isEmpty) task.planned = false;
+  }
+
+  /// Whether [f] stays inside the folder of [task]. The database may have
+  /// been changed by something else, and files are deleted by these names.
+  bool _isPlausible(TransferTask task, TransferFile f) {
+    if (f.size < 0 || f.transferred < 0 || f.synced < 0 || (f.appendFrom ?? 0) < 0) return false;
+    final names = [if (f.path.isNotEmpty) ...f.path.split('/'), ?f.targetName];
+    if (task.direction == TransferDirection.download) {
+      return names.every((n) => PathGuard.entryNameError(n, context: localContext) == null);
+    }
+    return names.every((n) => n.isNotEmpty && n != '.' && n != '..' && !n.contains('/') && !n.contains('\u0000')) &&
+        p.isWithin(p.join(p.current, 'x'), p.joinAll([p.current, 'x', ...names, 'y']));
   }
 
   // ------------------------------------------------------- app lifecycle

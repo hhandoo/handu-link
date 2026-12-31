@@ -336,7 +336,7 @@ class UploadJob extends TransferJob {
     final wasFinishing = f.status == TransferFileStatus.finishing;
     SftpFile? handle;
     if (f.status != TransferFileStatus.pending && !f.inPlace) {
-      if (await _wasPlaced(f, target)) return;
+      if (await _wasPlaced(f, st, target)) return;
       if (st.size != f.size || epochSeconds(st.modified) != f.modified) throw _changed(f, 'since the upload began');
       handle = await _reopen(f, target, local);
     }
@@ -400,6 +400,7 @@ class UploadJob extends TransferJob {
       _confirmed[f.seq] = st;
       return target;
     }
+    await _refuseForeignLink(target, st);
     try {
       final path = await run.guard(sftp.absolute(target));
       _confirmed[f.seq] = await run.guard(sftp.stat(path));
@@ -411,6 +412,23 @@ class UploadJob extends TransferJob {
         detail: e.message,
       );
     }
+  }
+
+  /// In a folder everyone may write to, such as /tmp, a link of somebody else
+  /// may be a trap that leads the upload to a file of the user. Linux does
+  /// not follow such a link either, but would not notice here, where the
+  /// path it leads to is used.
+  Future<void> _refuseForeignLink(String target, SftpFileAttrs link) async {
+    final dir = await run.guard(sftp.stat(posix.dirname(target)));
+    if ((dir.mode?.value ?? 0) & 0x2 == 0 || link.userID == null || link.userID == dir.userID) return;
+    // The folder a session begins in is the user's own.
+    if (link.userID == (await run.guard(sftp.stat('.'))).userID) return;
+    throw TransferFailure(
+      TransferFailureKind.invalid,
+      'Not written: "${printable(posix.basename(target))}" on the server is a link that belongs to another user, '
+      'in a folder everyone may write to.',
+      action: 'Remove the link or choose another folder.',
+    );
   }
 
   /// Something is at the destination that was not there when the transfer
@@ -540,7 +558,7 @@ class UploadJob extends TransferJob {
 
   /// Sees to an upload that was stopped while its file was put in place:
   /// true when it is there.
-  Future<bool> _wasPlaced(TransferFile f, String target) async {
+  Future<bool> _wasPlaced(TransferFile f, FileStat st, String target) async {
     if (f.status != TransferFileStatus.finishing || f.appendFrom != null) return false;
     final there = await run.guard(_lstat(sftp, target));
     if (there == null && f.replaces) {
@@ -550,8 +568,18 @@ class UploadJob extends TransferJob {
       if (await run.guard(_lstat(sftp, backup)) != null) await run.guard(sftp.rename(backup, target));
     }
     if (await run.guard(_lstat(sftp, _partial(task, f, target))) != null) return false;
-    if (there?.size != f.size) return false;
-    if (options.preserveTimestamps && there?.modifyTime != null && there!.modifyTime != f.modified) return false;
+    if (there == null || there.size != f.size) return false;
+    if (st.size == f.size && epochSeconds(st.modified) == f.modified) {
+      // The file that was to be replaced may have the same size.
+      final handle = await _open(target, SftpFileOpenMode.read);
+      try {
+        if (!await _matches(f, handle, sourcePath(f), f.size, alsoStart: true)) return false;
+      } finally {
+        _close(handle);
+      }
+    } else if (f.replaces && (!options.preserveTimestamps || there.modifyTime != f.modified)) {
+      return false;
+    }
     await _dropBackup(f, target);
     setBytes(f, f.size);
     finished(f, TransferVerification.size);
@@ -564,37 +592,37 @@ class UploadJob extends TransferJob {
     filePhase(f, TransferPhase.validating);
     final base = f.appendFrom ?? 0;
     final path = f.appendFrom == null ? _partial(task, f, target) : target;
-    final SftpFile handle;
-    try {
-      handle = await _open(path, SftpFileOpenMode.read | SftpFileOpenMode.write);
-    } on SftpStatusError catch (e) {
-      if (!_isMissing(e) || f.appendFrom != null) rethrow;
+    final there = await run.guard(_lstat(sftp, path));
+    // Anything else, such as a link put in its place, would lead the writes
+    // to another file.
+    if (there == null || !TransferJob.isRegular(there.mode?.value)) {
+      if (f.appendFrom != null) throw _notTheBeginning(target);
       addNote('The partial file was gone, so copying began again.');
       return null;
     }
+    final handle = await _open(path, SftpFileOpenMode.read | SftpFileOpenMode.write);
     try {
       final length = (await run.guard(handle.stat())).size ?? 0;
       // What the server confirmed is there; past that, anything within the
       // window may be missing.
       final safe = max(f.transferred <= length ? f.transferred : 0, length - _window);
       final at = safe.clamp(base, max(base, f.size)).toInt();
+      // Before anything is cut off or written over.
+      if (f.appendFrom != null) {
+        // The user's own file, which may have been added to meanwhile.
+        final ours = length >= base && length <= f.size && await _matches(f, handle, local, at);
+        if (!ours || !await _isOurs(handle, local, at, length)) throw _notTheBeginning(target);
+      } else if (!await _matches(f, handle, local, at)) {
+        addNote('The partial file on the server did not match the file here, so copying began again.');
+        _close(handle);
+        return null;
+      }
       try {
         if (length > at) await run.guard(handle.setStat(SftpFileAttrs(size: at)));
       } on SftpStatusError {
         // Not every server can. What is there is written over anyway, unless
         // it is longer than the whole file.
         if (length > f.size) rethrow;
-      }
-      if (length < base || !await _matches(f, handle, local, at)) {
-        if (f.appendFrom != null) {
-          throw TransferFailure(
-            TransferFailureKind.damagedPartial,
-            '"${printable(posix.basename(target))}" is no longer the beginning of the file on this computer.',
-          );
-        }
-        addNote('The partial file on the server did not match the file here, so copying began again.');
-        _close(handle);
-        return null;
       }
       setBytes(f, at);
       f.status = TransferFileStatus.active;
@@ -603,6 +631,31 @@ class UploadJob extends TransferJob {
     } on Object {
       _close(handle);
       rethrow;
+    }
+  }
+
+  TransferFailure _notTheBeginning(String target) => TransferFailure(
+    TransferFailureKind.damagedPartial,
+    '"${printable(posix.basename(target))}" is no longer the beginning of the file on this computer.',
+  );
+
+  /// Whether what [handle] holds from [from] to [to] was sent from the file
+  /// here: the same bytes, or zeros where a write was lost.
+  Future<bool> _isOurs(SftpFile handle, String local, int from, int to) =>
+      from >= to ? Future.value(true) : run.guard(_wasSent(handle, local, from, to));
+
+  static Future<bool> _wasSent(SftpFile handle, String local, int from, int to) async {
+    final theirs = await handle.readBytes(length: to - from, offset: from);
+    final file = await File(local).open();
+    try {
+      final mine = await readLocalRange(file, from, to - from);
+      if (mine.length != theirs.length) return false;
+      for (var i = 0; i < mine.length; i++) {
+        if (theirs[i] != mine[i] && theirs[i] != 0) return false;
+      }
+      return true;
+    } finally {
+      await file.close();
     }
   }
 
@@ -736,8 +789,7 @@ class UploadJob extends TransferJob {
         if (base != null) {
           // Continued a file that was there: give it back as it was.
           if (f.status == TransferFileStatus.conflict) return;
-          final st = await _lstat(sftp, target);
-          if (st?.size != null && st!.size! > base) await sftp.setStat(target, SftpFileAttrs(size: base));
+          await _giveBack(sftp, target, f, base, joinTransferPath(p.context, task.localPath, f.path));
           return;
         }
         final backup = _backup(task, f, target);
@@ -754,5 +806,33 @@ class UploadJob extends TransferJob {
         }
       }
     });
+  }
+
+  /// Cuts what was added to the user's file at [target] off again, unless
+  /// the file is another by now or somebody else has added to it.
+  static Future<void> _giveBack(SftpClient sftp, String target, TransferFile f, int base, String local) async {
+    final st = await _lstat(sftp, target);
+    if (st == null || !TransferJob.isRegular(st.mode?.value)) return;
+    final handle = await sftp.open(target, mode: SftpFileOpenMode.read | SftpFileOpenMode.write);
+    try {
+      final length = (await handle.stat()).size ?? 0;
+      if (length <= base) return;
+      var ours = false;
+      if (length <= f.size) {
+        try {
+          ours = await _wasSent(handle, local, max(base, length - transferTailLength), length);
+        } on FileSystemException {
+          // Nothing to compare with any more.
+          ours = length == f.transferred;
+        }
+      }
+      if (ours) {
+        await handle.setStat(SftpFileAttrs(size: base));
+      } else {
+        transferLog.event('Left a file that has changed since it was continued', {'length': length});
+      }
+    } finally {
+      await handle.close();
+    }
   }
 }

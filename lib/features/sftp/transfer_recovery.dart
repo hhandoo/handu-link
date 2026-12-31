@@ -4,6 +4,7 @@ import '../../core/logging/app_logger.dart';
 import '../../domain/protocols/reconnect_policy.dart';
 import '../ssh/ssh_connection.dart';
 import '../ssh/ssh_connector.dart';
+import 'transfer_connections.dart';
 import 'transfer_job.dart';
 import 'transfer_queue.dart';
 
@@ -136,16 +137,20 @@ class TransferRecovery {
         },
       );
     _setPhase(server, TransferPhase.reconnecting);
-    final first = server.tasks.first;
+    // One the user has just agreed to goes first: it may lead somewhere the
+    // others must not follow.
+    final first = server.tasks.where((t) => t.serverAccepted).firstOrNull ?? server.tasks.first;
+    final began = first.server;
+    final accepted = first.serverAccepted;
     SshConnection? connection;
     TransferFailure? failure;
     try {
       connection =
-          _queue.connections!.live(first.server) ??
+          _queue.connections!.live(began) ??
           await _queue.connections!.open(
-            first.server,
+            began,
             attended: attended,
-            accepted: server.tasks.any((t) => t.serverAccepted),
+            accepted: accepted,
             cancellation: server.cancellation,
           );
       // Kept open here until the transfers have it, and closed if they have
@@ -167,12 +172,9 @@ class TransferRecovery {
     }
     if (server.tasks.isNotEmpty) {
       if (failure == null) {
-        final waiting = server.tasks.toList();
-        server.tasks.clear();
-        _queue.recoveryEvent(TransferEventKind.connectionRestored, waiting.first);
-        for (final task in waiting) {
-          _queue.requeue(task, connection!);
-        }
+        _handBack(server, connection!);
+      } else if (failure.kind == TransferFailureKind.serverChanged) {
+        _leaveBehind(server, began, failure);
       } else if (failure.isConnectionLoss || failure.kind == TransferFailureKind.timeout) {
         _schedule(server, failure);
       } else {
@@ -181,6 +183,42 @@ class TransferRecovery {
     }
     server.release();
     if (connection != null) unawaited(connection.release());
+    // Left over from a record that was changed while they waited.
+    if (server.tasks.isNotEmpty && server.timer?.isActive != true) unawaited(_attempt(server, attended: attended));
+  }
+
+  /// Queues the transfers of [server] again over [connection]. The saved
+  /// record may have been changed between two of them, so each is held
+  /// against the server it began on.
+  void _handBack(_Server server, SshConnection connection) {
+    final now = TransferTask.serverOf(connection);
+    final waiting = server.tasks.toList();
+    server.tasks.clear();
+    final same = <TransferTask>[];
+    for (final task in waiting) {
+      final moved = task.serverAccepted ? null : serverMoved(task.server, now);
+      if (moved == null) {
+        same.add(task);
+      } else {
+        _stop([task], moved);
+        _queue.recoveryEvent(TransferEventKind.needsAttention, task);
+      }
+    }
+    if (same.isEmpty) return;
+    _queue.recoveryEvent(TransferEventKind.connectionRestored, same.first);
+    for (final task in same) {
+      _queue.requeue(task, connection);
+    }
+  }
+
+  /// The saved record no longer leads to where transfers [began]: they stop,
+  /// others of [server] may still go on.
+  void _leaveBehind(_Server server, TransferServer began, TransferFailure failure) {
+    final left = server.tasks.where((t) => !t.serverAccepted && serverMoved(began, t.server) == null).toList();
+    server.tasks.removeAll(left);
+    if (server.tasks.isEmpty) server.attempt = 0;
+    _stop(left, failure);
+    if (left.isNotEmpty) _queue.recoveryEvent(TransferEventKind.needsAttention, left.first);
   }
 
   void _giveUp(_Server server, TransferFailure failure) {
