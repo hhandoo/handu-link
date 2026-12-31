@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:handu_link/app/app.dart';
 import 'package:handu_link/app/providers.dart';
+import 'package:handu_link/app/router.dart';
 import 'package:handu_link/core/errors/app_exception.dart';
 import 'package:handu_link/domain/entities/app_settings.dart';
 import 'package:handu_link/features/port_forwarding/forwarding_service.dart';
@@ -82,6 +85,31 @@ Future<(TestEnv, _Newer)> _installable(WidgetTester tester, {bool tunnel = false
   return (env, source);
 }
 
+/// An update whose download lasts until the test says so.
+class _SlowInstall extends UpdateController {
+  final finish = Completer<InstallOutcome?>();
+  int closed = 0;
+
+  @override
+  UpdateState build() {
+    super.build();
+    return UpdateState(
+      phase: UpdatePhase.available,
+      release: ReleaseInfo.fromJson({
+        'tag_name': 'v9.0.0',
+        'html_url': 'https://github.com/hhandoo/handu-link/releases/tag/v9.0.0',
+        'assets': const <Object?>[],
+      }),
+    );
+  }
+
+  @override
+  Future<InstallOutcome?> install() => finish.future;
+
+  @override
+  Future<void> closeForUpdate() async => closed++;
+}
+
 class _NoInstaller implements UpdateInstaller {
   const _NoInstaller();
   @override
@@ -122,6 +150,26 @@ void main() {
     expect(find.text('Close handuLINK to update?'), findsNothing);
     expect(source.fetched, 0, reason: 'nothing is downloaded');
     expect(find.text('Version 9.0.0 is available.'), findsOneWidget);
+    await finish(tester, env);
+  });
+
+  testWidgets('leaving the page during the download still closes the app for the installer', (tester) async {
+    final slow = _SlowInstall();
+    final env = await pumpApp(
+      tester,
+      location: '/settings?section=about',
+      overrides: [installKindProvider.overrideWithValue(InstallKind.tarball), updateProvider.overrideWith(() => slow)],
+    );
+    await tester.tap(find.text('Install update').last);
+    await settle(tester);
+    GoRouter.of(rootNavigatorKey.currentContext!).go('/snippets');
+    await settle(tester);
+
+    slow.finish.complete(InstallOutcome.closeApp);
+    await settle(tester);
+    expect(find.textContaining('Closing to finish the update'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    expect(slow.closed, 1);
     await finish(tester, env);
   });
 

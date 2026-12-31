@@ -762,6 +762,11 @@ void main() {
         expect(await c.read(updateProvider.notifier).install(), InstallOutcome.closeApp);
         final staged = installer.got!;
         expect(installer.kind, InstallKind.deb);
+        // While the installer waits for the app to close, nothing starts anew.
+        expect(c.read(updateProvider).phase, UpdatePhase.closing);
+        expect(await c.read(updateProvider.notifier).install(), isNull);
+        expect(installer.got, same(staged));
+        expect(staged.file.existsSync(), isTrue);
         expect(staged.folder.parent.path, root.path);
         expect(p.basename(staged.folder.path), startsWith(UpdateDownloader.folderPrefix));
         expect(staged.file.readAsBytesSync(), [1, 2, 3, 4]);

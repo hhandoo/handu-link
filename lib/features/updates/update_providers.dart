@@ -4,7 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
-import 'dart:ui' show AppExitType;
+import 'dart:ui' show AppExitResponse, AppExitType;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
@@ -45,7 +45,21 @@ final updateStagingRootProvider = Provider<Future<Directory> Function()>((ref) =
 Future<Directory> _stagingRoot() async =>
     Platform.isAndroid ? Directory(p.join((await getTemporaryDirectory()).path, 'updates')) : Directory.systemTemp;
 
-enum UpdatePhase { idle, checking, upToDate, available, downloading, installing, failed }
+enum UpdatePhase {
+  idle,
+  checking,
+  upToDate,
+  available,
+  downloading,
+  installing,
+
+  /// The installer waits for the app to close.
+  closing,
+  failed;
+
+  /// An update is under way: no other check or install may start.
+  bool get busy => this == downloading || this == installing || this == closing;
+}
 
 class UpdateState {
   const UpdateState({
@@ -123,6 +137,9 @@ class UpdateController extends Notifier<UpdateState> {
     }
   }
 
+  /// Why the last check or install failed.
+  AppException? get error => state.error;
+
   AppVersion? get current => AppVersion.tryParse(ref.read(startupInfoProvider).version);
 
   InstallKind get installKind => ref.read(installKindProvider);
@@ -159,11 +176,7 @@ class UpdateController extends Notifier<UpdateState> {
   /// Asks for the latest release. An automatic check fails quietly (it is
   /// logged) and does not announce a version the user skipped.
   Future<void> check({bool manual = true}) async {
-    if (state.phase == UpdatePhase.checking ||
-        state.phase == UpdatePhase.downloading ||
-        state.phase == UpdatePhase.installing) {
-      return;
-    }
+    if (state.phase == UpdatePhase.checking || state.phase.busy) return;
     // A failed update stays reported until dismissed, or a newer version is
     // offered in its place.
     final failed = state.lastInstallFailed;
@@ -207,7 +220,9 @@ class UpdateController extends Notifier<UpdateState> {
   /// should now close so that the new version can start.
   Future<InstallOutcome?> install() async {
     final release = state.release;
-    if (release == null) return null;
+    // A second download would delete the first, which the installer may be
+    // reading.
+    if (release == null || state.phase.busy) return null;
     // Checked again: only a version newer than the running one is installed.
     final mine = current;
     if (mine == null || !(release.version > mine)) {
@@ -244,7 +259,7 @@ class UpdateController extends Notifier<UpdateState> {
       state = state.copyWith(phase: UpdatePhase.installing, progress: 1);
       _log.event('Installing update', {'version': '${release.version}', 'kind': kind.name});
       final outcome = await ref.read(updateInstallerProvider).install(kind, staged);
-      state = state.copyWith(phase: UpdatePhase.available);
+      state = state.copyWith(phase: outcome == InstallOutcome.closeApp ? UpdatePhase.closing : UpdatePhase.available);
       return outcome;
     } on Object catch (e) {
       _log.warn('Update failed', error: e);
@@ -259,6 +274,8 @@ class UpdateController extends Notifier<UpdateState> {
   /// Closes the app the usual way (connections closed) so
   /// that the new version can take its place.
   Future<void> closeForUpdate() async {
-    await ServicesBinding.instance.exitApplication(AppExitType.cancelable);
+    final answer = await ServicesBinding.instance.exitApplication(AppExitType.cancelable);
+    // Kept open after all: the update can be started again.
+    if (answer == AppExitResponse.cancel && ref.mounted) state = state.copyWith(phase: UpdatePhase.available);
   }
 }
