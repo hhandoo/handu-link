@@ -779,6 +779,7 @@ class PressableRow extends StatefulWidget {
     required this.onPressed,
     required this.builder,
     this.selected,
+    this.checked,
     this.onSecondaryTapUp,
     this.onLongPress,
     this.borderRadius,
@@ -796,6 +797,10 @@ class PressableRow extends StatefulWidget {
 
   /// Whether the row is the current choice, for screen readers.
   final bool? selected;
+
+  /// Whether the row is ticked, where pressing it ticks it: it is then read
+  /// as a checkbox.
+  final bool? checked;
   final GestureTapUpCallback? onSecondaryTapUp;
   final VoidCallback? onLongPress;
 
@@ -834,10 +839,11 @@ class _PressableRowState extends State<PressableRow> {
     final state = PressableState(hovered: _hovered && enabled, focused: _focused, pressed: _pressed);
     return Semantics(
       container: true,
-      button: !widget.link,
+      button: !widget.link && widget.checked == null,
       link: widget.link,
       enabled: enabled,
       selected: widget.selected,
+      checked: widget.checked,
       label: widget.label,
       child: FocusableActionDetector(
         enabled: enabled,

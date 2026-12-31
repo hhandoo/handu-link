@@ -19,11 +19,14 @@ import '../../../shared/layout.dart';
 import '../../../shared/widgets/common.dart';
 import '../../settings/app_lock.dart';
 import '../file_source.dart';
+import '../folder_sync.dart';
 import '../sftp_session.dart';
 import '../transfer_queue.dart';
 import '../transfer_targets.dart';
 import 'file_pane.dart';
+import 'folder_compare_dialog.dart';
 import 'sftp_editor.dart';
+import 'text_diff_dialog.dart';
 import 'transfer_conflicts.dart';
 import 'transfer_panel.dart';
 
@@ -57,6 +60,7 @@ class _SftpPageState extends ConsumerState<SftpPage> {
   int _remoteRefresh = 0;
   int _uploadsSeen = 0;
   int _downloadsSeen = 0;
+  bool _comparing = false;
   bool _localStale = false;
   bool _remoteStale = false;
   Timer? _refreshTimer;
@@ -80,6 +84,7 @@ class _SftpPageState extends ConsumerState<SftpPage> {
       setState(() => _useLocalStart(next.server));
       _showFailure();
     });
+    ref.listenManual<SyncProgress?>(folderSyncProvider, _onSync);
     // Set now, not on first use: the first notification may be a completion.
     _uploadsSeen = _queue.uploadsCompleted;
     _downloadsSeen = _queue.downloadsCompleted;
@@ -167,6 +172,75 @@ class _SftpPageState extends ConsumerState<SftpPage> {
       if (_remoteStale) _remoteRefresh++;
       _localStale = _remoteStale = false;
     });
+  }
+
+  /// Folders made and files deleted are in no transfer, so both sides are
+  /// read again when a synchronisation ends.
+  void _onSync(SyncProgress? before, SyncProgress? now) {
+    if (now == null || now.running || before == null || !before.running) return;
+    _localStale = _remoteStale = true;
+    _refreshPanes();
+    if (_comparing) return;
+    final notice = syncSummary(now);
+    if (now.failed == 0 && now.notDeleted == null) {
+      showSuccess(context, notice);
+      ref.read(folderSyncProvider.notifier).dismiss();
+    } else {
+      showWarning(context, notice, hint: 'Open "Compare folders" to see what was left.');
+    }
+  }
+
+  /// Compares the folders on show, or shows the synchronisation under way.
+  Future<void> _compareFolders() async {
+    final s = ref.read(sftpSessionProvider);
+    final localDir = _localKey.currentState?.currentDir, remoteDir = _remoteKey.currentState?.currentDir;
+    if (s.connection == null || s.source == null || localDir == null || remoteDir == null) {
+      return showInfo(context, 'Open a folder on both sides first.');
+    }
+    _comparing = true;
+    await showFolderCompare(
+      context,
+      CompareRequest(
+        local: _local,
+        localRoot: localDir,
+        remote: s.source!,
+        remoteRoot: remoteDir,
+        connection: s.connection!,
+        where: s.label,
+      ),
+    );
+    _comparing = false;
+  }
+
+  /// Compares [e] with the file selected in the other pane, or else with the
+  /// one of the same name in its folder.
+  Future<void> _compareFile(FileEntry e, {required bool remote}) async {
+    final source = ref.read(sftpSessionProvider).source;
+    final pane = (remote ? _localKey : _remoteKey).currentState;
+    final dir = pane?.currentDir;
+    if (source == null || pane == null || dir == null) return showInfo(context, 'Connect to a server first.');
+    final FileSource there = remote ? _local : source;
+    final chosen = pane.selection;
+    final String? other = await guarded(context, () async {
+      if (chosen.length == 1 && !chosen.single.isDirectory) return chosen.single.path;
+      final path = remote ? PathGuard.child(dir, e.name) : p.posix.join(dir, e.name);
+      return await there.exists(path) ? path : '';
+    }, errorTitle: 'Could not compare');
+    if (other == null || !mounted) return;
+    if (other.isEmpty) {
+      return showInfo(
+        context,
+        'There is no "${printable(e.name)}" in the folder on ${remote ? thisDevice : 'the server'}. '
+        'Select the file there to compare it with.',
+      );
+    }
+    await showTextDiff(
+      context,
+      local: _local,
+      localPath: remote ? other : e.path,
+      remote: source,
+      remotePath: remote ? e.path : other,
+    );
   }
 
   void _connect(String choice) => unawaited(ref.read(sftpSessionProvider.notifier).open(choice));
@@ -295,6 +369,7 @@ class _SftpPageState extends ConsumerState<SftpPage> {
       refreshToken: _localRefresh,
       onTransfer: _upload,
       onReceive: _download,
+      onCompareFile: connected ? (e) => _compareFile(e, remote: false) : null,
       initialShowHidden: settings.localShowHiddenFiles,
       onShowHiddenChanged: (show) =>
           unawaited(ref.read(settingsProvider.notifier).update((s) => s.copyWith(localShowHiddenFiles: show))),
@@ -308,6 +383,7 @@ class _SftpPageState extends ConsumerState<SftpPage> {
       refreshToken: _remoteRefresh,
       onTransfer: _download,
       onReceive: _upload,
+      onCompareFile: (e) => _compareFile(e, remote: true),
       onOsDrop: PlatformInfo.isAndroid ? null : _osDrop,
       initialShowHidden: session.server?.showHiddenFiles ?? settings.sftpShowHiddenFiles,
       onOpenTerminal: _openTerminal,
@@ -365,6 +441,12 @@ class _SftpPageState extends ConsumerState<SftpPage> {
       },
     );
 
+    final compare = IconAction(
+      icon: LucideIcons.folderSync,
+      tooltip: 'Compare folders',
+      onPressed: connected ? () => unawaited(_compareFolders()) : null,
+    );
+
     if (Layout.isPhone(context)) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -378,9 +460,10 @@ class _SftpPageState extends ConsumerState<SftpPage> {
                 if (connecting) ...[
                   const Padding(padding: EdgeInsets.all(Space.sm), child: CircularProgressIndicator(size: 18)),
                   IconAction(icon: LucideIcons.x, tooltip: 'Cancel connecting', onPressed: _disconnect),
-                ] else if (connected)
-                  IconAction(icon: LucideIcons.unplug, tooltip: 'Disconnect', onPressed: _disconnect)
-                else if (session.choice != null)
+                ] else if (connected) ...[
+                  compare,
+                  IconAction(icon: LucideIcons.unplug, tooltip: 'Disconnect', onPressed: _disconnect),
+                ] else if (session.choice != null)
                   IconAction(
                     icon: LucideIcons.refreshCw,
                     tooltip: 'Reconnect',
@@ -434,6 +517,8 @@ class _SftpPageState extends ConsumerState<SftpPage> {
                 ),
                 const SizedBox(width: Space.sm),
                 OutlineButton(size: ButtonSize.small, onPressed: _disconnect, child: const Text('Disconnect')),
+                const SizedBox(width: Space.xs),
+                compare,
               ] else if (session.choice != null)
                 OutlineButton(
                   size: ButtonSize.small,
