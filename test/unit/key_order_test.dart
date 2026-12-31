@@ -82,6 +82,20 @@ void main() {
     expect(await p.press('Enter').timeout(const Duration(seconds: 3)), {'handled': true});
   });
 
+  test('a handler that fails takes no other key with it', () async {
+    final order = KeyOrder(
+      onKeyData: (data) => data.character == 'bad' ? throw StateError('handler') : false,
+      onMessage: (_) async => {'handled': true},
+      textArrived: () async {},
+    );
+    order.keyData(_Platform._data('bad'));
+    final failed = expectLater(order.message({'type': 'keydown', 'key': 'bad'}), throwsStateError);
+    order.keyData(_Platform._data('l'));
+    final next = order.message({'type': 'keydown', 'key': 'l'});
+    await failed.timeout(const Duration(seconds: 1));
+    expect(await next.timeout(const Duration(seconds: 1)), {'handled': true});
+  });
+
   test('synthesized key data that stands alone needs no message', () async {
     final p = _Platform();
     expect(p.order.keyData(_Platform._data(null, synthesized: true)), isFalse);

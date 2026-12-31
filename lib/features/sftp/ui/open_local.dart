@@ -16,7 +16,8 @@ bool get canOpenLocalFiles => !PlatformInfo.isAndroid;
 /// Opens the file or folder at [path] with the program the system has for
 /// it, as a double click in the file manager does.
 Future<void> openLocal(BuildContext context, String path) async {
-  final type = await FileSystemEntity.type(path);
+  final there = await FileStat.stat(path);
+  final type = there.type;
   if (!context.mounted) return;
   if (type == FileSystemEntityType.notFound) {
     return showError(
@@ -24,12 +25,12 @@ Future<void> openLocal(BuildContext context, String path) async {
       AppException(FailureKind.notFound, '${printable(p.basename(path))} is not there any more.', hint: path),
     );
   }
-  if (type == FileSystemEntityType.file && opensAsProgram(path)) {
+  if (opensAsProgram(path, folder: type == FileSystemEntityType.directory, mode: there.mode)) {
     final ok = await confirmDialog(
       context,
       title: 'Run ${printable(p.basename(path))}?',
       message:
-          'This file is a program or a script. Opening it runs it on this computer with your rights. '
+          'This is a program or a script. Opening it runs it on this computer with your rights. '
           'Continue only if you trust the server it came from.',
       confirmLabel: 'Run',
       destructive: true,
@@ -55,7 +56,14 @@ Future<void> openLocal(BuildContext context, String path) async {
 
 /// Whether opening [path] may run it. A server chooses the names it sends,
 /// so `report.pdf.exe` must not start with one click.
-bool opensAsProgram(String path) => _programs.contains(p.extension(path).toLowerCase());
+///
+/// A file without an extension runs when its [mode] says so: macOS opens it
+/// in a terminal. There a program can also be a [folder].
+bool opensAsProgram(String path, {bool folder = false, int mode = 0}) {
+  final extension = p.extension(path).toLowerCase();
+  if (folder) return PlatformInfo.isMacOS && _programs.contains(extension);
+  return _programs.contains(extension) || (extension.length < 2 && mode & 0x49 != 0);
+}
 
 const _programs = {
   // Windows

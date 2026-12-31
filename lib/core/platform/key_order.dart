@@ -71,9 +71,9 @@ class KeyOrder {
     _data.clear();
     final answer = Completer<Map<String, dynamic>>();
     _add(() async {
-      data.forEach(onKeyData);
       var handled = true;
       try {
+        data.forEach(onKeyData);
         final reply = await onMessage(message);
         handled = reply['handled'] == true;
         answer.complete(reply);
