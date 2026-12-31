@@ -506,6 +506,8 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
       for (final t in finished.reversed.toList()) {
         if (over <= 0) return;
         if ((t.status == TransferStatus.failed) != failed) continue;
+        // Removing it would delete what Retry could go on from.
+        if (t.partialBytes > 0 && !t.discardPending) continue;
         finished.remove(t);
         unawaited(remove(t));
         over--;
@@ -556,10 +558,12 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
     await running.$2.future;
   }
 
-  /// Stops [task] and keeps what has arrived.
+  /// Stops [task] and keeps what has arrived. One that was interrupted keeps
+  /// its reason: resuming it may need the same thing from the user.
   Future<void> pause(TransferTask task) async {
     if (task.isFinished || task.status == TransferStatus.paused) return;
-    _stopped(task, TransferStatus.paused, TransferPhase.none, null);
+    final why = task.status == TransferStatus.interrupted ? task.failure : null;
+    _stopped(task, TransferStatus.paused, TransferPhase.none, why);
     _recovery.leave(task);
     await _stopRun(task, TransferStop.pause);
     await _store.flush();
@@ -590,8 +594,7 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
   /// decision needs [resolveConflicts] instead.
   void resume(TransferTask task) {
     if (!task.isStopped || task.phase == TransferPhase.needsDecision) return;
-    final kind = task.failure?.kind;
-    if (kind == TransferFailureKind.hostKey || kind == TransferFailureKind.serverChanged) task.serverAccepted = true;
+    if (_asksAboutServer(task)) task.serverAccepted = true;
     task.retryCount++;
     _continue(task);
   }
@@ -600,11 +603,15 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
   /// they began on: each of them has to be looked at.
   void resumeAll() {
     for (final t in _tasks.reversed.toList()) {
-      final kind = t.failure?.kind;
-      if (kind == TransferFailureKind.hostKey || kind == TransferFailureKind.serverChanged) continue;
-      if (canResume(t)) resume(t);
+      if (!_asksAboutServer(t) && canResume(t)) resume(t);
     }
   }
+
+  /// Whether [task] shows the question whether to go on at a server that is
+  /// not the one it began on. A paused one does not: it asks again.
+  static bool _asksAboutServer(TransferTask task) =>
+      task.phase == TransferPhase.needsAttention &&
+      (task.failure?.kind == TransferFailureKind.hostKey || task.failure?.kind == TransferFailureKind.serverChanged);
 
   /// Whether [resume] would do something: [task] is stopped, and there is a
   /// connection to its server or one can be made.
@@ -1042,8 +1049,12 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
     for (final t in [..._toDiscard, ..._tasks.where((t) => t.discardPending && t.isFinished)]) {
       if (source.live(t.server) == null) continue;
       _toDiscard.remove(t);
+      if (_ending.containsKey(t)) continue;
+      // Retry waits for this: it would continue a file that is being removed.
+      final over = _ending[t] = _discard(t);
       unawaited(
-        _discard(t).whenComplete(() {
+        over.whenComplete(() {
+          if (identical(_ending[t], over)) unawaited(_ending.remove(t));
           if (!t.removed) return;
           t.discardPending ? _toDiscard.add(t) : _store.remove([t]);
         }),

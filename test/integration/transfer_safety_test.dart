@@ -2,6 +2,7 @@
 @Timeout(Duration(minutes: 2))
 library;
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -238,4 +239,26 @@ void main() {
       expect(File(lab.l('d/a.bin')).existsSync(), isFalse);
     });
   }
+
+  test('a cancelled upload can be retried while its partial file is removed at last', () async {
+    final hash = writeRandom(lab.l('a.bin'), 20 * _mb);
+    final cut = lab.relay.cutAfter(upBytes: 8 * _mb, thenRefuse: true);
+    final task = lab.upload('a.bin', await lab.app.connect());
+    await cut;
+    await waitFor(() => task.status == TransferStatus.interrupted);
+    await lab.queue.cancel(task);
+    expect(task.discardPending, isTrue);
+    lab.relay.refuse = false;
+    // The connection that comes up is what the removal waits for.
+    late final StreamSubscription<void> changes;
+    changes = lab.app.container.read(connectionManagerProvider).changes.listen((_) {
+      lab.queue.retry(task);
+      unawaited(changes.cancel());
+    });
+    await lab.app.connect();
+    await waitFor(() => !task.isFinished);
+    await expectCompleted(task);
+    expect(sha(lab.r('a.bin')), hash);
+    expect(lab.remotePartials, isEmpty);
+  });
 }
