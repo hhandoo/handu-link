@@ -1,15 +1,21 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:dartssh2/dartssh2.dart' show SftpClient;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:handu_link/app/router.dart';
+import 'package:handu_link/core/errors/app_exception.dart';
 import 'package:handu_link/domain/entities/entities.dart';
 import 'package:handu_link/app/providers.dart';
 import 'package:handu_link/features/sftp/file_source.dart';
+import 'package:handu_link/features/sftp/remote_fs.dart';
 import 'package:handu_link/features/sftp/transfer_queue.dart';
 import 'package:handu_link/features/sftp/ui/file_pane.dart';
 import 'package:handu_link/features/sftp/ui/sftp_page.dart';
+import 'package:handu_link/features/ssh/ssh_connection.dart';
+import 'package:handu_link/features/ssh/ssh_target.dart';
 import 'package:handu_link/shared/dialogs/app_dialogs.dart';
 import 'package:handu_link/shared/widgets/common.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart';
@@ -50,7 +56,9 @@ void main() {
       location: '/sftp',
       overrides: [
         sftpSessionProvider.overrideWith(
-          (ref) => SftpSessionState(serverId: 's', server: server(r'\\attacker\share'), label: 'Files'),
+          () => SftpSessionController(
+            SftpSessionState(serverId: 's', server: server(r'\\attacker\share'), label: 'Files'),
+          ),
         ),
       ],
     );
@@ -69,7 +77,7 @@ void main() {
       location: '/sftp',
       overrides: [
         sftpSessionProvider.overrideWith(
-          (ref) => SftpSessionState(serverId: 's', server: server(dir.path), label: 'Files'),
+          () => SftpSessionController(SftpSessionState(serverId: 's', server: server(dir.path), label: 'Files')),
         ),
       ],
     );
@@ -81,7 +89,7 @@ void main() {
     // The session changes (as on disconnecting) but the server stays: the
     // local side is the same source, so the pane keeps its folder.
     final container = ProviderScope.containerOf(tester.element(find.byType(SftpPage)));
-    container.read(sftpSessionProvider.notifier).state = container.read(sftpSessionProvider).disconnected();
+    await container.read(sftpSessionProvider.notifier).disconnect();
     await settleFiles(tester);
     expect(identical(localSource(tester), source), isTrue);
     await finish(tester, env);
@@ -99,7 +107,7 @@ void main() {
       location: '/sftp',
       overrides: [
         sftpSessionProvider.overrideWith(
-          (ref) => SftpSessionState(serverId: 's', server: server(dir.path), label: 'Files'),
+          () => SftpSessionController(SftpSessionState(serverId: 's', server: server(dir.path), label: 'Files')),
         ),
       ],
     );
@@ -108,6 +116,13 @@ void main() {
     FilePaneState local() =>
         tester.state<FilePaneState>(find.byWidgetPredicate((w) => w is FilePane && w.title == 'Local'));
     Future<void> openFolder(String path) async {
+      await tester.tap(
+        find.descendant(
+          of: find.byWidgetPredicate((w) => w is FilePane && w.title == 'Local'),
+          matching: find.byIcon(LucideIcons.pencilLine),
+        ),
+      );
+      await tester.pump();
       final field = find.descendant(
         of: find.byWidgetPredicate((w) => w is FilePane && w.title == 'Local'),
         matching: find.byType(TextField),
@@ -164,7 +179,7 @@ void main() {
       location: '/sftp',
       overrides: [
         sftpSessionProvider.overrideWith(
-          (ref) => SftpSessionState(serverId: 's', server: server(dir.path), label: 'Files'),
+          () => SftpSessionController(SftpSessionState(serverId: 's', server: server(dir.path), label: 'Files')),
         ),
         transferQueueProvider.overrideWith((ref) => queue),
       ],
@@ -208,6 +223,94 @@ void main() {
     await finish(tester, env);
   });
 
+  testApp('opening the server chosen last connects again when it is disconnected', (tester) async {
+    final session = _Session(SftpSessionState(serverId: 's', server: server(''), label: 'Files'));
+    final env = await pumpApp(
+      tester,
+      location: '/connections',
+      overrides: [sftpSessionProvider.overrideWith(() => session)],
+    );
+    rootNavigatorKey.currentContext!.go('/sftp?server=s');
+    await settleFiles(tester);
+    expect(session.opened, ['sftp:s']);
+
+    // From the page itself, to another one.
+    rootNavigatorKey.currentContext!.go('/sftp?server=other');
+    await settleFiles(tester);
+    expect(session.opened, ['sftp:s', 'sftp:other']);
+
+    session.connecting('t');
+    await settleFiles(tester);
+    expect(find.text('Connecting…'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await settleFiles(tester);
+    expect(find.text('Connecting…'), findsNothing);
+    expect(find.text('Reconnect'), findsOneWidget);
+    await finish(tester, env);
+  });
+
+  testApp('a connection lost while another page is open is told on coming back', (tester) async {
+    final session = _Session(SftpSessionState(serverId: 's', server: server(''), label: 'Files'));
+    final env = await pumpApp(
+      tester,
+      location: '/connections',
+      overrides: [sftpSessionProvider.overrideWith(() => session)],
+    );
+    session.failure = (
+      error: AppException(FailureKind.disconnected, 'The server went away.'),
+      title: 'SFTP disconnected',
+    );
+    await settleFiles(tester);
+    expect(find.textContaining('SFTP disconnected'), findsNothing);
+    rootNavigatorKey.currentContext!.go('/sftp');
+    await settleFiles(tester);
+    expect(find.text('SFTP disconnected: The server went away.'), findsOneWidget);
+    await finish(tester, env);
+  });
+
+  testApp('an upload chosen just before leaving the page still starts, and a failing one says why', (tester) async {
+    final remote = _Remote();
+    final queue = _ReportingQueue();
+    final env = await pumpApp(
+      tester,
+      location: '/sftp',
+      overrides: [
+        sftpSessionProvider.overrideWith(
+          () => SftpSessionController(
+            SftpSessionState(
+              serverId: 's',
+              server: server(''),
+              label: 'Files',
+              connection: _Connection(),
+              source: remote,
+            ),
+          ),
+        ),
+        transferQueueProvider.overrideWith((ref) => queue),
+      ],
+    );
+    await settleFiles(tester);
+    const file = FileEntry(name: 'a.txt', path: '/tmp/a.txt', isDirectory: false);
+    Future<void> upload() =>
+        tester.widget<FilePane>(find.byWidgetPredicate((w) => w is FilePane && w.title == 'Local')).onTransfer([file]);
+
+    remote.answer = Completer()..completeError(AppException(FailureKind.sftp, 'Permission denied.'));
+    await upload();
+    await settleFiles(tester);
+    expect(find.text('Could not start the transfer: Permission denied.'), findsOneWidget);
+    expect(queue.enqueued, isEmpty);
+
+    remote.answer = Completer();
+    final uploading = upload();
+    rootNavigatorKey.currentContext!.go('/settings');
+    await settle(tester);
+    expect(find.byType(SftpPage), findsNothing);
+    remote.answer.complete(false);
+    await uploading;
+    expect(queue.enqueued, ['/srv/a.txt']);
+    await finish(tester, env);
+  });
+
   testApp('the SFTP editor refuses a network path as the local start folder', (tester) async {
     final env = await pumpApp(tester, location: '/sftp/servers');
     Finder inDialog(Finder f) => find.descendant(of: find.byType(AppDialog), matching: f);
@@ -225,6 +328,14 @@ void main() {
     expect(await tester.runAsync(env.sftpProfiles.getAll), isEmpty);
 
     await tester.enterText(local, '/srv/files');
+    // Another user's home folder is a shell's shorthand; SFTP knows none.
+    final remote = find.ancestor(of: find.text('Login folder'), matching: find.byType(TextField));
+    await tester.enterText(remote, '~bob');
+    await settle(tester);
+    await tester.tap(inDialog(find.text('Save')));
+    await settle(tester);
+    expect(find.text('Use an absolute path such as /var/www or ~/www, or leave empty.'), findsOneWidget);
+    await tester.enterText(remote, '~/www');
     await settle(tester);
     await tester.tap(inDialog(find.text('Save')));
     await settle(tester);
@@ -234,11 +345,86 @@ void main() {
   });
 }
 
+/// Notes what the page asks to open, without connecting.
+class _Session extends SftpSessionController {
+  _Session(super.initial);
+  final opened = <String>[];
+  ({AppException error, String title})? failure;
+
+  @override
+  Future<void> open(String choice) async {
+    opened.add(choice);
+    state = SftpSessionState(serverId: choice.substring(5));
+  }
+
+  void connecting(String id) => state = SftpSessionState(serverId: id, connecting: true);
+
+  @override
+  ({AppException error, String title})? takeFailure() {
+    final f = failure;
+    failure = null;
+    return f;
+  }
+}
+
+/// A connection that is up, and nothing more.
+class _Connection implements SshConnection {
+  @override
+  bool get isConnected => true;
+  @override
+  SshTarget get target => const SshTarget(label: 'Files', host: 'files.example.com', port: 22, username: 'u');
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Client implements SftpClient {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// An empty folder whose names are looked up when the test says so.
+class _Remote extends RemoteFileSource {
+  _Remote() : super(RemoteFs(_Client()));
+  Completer<bool> answer = Completer();
+
+  @override
+  Future<String> home() async => '/srv';
+  @override
+  Future<List<FileEntry>> list(String dir) async => const [];
+  @override
+  Future<bool> exists(String path) => answer.future;
+}
+
 /// Reports finished transfers without moving any bytes.
 class _ReportingQueue extends TransferQueue {
   int running = 0;
   int _uploads = 0;
   int _downloads = 0;
+  final enqueued = <String>[];
+
+  @override
+  TransferTask enqueue({
+    required TransferDirection direction,
+    required String localPath,
+    required String remotePath,
+    required bool isDirectory,
+    required SshConnection connection,
+    bool? preserveTimestamps,
+    TransferConflictPolicy? conflict,
+    TransferPriority priority = TransferPriority.normal,
+    TransferOptions? options,
+    bool join = true,
+  }) {
+    enqueued.add(remotePath);
+    return TransferTask(
+      id: remotePath,
+      direction: direction,
+      localPath: localPath,
+      remotePath: remotePath,
+      isDirectory: isDirectory,
+      connection: connection,
+    );
+  }
 
   void finish(TransferDirection direction) {
     direction == TransferDirection.upload ? _uploads++ : _downloads++;

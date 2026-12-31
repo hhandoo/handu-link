@@ -8,6 +8,17 @@ T _enum<T extends Enum>(List<T> values, Object? v, T fallback) =>
 
 enum ThemePreference { system, dark, light }
 
+/// What the file browser sorts by. Folders always come first.
+enum FileSortKey {
+  name('Name'),
+  size('Size'),
+  modified('Modified'),
+  type('Type');
+
+  const FileSortKey(this.label);
+  final String label;
+}
+
 enum StartupBehavior {
   dashboard('Show dashboard'),
   restoreWorkspace('Restore previous workspace');
@@ -85,6 +96,9 @@ class AppSettings {
     this.sftpConflictPolicy = TransferConflictPolicy.ask,
     this.sftpPreserveTimestamps = true,
     this.sftpShowHiddenFiles = false,
+    this.localShowHiddenFiles = false,
+    this.fileSortKey = FileSortKey.name,
+    this.fileSortDescending = false,
     this.transferConcurrency = 2,
     this.transferMaxDownloads = 2,
     this.transferMaxUploads = 2,
@@ -207,6 +221,13 @@ class AppSettings {
 
   /// Show dot files in the file browser by default.
   final bool sftpShowHiddenFiles;
+
+  /// Whether the file browser's local side shows dot files: as last left.
+  final bool localShowHiddenFiles;
+
+  /// The order last chosen in the file browser.
+  final FileSortKey fileSortKey;
+  final bool fileSortDescending;
 
   /// How many transfers run at once; the rest wait in the queue.
   final int transferConcurrency;
@@ -354,6 +375,9 @@ class AppSettings {
     TransferConflictPolicy? sftpConflictPolicy,
     bool? sftpPreserveTimestamps,
     bool? sftpShowHiddenFiles,
+    bool? localShowHiddenFiles,
+    FileSortKey? fileSortKey,
+    bool? fileSortDescending,
     int? transferConcurrency,
     int? transferMaxDownloads,
     int? transferMaxUploads,
@@ -418,6 +442,9 @@ class AppSettings {
     sftpConflictPolicy: sftpConflictPolicy ?? this.sftpConflictPolicy,
     sftpPreserveTimestamps: sftpPreserveTimestamps ?? this.sftpPreserveTimestamps,
     sftpShowHiddenFiles: sftpShowHiddenFiles ?? this.sftpShowHiddenFiles,
+    localShowHiddenFiles: localShowHiddenFiles ?? this.localShowHiddenFiles,
+    fileSortKey: fileSortKey ?? this.fileSortKey,
+    fileSortDescending: fileSortDescending ?? this.fileSortDescending,
     transferConcurrency: transferConcurrency ?? this.transferConcurrency,
     transferMaxDownloads: transferMaxDownloads ?? this.transferMaxDownloads,
     transferMaxUploads: transferMaxUploads ?? this.transferMaxUploads,
@@ -486,6 +513,9 @@ class AppSettings {
     'sftpConflictPolicy': sftpConflictPolicy.name,
     'sftpPreserveTimestamps': sftpPreserveTimestamps,
     'sftpShowHiddenFiles': sftpShowHiddenFiles,
+    'localShowHiddenFiles': localShowHiddenFiles,
+    'fileSortKey': fileSortKey.name,
+    'fileSortDescending': fileSortDescending,
     'transferConcurrency': transferConcurrency,
     'transferMaxDownloads': transferMaxDownloads,
     'transferMaxUploads': transferMaxUploads,
@@ -593,6 +623,9 @@ class AppSettings {
       sftpConflictPolicy: _enum(TransferConflictPolicy.values, j['sftpConflictPolicy'], d.sftpConflictPolicy),
       sftpPreserveTimestamps: b('sftpPreserveTimestamps', d.sftpPreserveTimestamps),
       sftpShowHiddenFiles: b('sftpShowHiddenFiles', d.sftpShowHiddenFiles),
+      localShowHiddenFiles: b('localShowHiddenFiles', d.localShowHiddenFiles),
+      fileSortKey: _enum(FileSortKey.values, j['fileSortKey'], d.fileSortKey),
+      fileSortDescending: b('fileSortDescending', d.fileSortDescending),
       transferConcurrency: i('transferConcurrency', d.transferConcurrency).clamp(1, maxTransfersAtOnce),
       // Older settings have one limit for both: it stays what the user set.
       transferMaxDownloads: i(

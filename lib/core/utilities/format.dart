@@ -43,18 +43,30 @@ String formatDateTime(DateTime t) {
   return '${l.year}-${two(l.month)}-${two(l.day)} ${two(l.hour)}:${two(l.minute)}';
 }
 
-/// Unix permission bits rendered like `ls -l` (e.g. `rwxr-xr--`).
+/// Unix permission bits rendered like `ls -l` (e.g. `rwxr-xr--`), with
+/// setuid, setgid and sticky as `s` and `t` in the place of the `x` they
+/// share, in capitals where that `x` is off.
 String formatPermissions(int? mode) {
   if (mode == null) return '—';
   const chars = 'rwxrwxrwx';
   final b = StringBuffer();
   for (var i = 0; i < 9; i++) {
-    b.write((mode & (1 << (8 - i))) != 0 ? chars[i] : '-');
+    final on = (mode & (1 << (8 - i))) != 0;
+    final special = i % 3 == 2 && (mode & (0x800 >> (i ~/ 3))) != 0;
+    final letter = special ? (i == 8 ? 't' : 's') : chars[i];
+    b.write(
+      special
+          ? (on ? letter : letter.toUpperCase())
+          : on
+          ? letter
+          : '-',
+    );
   }
   return b.toString();
 }
 
-String formatOctal(int? mode) => mode == null ? '—' : (mode & 0x1FF).toRadixString(8).padLeft(3, '0');
+/// `644`, or `2775` when setuid, setgid or sticky is set.
+String formatOctal(int? mode) => mode == null ? '—' : (mode & 0xFFF).toRadixString(8).padLeft(3, '0');
 
 /// Transfer rate in bytes per second.
 String formatRate(double bytesPerSecond) => '${formatBytes(bytesPerSecond.round())}/s';

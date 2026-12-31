@@ -23,6 +23,14 @@ import '../support/fonts.dart';
 ///
 /// One test per size and theme; the text scales run inside it, so the app is
 /// built six times rather than eighteen.
+/// Shows a chosen server without connecting to it.
+class _Offline extends SftpSessionController {
+  _Offline(super.initial);
+
+  @override
+  Future<void> open(String choice) async {}
+}
+
 void main() {
   setUpAll(loadAppFonts);
 
@@ -109,7 +117,7 @@ void main() {
                 // An open SFTP session with a real local folder; the remote
                 // side stays disconnected.
                 sftpSessionProvider.overrideWith(
-                  (ref) => SftpSessionState(serverId: 'sftp-1', server: server(localFiles.path), label: 'Files'),
+                  () => _Offline(SftpSessionState(serverId: 'sftp-1', server: server(localFiles.path), label: 'Files')),
                 ),
               ],
             );

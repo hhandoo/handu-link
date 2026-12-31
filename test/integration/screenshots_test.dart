@@ -190,10 +190,12 @@ void main() {
       // Files: local on the left, the server on the right.
       go('/sftp?profile=live');
       await wait(const Duration(seconds: 2));
-      final paths = find.byWidgetPredicate((w) => w is TextField && (w.controller?.text.startsWith('/') ?? false));
-      await until(() => paths.evaluate().length >= 2, 'the path fields');
+      final edit = find.byIcon(LucideIcons.pencilLine);
+      await until(() => edit.evaluate().length >= 2, 'both panes');
       for (final (i, dir) in [(0, '${files.path}/local/website'), (1, '${files.path}/server/www')]) {
-        await tester.enterText(paths.at(i), dir);
+        await tester.tap(edit.at(i));
+        await tester.pump();
+        await tester.enterText(find.byType(TextField), dir);
         await tester.testTextInput.receiveAction(TextInputAction.done);
         await wait(const Duration(seconds: 1));
       }
