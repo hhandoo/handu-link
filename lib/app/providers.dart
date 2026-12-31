@@ -28,6 +28,7 @@ import '../features/ssh/ssh_connection.dart';
 import '../features/ssh/ssh_agent_client.dart';
 import '../features/ssh/ssh_connector.dart';
 import '../features/ssh/proxy_connector.dart';
+import '../features/ssh/saved_password_linker.dart';
 import '../features/ssh/ssh_target.dart';
 
 /// Composition root. Infrastructure providers are overridden in
@@ -271,6 +272,10 @@ final sshConnectorProvider = Provider<SshConnector>(
     activity: ref.watch(activityRecorderProvider),
     agent: ref.watch(sshAgentClientProvider),
     proxyConnector: ref.watch(proxyConnectorProvider),
+    passwordLinker: SavedPasswordLinker(
+      connections: ref.watch(connectionRepositoryProvider),
+      sftpProfiles: ref.watch(sftpProfileRepositoryProvider),
+    ),
   ),
 );
 

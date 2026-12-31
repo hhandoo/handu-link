@@ -157,14 +157,18 @@ class SshTarget {
   /// and what runs when the shell opens. The label does not count.
   bool differsForSession(SshTarget saved) =>
       routeFingerprint != saved.routeFingerprint ||
-      _sessionPart != saved._sessionPart ||
+      _sessionDiffers(this, saved) ||
       jumpChain.length != saved.jumpChain.length ||
-      [for (var i = 0; i < jumpChain.length; i++) jumpChain[i]._sessionPart != saved.jumpChain[i]._sessionPart]
-          .any((d) => d);
+      [for (var i = 0; i < jumpChain.length; i++) _sessionDiffers(jumpChain[i], saved.jumpChain[i])].any((d) => d);
+
+  /// A password saved since for a login that asked for one changes nothing:
+  /// saving it from the prompt is the usual way it gets there.
+  static bool _sessionDiffers(SshTarget running, SshTarget saved) =>
+      running._sessionPart != saved._sessionPart ||
+      (running.credentialId != null && running.credentialId != saved.credentialId);
 
   String get _sessionPart => [
     authMethod.name,
-    credentialId ?? '-',
     keyId ?? '-',
     connectTimeout.inMilliseconds,
     keepAlive?.inMilliseconds ?? '-',

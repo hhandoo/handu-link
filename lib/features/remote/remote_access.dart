@@ -74,7 +74,7 @@ class RemoteAccess {
     }
     final t = connection.target;
     final answer = await interaction.requestPassword(
-      PromptTarget(host: t.host, port: t.port, username: t.username, label: 'sudo for ${t.label}'),
+      PromptTarget(host: t.host, port: t.port, username: t.username, label: 'sudo for ${t.label}', canSave: false),
       retry: retry,
     );
     if (answer == null) {
