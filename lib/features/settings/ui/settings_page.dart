@@ -447,6 +447,7 @@ class _AccentSwatchState extends State<_AccentSwatch> {
       selected: widget.selected,
       label: '${widget.accent.label} accent',
       excludeSemantics: true,
+      onTap: widget.onSelect,
       child: Tooltip(
         tooltip: (_) => TooltipContainer(child: Text(widget.accent.label)),
         child: FocusableActionDetector(
@@ -1038,13 +1039,21 @@ class _SecurityState extends ConsumerState<_Security> {
       confirmLabel: 'Disable',
     );
     if (pass == null || !mounted) return;
-    if (!await ref.read(appLockVaultProvider).verify(pass)) {
-      if (mounted) showError(context, AppException(FailureKind.validation, 'Incorrect passphrase.'));
-      return;
-    }
-    await ref.read(biometricUnlockProvider.notifier).disable();
-    await ref.read(appLockVaultProvider).clear();
-    await _updater(ref)((x) => x.copyWith(appLockEnabled: false));
+    final off = await guarded(context, () async {
+      if (!await ref.read(appLockVaultProvider).verify(pass)) {
+        throw AppException(FailureKind.validation, 'Incorrect passphrase.');
+      }
+      await ref.read(biometricUnlockProvider.notifier).disable();
+      return ref.read(settingsProvider.notifier).update((x) => x.copyWith(appLockEnabled: false));
+    }, errorTitle: 'App lock could not be turned off');
+    // The passphrase goes last: a lock that stayed on for want of saving
+    // still opens with it.
+    if (off != true || !mounted) return;
+    await guarded(
+      context,
+      () => ref.read(appLockVaultProvider).clear(),
+      errorTitle: 'App lock is off, but its old passphrase could not be deleted',
+    );
   }
 
   /// A new passphrase turns biometric unlock off: its key belonged to the

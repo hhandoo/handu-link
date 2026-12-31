@@ -7,6 +7,7 @@ import 'package:xterm2/xterm.dart';
 
 import '../../core/errors/app_exception.dart';
 import '../../core/logging/app_logger.dart';
+import '../../core/platform/user_activity.dart';
 import '../../domain/protocols/reconnect_policy.dart';
 import '../ssh/connection_manager.dart';
 import '../ssh/ssh_connection.dart';
@@ -56,6 +57,40 @@ class SessionTerminal extends Terminal {
   void _setClipboard(String selector, String text) {
     if (!canSetClipboard()) return;
     unawaited(Clipboard.setData(ClipboardData(text: text)));
+  }
+
+  /// What the view types here, on-screen keyboards included; replies to the
+  /// remote program do not come this way.
+  @override
+  void textInput(String text) {
+    UserActivity.instance.typed();
+    super.textInput(text);
+  }
+
+  @override
+  bool keyInput(
+    TerminalKey key, {
+    bool shift = false,
+    bool alt = false,
+    bool ctrl = false,
+    bool superKey = false,
+    bool capsLock = false,
+    bool numLock = false,
+    TerminalKeyEventType type = TerminalKeyEventType.press,
+    String? text,
+  }) {
+    UserActivity.instance.typed();
+    return super.keyInput(
+      key,
+      shift: shift,
+      alt: alt,
+      ctrl: ctrl,
+      superKey: superKey,
+      capsLock: capsLock,
+      numLock: numLock,
+      type: type,
+      text: text,
+    );
   }
 
   @override
