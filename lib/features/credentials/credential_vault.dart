@@ -449,8 +449,11 @@ class CredentialVault {
     final meta = await keys.getById(keyId);
     if (meta == null) return;
     await keys.delete(keyId);
-    if (meta.privateKeyRef != noPrivateKeyRef(meta.id)) await secrets.delete(privateKeyRef(meta.id));
-    if (meta.passphraseRef != null) await secrets.delete(passphraseRef(meta.id));
+    if (meta.privateKeyRef != noPrivateKeyRef(meta.id)) {
+      await secrets.delete(privateKeyRef(meta.id));
+      // Whether or not the row names it: an older import could leave one.
+      await secrets.delete(passphraseRef(meta.id));
+    }
     _log.event('SSH key deleted', {'keyId': keyId});
     await _record('key_deleted', 'Deleted the SSH key "${meta.label}"', details: {'fingerprint': meta.fingerprint});
   }
@@ -484,6 +487,44 @@ class CredentialVault {
       }
     }
     return [for (final v in vars) v.secret ? v.copyWith(value: '') : v];
+  }
+
+  /// [saveEnvVars] together with the record that holds the variables:
+  /// [save] gets the list to store. The secrets of variables that are gone
+  /// are deleted only once it succeeded; when it fails, those written here
+  /// are put back as they were, so the saved record still fits its secrets.
+  Future<T> withEnvVars<T>(
+    SecretScope scope,
+    List<ConnectionEnvVar> vars, {
+    required List<ConnectionEnvVar> previous,
+    required Future<T> Function(List<ConnectionEnvVar> stored) save,
+  }) async {
+    final before = {
+      for (final v in vars)
+        if (v.secret && v.value.isNotEmpty && ConnectionEnvVar.isValidId(v.id)) v.id: await readEnvSecret(scope, v.id),
+    };
+    final T result;
+    try {
+      result = await save(await saveEnvVars(scope, vars));
+    } on Object {
+      for (final MapEntry(key: id, value: old) in before.entries) {
+        try {
+          await (old == null ? secrets.delete(scope.envRef(id)) : secrets.write(scope.envRef(id), old));
+        } on Object catch (e) {
+          _log.warn('Could not put a secret variable back', error: e is AppException ? e.message : e.runtimeType);
+        }
+      }
+      rethrow;
+    }
+    final kept = {
+      for (final v in vars)
+        if (v.secret) v.id,
+    };
+    await _forgetQuietly(scope, [
+      for (final v in previous)
+        if (!kept.contains(v.id)) v,
+    ], all: false);
+    return result;
   }
 
   /// The saved value of the secret variable [varId], or null.
@@ -526,17 +567,18 @@ class CredentialVault {
     if (SecretScope.isUsableId(id)) await _forgetQuietly(SecretScope.group(id), const []);
   }
 
-  /// Deletes the secrets of [known] one by one, then anything else under the
-  /// scope's prefix. Failures are logged, not thrown: the record is gone.
-  Future<void> _forgetQuietly(SecretScope scope, List<ConnectionEnvVar> known) async {
+  /// Deletes the secrets of [known] one by one, then ([all]) anything else
+  /// under the scope's prefix. Failures are logged, not thrown: the record
+  /// that used them is gone or saved without them.
+  Future<void> _forgetQuietly(SecretScope scope, List<ConnectionEnvVar> known, {bool all = true}) async {
     try {
       for (final v in known) {
         if (v.secret && ConnectionEnvVar.isValidId(v.id)) await secrets.delete(scope.envRef(v.id));
       }
-      await forgetScope(scope);
+      if (all) await forgetScope(scope);
     } on Object catch (e) {
       _log.warn(
-        'Could not delete the saved secrets of a deleted ${scope.kind}',
+        'Could not delete saved secrets no ${scope.kind} uses any more',
         error: e is AppException ? e.message : e.runtimeType,
       );
     }

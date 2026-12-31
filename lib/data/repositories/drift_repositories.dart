@@ -762,7 +762,13 @@ class DriftTerminalProfileRepository implements TerminalProfileRepository {
       );
 
   @override
-  Future<void> delete(String id) => (_db.delete(_db.terminalProfiles)..where((t) => t.id.equals(id))).go();
+  Future<void> delete(String id) => _db.transaction(() async {
+    // A group that used it goes on setting a profile, the default one: its
+    // parent group's does not take the place of a deleted one.
+    final used = await (_db.select(_db.connectionGroupSettings)..where((t) => t.terminalProfileId.equals(id))).get();
+    await _TerminalProfileFlags(_db).add([for (final r in used) r.groupId]);
+    await (_db.delete(_db.terminalProfiles)..where((t) => t.id.equals(id))).go();
+  });
 }
 
 // ------------------------------------------------------------------- settings
@@ -1054,11 +1060,37 @@ class DriftNetworkProxyRepository implements NetworkProxyRepository {
 
 // -------------------------------------------------------------- group settings
 
+/// The groups that set the terminal profile, the default one included. That
+/// one is no row of its own, so the settings table cannot name it, and null
+/// there means "not set". Kept beside the app settings.
+class _TerminalProfileFlags {
+  _TerminalProfileFlags(AppDatabase db) : _settings = DriftSettingsRepository(db);
+  final DriftSettingsRepository _settings;
+  static const _key = 'groups.terminalProfileSet';
+
+  Future<Set<String>> read() async => switch (_decodeJson(await _settings.read(_key))) {
+    final List<Object?> ids => ids.whereType<String>().toSet(),
+    _ => {},
+  };
+
+  Future<void> add(List<String> groupIds) async {
+    final now = await read();
+    if (!now.containsAll(groupIds)) await _write({...now, ...groupIds});
+  }
+
+  Future<void> remove(String groupId) async {
+    final now = await read();
+    if (now.remove(groupId)) await _write(now);
+  }
+
+  Future<void> _write(Set<String> ids) => _settings.write(_key, jsonEncode(ids.toList()));
+}
+
 class DriftGroupSettingsRepository implements GroupSettingsRepository {
   DriftGroupSettingsRepository(this._db);
   final AppDatabase _db;
 
-  static GroupDefaults _map(GroupSettingsRow r) => GroupDefaults(
+  static GroupDefaults _map(GroupSettingsRow r, Set<String> terminalProfileSet) => GroupDefaults(
     groupId: r.groupId,
     username: r.username,
     port: r.port,
@@ -1072,6 +1104,7 @@ class DriftGroupSettingsRepository implements GroupSettingsRepository {
     keepAliveSeconds: r.keepAliveSeconds,
     compression: r.compression,
     terminalProfileId: r.terminalProfileId,
+    terminalProfileSet: terminalProfileSet.contains(r.groupId),
     startupCommand: r.startupCommand,
     executionPolicy: r.executionPolicy == null ? null : ExecutionPolicy.parse(r.executionPolicy),
     environment: r.environment == null ? null : EnvironmentTag.parse(r.environment),
@@ -1104,30 +1137,36 @@ class DriftGroupSettingsRepository implements GroupSettingsRepository {
     envVars: Value(d.envVars == null ? null : jsonEncode(ConnectionEnvVar.encodeList(d.envVars!))),
   );
 
-  @override
-  Stream<List<GroupDefaults>> watchAll() =>
-      _db.select(_db.connectionGroupSettings).watch().map((r) => r.map(_map).toList());
-
-  @override
-  Future<List<GroupDefaults>> getAll() async =>
-      (await _db.select(_db.connectionGroupSettings).get()).map(_map).toList();
-
-  @override
-  Future<GroupDefaults?> get(String groupId) async {
-    final r = await (_db.select(
-      _db.connectionGroupSettings,
-    )..where((t) => t.groupId.equals(groupId))).getSingleOrNull();
-    return r == null ? null : _map(r);
+  Future<List<GroupDefaults>> _all(List<GroupSettingsRow> rows) async {
+    if (rows.isEmpty) return const [];
+    final flags = await _TerminalProfileFlags(_db).read();
+    return [for (final r in rows) _map(r, flags)];
   }
 
   @override
-  Future<void> save(GroupDefaults defaults) => defaults.isEmpty
-      ? delete(defaults.groupId)
-      : _db.into(_db.connectionGroupSettings).insertOnConflictUpdate(_companion(defaults));
+  Stream<List<GroupDefaults>> watchAll() => _db.select(_db.connectionGroupSettings).watch().asyncMap(_all);
 
   @override
-  Future<void> delete(String groupId) =>
-      (_db.delete(_db.connectionGroupSettings)..where((t) => t.groupId.equals(groupId))).go();
+  Future<List<GroupDefaults>> getAll() async => _all(await _db.select(_db.connectionGroupSettings).get());
+
+  @override
+  Future<GroupDefaults?> get(String groupId) async =>
+      (await _all(await (_db.select(_db.connectionGroupSettings)..where((t) => t.groupId.equals(groupId))).get()))
+          .firstOrNull;
+
+  @override
+  Future<void> save(GroupDefaults defaults) => _db.transaction(() async {
+    if (defaults.isEmpty) return delete(defaults.groupId);
+    final flags = _TerminalProfileFlags(_db);
+    defaults.terminalProfileSet ? await flags.add([defaults.groupId]) : await flags.remove(defaults.groupId);
+    await _db.into(_db.connectionGroupSettings).insertOnConflictUpdate(_companion(defaults));
+  });
+
+  @override
+  Future<void> delete(String groupId) => _db.transaction(() async {
+    await _TerminalProfileFlags(_db).remove(groupId);
+    await (_db.delete(_db.connectionGroupSettings)..where((t) => t.groupId.equals(groupId))).go();
+  });
 }
 
 // ------------------------------------------------------------ command history

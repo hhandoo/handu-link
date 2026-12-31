@@ -97,6 +97,62 @@ void main() {
     await finish(tester, env);
   });
 
+  testApp('a jump host loop is refused before any secret is written', (tester) async {
+    final env = await pumpApp(
+      tester,
+      location: '/connections',
+      before: (env) async {
+        await env.connections.upsert(profile.copyWith(proxyId: () => null));
+        await env.connections.upsert(
+          ConnectionProfile(
+            id: 'b',
+            name: 'bastion',
+            host: 'b.example',
+            username: 'u',
+            jumpHostId: 'c1',
+            createdAt: at,
+            updatedAt: at,
+          ),
+        );
+      },
+    );
+    final looping = profile.copyWith(
+      authMethod: AuthMethod.password,
+      proxyId: () => null,
+      jumpHostId: () => 'b',
+      envVars: const [],
+      inheritedFields: const {},
+    );
+    unawaited(
+      showAppDialog<ConnectionProfile>(
+        rootNavigatorKey.currentContext!,
+        (_) => ConnectionEditor(existing: looping),
+        dismissible: false,
+      ),
+    );
+    await settle(tester);
+    await tester.enterText(field('Password'), 'typed-secret');
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    expect(find.textContaining('loops back to this connection'), findsOneWidget);
+    expect(env.secrets.debugValues, isEmpty);
+    expect(await tester.runAsync(env.credentials.getAll), isEmpty);
+    expect((await tester.runAsync(() => env.connections.getById('c1')))!.jumpHostId, isNull);
+    await finish(tester, env);
+  });
+
+  testApp('a user name like an option, or a name too long to store, is refused on its field', (tester) async {
+    final env = await open(tester, existing: profile);
+    await tester.enterText(field('Username'), '-oProxyCommand=id');
+    await tester.enterText(field('Name'), 'n' * 201);
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    expect(find.text('A username cannot start with "-".'), findsOneWidget);
+    expect(find.text('At most 200 characters.'), findsOneWidget);
+    expect((await tester.runAsync(() => env.connections.getById('c1')))!.name, 'web');
+    await finish(tester, env);
+  });
+
   testApp('a copy takes the plain variables only, under new ids', (tester) async {
     final env = await open(tester, template: profile.copyWith(name: 'web copy'));
     await tester.tap(find.text('Save'));

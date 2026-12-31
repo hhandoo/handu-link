@@ -196,6 +196,8 @@ class AppSettings {
   final bool compression;
   final HostKeyPolicy hostKeyPolicy;
   final bool appLockEnabled;
+
+  /// Minutes without input before the app locks; 0 never locks by itself.
   final int autoLockMinutes;
   final bool encryptBackupsByDefault;
 
@@ -443,11 +445,40 @@ class AppSettings {
     'toolPaths': toolPaths,
   };
 
-  static AppSettings fromJson(Map<String, Object?> j) {
+  /// Reads [toJson]. A value of the wrong type costs only that setting: it
+  /// takes its default, and [onUnreadable] is told its key. The two settings
+  /// that protect the user go the other way: an app lock or host key policy
+  /// that cannot be read counts as on and as strict, never as off.
+  static AppSettings fromJson(Map<String, Object?> j, {void Function(String key)? onUnreadable}) {
     const d = AppSettings();
-    int i(String k, int f) => (j[k] as num?)?.toInt() ?? f;
-    bool b(String k, bool f) => (j[k] as bool?) ?? f;
-    final terminalJson = j['terminal'];
+    T bad<T>(String k, T fallback) {
+      if (j.containsKey(k)) onUnreadable?.call(k);
+      return fallback;
+    }
+
+    int i(String k, int f) => switch (j[k]) {
+      final num v when v.isFinite => v.toInt(),
+      _ => bad(k, f),
+    };
+    bool b(String k, bool f, {bool? unreadable}) => switch (j[k]) {
+      final bool v => v,
+      _ => bad(k, j.containsKey(k) ? unreadable ?? f : f),
+    };
+    String text(String k, String f) => switch (j[k]) {
+      final String v => v,
+      _ => bad(k, f),
+    };
+    TerminalProfile terminal() {
+      if (j['terminal'] case final Map<String, Object?> profile) {
+        try {
+          return TerminalProfile.fromJson({...profile, 'id': TerminalProfile.defaultId});
+        } on Object {
+          return bad('terminal', d.terminal);
+        }
+      }
+      return bad('terminal', d.terminal);
+    }
+
     return AppSettings(
       themePreference: _enum(ThemePreference.values, j['themePreference'], d.themePreference),
       accent: _enum(AccentColor.values, j['accent'], d.accent),
@@ -461,9 +492,7 @@ class AppSettings {
       startupBehavior: _enum(StartupBehavior.values, j['startupBehavior'], d.startupBehavior),
       autoReconnect: b('autoReconnect', d.autoReconnect),
       autoReconnectAttempts: i('autoReconnectAttempts', d.autoReconnectAttempts).clamp(0, 20),
-      terminal: terminalJson is Map<String, Object?>
-          ? TerminalProfile.fromJson({...terminalJson, 'id': TerminalProfile.defaultId})
-          : d.terminal,
+      terminal: terminal(),
       bellMode: _enum(BellMode.values, j['bellMode'], d.bellMode),
       copyOnSelect: b('copyOnSelect', d.copyOnSelect),
       rightClickPaste: b('rightClickPasteDirect', d.rightClickPaste),
@@ -476,15 +505,25 @@ class AppSettings {
       sftpShowHiddenFiles: b('sftpShowHiddenFiles', d.sftpShowHiddenFiles),
       transferConcurrency: i('transferConcurrency', d.transferConcurrency).clamp(1, 8),
       defaultPort: i('defaultPort', d.defaultPort).clamp(1, 65535),
-      defaultUsername: (j['defaultUsername'] as String?) ?? d.defaultUsername,
+      defaultUsername: text('defaultUsername', d.defaultUsername),
       connectTimeoutSeconds: i('connectTimeoutSeconds', d.connectTimeoutSeconds).clamp(1, 600),
       keepAliveSeconds: i('keepAliveSeconds', d.keepAliveSeconds).clamp(0, 3600),
       compression: b('compression', d.compression),
-      hostKeyPolicy: _enum(HostKeyPolicy.values, j['hostKeyPolicy'], d.hostKeyPolicy),
-      appLockEnabled: b('appLockEnabled', d.appLockEnabled),
-      autoLockMinutes: i('autoLockMinutes', d.autoLockMinutes).clamp(1, 1440),
+      hostKeyPolicy: switch (j['hostKeyPolicy']) {
+        null when !j.containsKey('hostKeyPolicy') => d.hostKeyPolicy,
+        final v =>
+          HostKeyPolicy.values.firstWhereOrNull((e) => e.name == v) ?? bad('hostKeyPolicy', HostKeyPolicy.strict),
+      },
+      appLockEnabled: b('appLockEnabled', d.appLockEnabled, unreadable: true),
+      autoLockMinutes: switch (i('autoLockMinutes', d.autoLockMinutes)) {
+        // 0 is the user's own "never"; a negative number is damage, and must
+        // not switch the timer off.
+        < 0 => d.autoLockMinutes,
+        final v => v.clamp(0, 1440),
+      },
       encryptBackupsByDefault: b('encryptBackupsByDefault', d.encryptBackupsByDefault),
-      commandPaletteShortcut: _letter(j['commandPaletteShortcut'] as String?) ?? d.commandPaletteShortcut,
+      commandPaletteShortcut:
+          _letter(text('commandPaletteShortcut', d.commandPaletteShortcut)) ?? d.commandPaletteShortcut,
       recordActivity: b('recordActivity', d.recordActivity),
       keepLogFile: b('keepLogFile', d.keepLogFile),
       activityRetentionDays: i('activityRetentionDays', d.activityRetentionDays).clamp(1, 3650),
@@ -497,7 +536,7 @@ class AppSettings {
       monitorIntervalSeconds: i('monitorIntervalSeconds', d.monitorIntervalSeconds).clamp(2, 300),
       checkForUpdates: b('checkForUpdates', d.checkForUpdates),
       lastUpdateCheckMs: i('lastUpdateCheckMs', d.lastUpdateCheckMs),
-      skippedUpdateVersion: (j['skippedUpdateVersion'] as String?) ?? d.skippedUpdateVersion,
+      skippedUpdateVersion: text('skippedUpdateVersion', d.skippedUpdateVersion),
       updateCheckNoticeSeen: b('updateCheckNoticeSeen', d.updateCheckNoticeSeen),
       appLockBiometric: b('appLockBiometric', d.appLockBiometric),
       appLockBiometricDeviceCredential: b('appLockBiometricDeviceCredential', d.appLockBiometricDeviceCredential),
@@ -531,6 +570,14 @@ class AppSettings {
       },
     );
   }
+
+  /// What is kept of settings whose whole text cannot be read ([raw]): the
+  /// defaults, with the app lock on and unknown host keys refused unless the
+  /// text plainly says otherwise.
+  static AppSettings salvage(String raw) => AppSettings(
+    appLockEnabled: !RegExp(r'"appLockEnabled"\s*:\s*false\b').hasMatch(raw),
+    hostKeyPolicy: RegExp(r'"hostKeyPolicy"\s*:\s*"ask"').hasMatch(raw) ? HostKeyPolicy.ask : HostKeyPolicy.strict,
+  );
 
   static String? _letter(String? v) {
     if (v == null || v.length != 1) return null;

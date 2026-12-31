@@ -2,7 +2,10 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
+import 'package:logging/logging.dart';
 
+import '../core/errors/app_exception.dart';
+import '../core/logging/app_logger.dart';
 import '../core/logging/log_file.dart';
 import '../core/platform/capabilities.dart';
 import '../core/platform/external_tool.dart';
@@ -179,25 +182,93 @@ const settingsKey = 'app.settings';
 
 final initialSettingsProvider = Provider<AppSettings>((ref) => const AppSettings());
 
-class SettingsController extends Notifier<AppSettings> {
-  @override
-  AppSettings build() => ref.watch(initialSettingsProvider);
+/// Where settings that could not be read are kept before they are replaced.
+const unreadableSettingsKey = 'app.settings.unreadable';
 
-  Future<void> update(AppSettings Function(AppSettings) change) async {
+class SettingsController extends Notifier<AppSettings> {
+  static final _log = Logger('settings');
+
+  /// The settings as last written, and the changes still being written.
+  late AppSettings _saved;
+  final _pending = <AppSettings Function(AppSettings)>[];
+
+  /// The last write asked for, while one runs: writes happen in order.
+  Future<bool>? _writing;
+
+  @override
+  AppSettings build() => _saved = ref.watch(initialSettingsProvider);
+
+  /// Applies [change] at once and saves it. When it cannot be saved it is
+  /// taken back, so that no screen shows a setting that would be gone after a
+  /// restart; [settingsSaveFailureProvider] says why, and the result is false.
+  Future<bool> update(AppSettings Function(AppSettings) change) {
+    final repository = ref.read(settingsRepositoryProvider);
     state = change(state);
-    await ref.read(settingsRepositoryProvider).write(settingsKey, jsonEncode(state.toJson()));
+    _pending.add(change);
+    final before = _writing;
+    final done = before == null ? _save(repository, change) : before.then((_) => _save(repository, change));
+    _writing = done;
+    return done.whenComplete(() {
+      if (identical(_writing, done)) _writing = null;
+    });
+  }
+
+  Future<bool> _save(SettingsRepository repository, AppSettings Function(AppSettings) change) async {
+    final next = change(_saved);
+    try {
+      await repository.write(settingsKey, jsonEncode(next.toJson()));
+      _saved = next;
+      _pending.remove(change);
+      return true;
+    } on Object catch (e) {
+      // The type only: a database error quotes the settings it could not write.
+      _log.warn('A setting could not be saved', context: {'error': '${e.runtimeType}'});
+      _pending.remove(change);
+      if (ref.mounted) {
+        state = _pending.fold(_saved, (s, c) => c(s));
+        ref.read(settingsSaveFailureProvider.notifier).report();
+      }
+      return false;
+    }
   }
 
   static Future<AppSettings> load(SettingsRepository repo) async {
     final raw = await repo.read(settingsKey);
     if (raw == null) return const AppSettings();
+    final unreadable = <String>[];
+    AppSettings settings;
     try {
-      return AppSettings.fromJson(jsonDecode(raw) as Map<String, Object?>);
-    } on Object {
-      return const AppSettings();
+      settings = AppSettings.fromJson(jsonDecode(raw) as Map<String, Object?>, onUnreadable: unreadable.add);
+      if (unreadable.isEmpty) return settings;
+      _log.warn('Some settings could not be read; they are at their defaults', context: {'settings': unreadable});
+    } on Object catch (e) {
+      // The type only: the message quotes the settings.
+      _log.warn('The settings could not be read; they are at their defaults', context: {'error': '${e.runtimeType}'});
+      settings = AppSettings.salvage(raw);
     }
+    try {
+      await repo.write(unreadableSettingsKey, raw);
+    } on Object catch (e) {
+      _log.warn('Could not keep a copy of the unreadable settings', context: {'error': '${e.runtimeType}'});
+    }
+    return settings;
   }
 }
+
+/// The last change to the settings that could not be saved; each one is a new
+/// value. The app shows it once, whichever screen made the change.
+class SettingsSaveFailure extends Notifier<AppException?> {
+  @override
+  AppException? build() => null;
+
+  void report() => state = AppException(
+    FailureKind.unknown,
+    'The setting could not be saved, so it was changed back.',
+    hint: 'The disk may be full, or the data folder read-only.',
+  );
+}
+
+final settingsSaveFailureProvider = NotifierProvider<SettingsSaveFailure, AppException?>(SettingsSaveFailure.new);
 
 final settingsProvider = NotifierProvider<SettingsController, AppSettings>(SettingsController.new);
 

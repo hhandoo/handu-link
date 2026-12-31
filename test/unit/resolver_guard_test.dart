@@ -31,6 +31,7 @@ void main() {
     'lib/features/ssh/ssh_connector.dart',
     'lib/features/ssh/connection_manager.dart',
     'lib/features/ssh/session_setup_notice.dart',
+    'lib/features/connections/ssh_command.dart',
     'lib/features/terminal/session_origin.dart',
     'lib/features/terminal/terminal_session.dart',
     'lib/features/terminal/ui/terminal_workspace.dart',

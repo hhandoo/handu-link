@@ -110,6 +110,134 @@ void main() {
     );
   }
 
+  test('connections, servers and group settings that no editor would accept are skipped', () async {
+    Map<String, Object?> c(
+      String id, {
+      Object? host = 'h.example',
+      Object? user = 'u',
+      Object? port = 22,
+      String? jump,
+    }) => {'id': id, 'name': id, 'host': host, 'username': user, 'port': port, 'proxyJump': ?jump};
+    final s = await backup(env).import(
+      file({
+        'connections': [
+          c('option-host', host: '-oProxyCommand=id'),
+          c('option-user', user: '-oProxyCommand=id'),
+          c('newline', user: 'a\nb'),
+          c('no-host', host: ''),
+          c('port', port: 70000),
+          c('jump', jump: 'x@-oProxyCommand=id'),
+          c('named-jump', jump: 'Good one'),
+          {...c('good', user: ' u '), 'name': 'Good one', 'connectTimeoutSeconds': 0, 'keepAliveSeconds': 99999},
+          {...c('long'), 'name': 'n' * 300},
+        ],
+        'groups': [
+          {'id': gid, 'name': 'Prod'},
+        ],
+        'groupSettings': [
+          {'groupId': gid, 'username': '-l root'},
+        ],
+        'sftpServers': [
+          {'id': 's', 'name': 'files', 'host': 'files.example', 'username': '-oProxyCommand=id'},
+        ],
+      }),
+    );
+    final all = {for (final c in await env.connections.getAll()) c.id: c};
+    expect(all.keys, unorderedEquals(['named-jump', 'good', 'long']));
+    final good = all['good']!;
+    expect((good.username, good.connectTimeoutSeconds, good.keepAliveSeconds), ('u', 1, 3600));
+    expect(all['long']!.name, hasLength(200));
+    expect(await env.sftpProfiles.getAll(), isEmpty);
+    expect(await env.groupSettings.getAll(), isEmpty);
+    expect(s.warnings.where((w) => w.contains('skipped')), hasLength(8));
+    expect((s.connections, s.replaced, s.kept), (3, 0, 0));
+  });
+
+  test('replacing keeps when a connection was last used here', () async {
+    final text = file({
+      'connections': [
+        {'id': conn, 'name': 'web', 'host': 'web.example', 'username': 'u', 'connectCount': 99},
+      ],
+    });
+    await env.connections.upsert(profile(conn).copyWith(lastConnectedAt: () => at, connectCount: 7));
+    final b = backup(env);
+    await b.apply(await b.preview(text), replaceExisting: true);
+    final c = (await env.connections.getById(conn))!;
+    expect((c.lastConnectedAt?.toUtc(), c.connectCount), (at, 7));
+  });
+
+  test('replacing a key deletes the passphrase the new one does not have', () async {
+    final old = await SshKeyCodec.generate(KeyAlgorithmChoice.ed25519, comment: 'old', passphrase: 'old pass');
+    final saved = await env.vault.importKey(label: 'k', privatePem: old.privatePem, passphrase: 'old pass');
+    final ref = CredentialVault.passphraseRef(saved.id);
+    // As saved when the user chose to remember the passphrase.
+    await env.secrets.write(ref, 'old pass');
+    await env.keys.upsert(saved.copyWith(passphraseRef: () => ref));
+    final fresh = await SshKeyCodec.generate(KeyAlgorithmChoice.ed25519, comment: 'new');
+    final info = SshKeyCodec.inspect(fresh.privatePem);
+    final b = backup(env);
+    final text = file(
+      {
+        'keys': [
+          {'id': saved.id, 'label': 'k', 'publicKey': info.publicKey, 'fingerprint': info.fingerprint},
+        ],
+      },
+      secrets: {'key:${saved.id}': fresh.privatePem},
+    );
+    await b.apply(await b.preview(text), replaceExisting: true);
+    expect((await env.keys.getById(saved.id))!.passphraseRef, isNull);
+    expect(env.secrets.debugValues.containsKey(ref), isFalse);
+  });
+
+  test('an SFTP server, proxy or snippet with a long name does not stop the import', () async {
+    final name = 'n' * 300;
+    final text = file({
+      'sftpServers': [
+        {
+          'id': 's',
+          'name': name,
+          'host': 'files.example',
+          'username': 'u',
+          'jumpHostId': 'gone',
+          'createdAt': at.toIso8601String(),
+          'updatedAt': at.toIso8601String(),
+        },
+      ],
+      'networkProxies': [
+        {'id': 'p', 'name': name, 'type': 'socks5', 'host': 'proxy.example', 'port': 1080},
+      ],
+      'snippets': [
+        {'id': 'c', 'name': name, 'command': 'uptime'},
+      ],
+    });
+    final s = await backup(env).import(text);
+    expect((await env.sftpProfiles.getAll()).single.name, hasLength(200));
+    expect((await env.proxies.getAll()).single.name, hasLength(200));
+    expect((await env.snippets.getAll()).single.name, hasLength(200));
+    expect(s.warnings.single, contains('its jump host was not imported'));
+  });
+
+  test('replacing a key with itself keeps the passphrase remembered here', () async {
+    final key = await SshKeyCodec.generate(KeyAlgorithmChoice.ed25519, comment: 'k', passphrase: 'key pass');
+    final saved = await env.vault.importKey(label: 'k', privatePem: key.privatePem, passphrase: 'key pass');
+    final ref = CredentialVault.passphraseRef(saved.id);
+    await env.secrets.write(ref, 'key pass');
+    await env.keys.upsert(saved.copyWith(passphraseRef: () => ref));
+    // Exported before the passphrase was remembered: the file has none.
+    final text = file(
+      {
+        'keys': [
+          {'id': saved.id, 'label': 'k', 'publicKey': saved.publicKey, 'fingerprint': saved.fingerprint},
+        ],
+      },
+      secrets: {'key:${saved.id}': key.privatePem},
+    );
+    final b = backup(env);
+    await b.apply(await b.preview(text), replaceExisting: true);
+    expect((await env.keys.getById(saved.id))!.passphraseRef, ref);
+    expect(await env.secrets.read(ref), 'key pass');
+  });
+
   test('a file from before 0.4 imports as it always did', () async {
     // Written by 0.3: no proxies, group settings or new fields.
     final text = file({

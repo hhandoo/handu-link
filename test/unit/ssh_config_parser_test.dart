@@ -121,6 +121,25 @@ void main() {
     expect(one('Host a\n Port 99999\n').warnings.single, contains('invalid Port'));
   });
 
+  test('SetEnv is read like OpenSSH: several to a line, the first line counts', () {
+    final h = one('Host a\n SetEnv A=1 B="two words" broken\n SetEnv C=3\nHost *\n SetEnv D=4\n');
+    expect(h.environment, [('A', '1'), ('B', 'two words')]);
+    expect(h.warnings.single, contains('SetEnv'));
+    expect(one('Host a\n setenv=A=1\n').environment, [('A', '1')]);
+  });
+
+  test('times may have units; what is no time is ignored', () {
+    final h = one('Host a\n ConnectTimeout 1m30s\n ServerAliveInterval 2h\n');
+    expect((h.connectTimeout, h.serverAliveInterval), (90, 7200));
+    expect(one('Host a\n ConnectTimeout -5\n').connectTimeout, isNull);
+  });
+
+  test('a user name that ssh would read as an option is not imported', () {
+    final r = _parser().parseString('Host a\n User -oProxyCommand=id\nHost b\n User ok\nHost c\n ProxyJump -x@h\n');
+    expect(r.hosts.map((h) => h.alias), ['b']);
+    expect(r.warnings, hasLength(2));
+  });
+
   test('ProxyJump specs', () {
     final hops = JumpHop.parseList('alice@bastion:2222, [2001:db8::1]:23,plain');
     expect(hops.map((h) => '${h.user}|${h.host}|${h.port}'), [
@@ -245,6 +264,35 @@ void main() {
       expect(r.hosts[1].proxyJump, 'bastion');
       expect(r.hosts[1].port, 2200);
       expect(r.hosts.expand((h) => h.warnings), isEmpty);
+    });
+
+    test('hops that name a connection are written as its alias, and no empty User is', () {
+      final text = SshConfigExporter.export([
+        profile('b1', name: 'Main bastion'),
+        profile('web', user: '').copyWith(proxyJump: 'Main bastion, ops@Main bastion:2222, 10.0.0.9'),
+        profile('spaced', user: 'john doe'),
+      ], const []);
+      expect(text, contains('ProxyJump Main-bastion,ops@Main-bastion:2222,10.0.0.9'));
+      expect(RegExp(r'^\s*User\s*$', multiLine: true).hasMatch(text), isFalse);
+      final r = _parser().parseString(text);
+      expect(r.hosts.map((h) => h.user), ['u', null, 'john doe']);
+      expect(r.warnings, isEmpty);
+    });
+
+    test('a host behind a jump host that is not exported refuses to connect directly', () {
+      final text = SshConfigExporter.export([profile('web', jump: 'elsewhere')], const []);
+      expect(text, isNot(contains('ProxyJump elsewhere')));
+      expect(text, contains('    ProxyCommand false'));
+    });
+
+    test('variables with quotes and backslashes round-trip', () {
+      const value = r'a "b" \ c';
+      final text = SshConfigExporter.export([
+        profile('web').copyWith(
+          envVars: const [ConnectionEnvVar(id: 'a', name: 'X', value: value)],
+        ),
+      ], const []);
+      expect(_parser().parseString(text).hosts.single.environment, [('X', value)]);
     });
 
     test('a crafted host name cannot inject directives', () {

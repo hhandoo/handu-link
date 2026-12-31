@@ -16,6 +16,7 @@ import '../features/launch/launch_links.dart';
 import '../features/port_forwarding/forward_auto_start.dart';
 import '../features/settings/app_lock.dart';
 import '../core/platform/app_window.dart';
+import '../shared/dialogs/app_dialogs.dart';
 import '../shared/shell/window_frame.dart';
 import '../features/terminal/background_sessions.dart';
 import '../features/terminal/history/history_providers.dart';
@@ -118,6 +119,10 @@ class _HanduLinkAppState extends ConsumerState<HanduLinkApp> {
       settingsProvider.select((s) => s.keepLogFile),
       (_, keep) => unawaited(AppLogging.useFile(ref.read(logFileProvider), enabled: keep)),
     );
+    ref.listen(settingsSaveFailureProvider, (_, failure) {
+      final context = rootNavigatorKey.currentContext;
+      if (failure != null && context != null) showError(context, failure);
+    });
     ref.listen<bool>(
       settingsProvider.select((s) => s.systemTitleBar),
       (_, system) => unawaited(AppWindow.setCustomFrame(!system)),

@@ -390,6 +390,51 @@ void main() {
       expect(find.bySemanticsLabel('CPU, sorted ascending'), findsOneWidget);
     });
 
+    testUi('the sort follows its column when columns go, and falls back when it goes itself', (tester) async {
+      Widget table(List<DataTableColumn<({String name, double? cpu})>> shown) => SizedBox(
+        width: 500,
+        height: 300,
+        child: DataTableView(columns: shown, rows: rows, rowKey: (r) => r.name, sortColumn: 0),
+      );
+      await pumpThemed(tester, table(columns()));
+      await tester.tap(find.bySemanticsLabel('CPU, sort'));
+      await tester.pump();
+      expect(order(tester), ['postgres', 'nginx', 'agent', 'cron']);
+
+      // The first column goes: CPU is now column 0.
+      await pumpThemed(tester, table([columns()[1], DataTableColumn(label: 'Process', text: (r) => r.name)]));
+      expect(tester.takeException(), isNull);
+      expect(order(tester), ['postgres', 'nginx', 'agent', 'cron']);
+
+      await pumpThemed(tester, table([columns()[0]]));
+      expect(tester.takeException(), isNull);
+      expect(order(tester), ['agent', 'cron', 'nginx', 'postgres']);
+    });
+
+    testUi('a screen reader can sort by a heading and open a row', (tester) async {
+      final opened = <String>[];
+      await pumpThemed(
+        tester,
+        SizedBox(
+          width: 500,
+          height: 300,
+          child: DataTableView(
+            columns: columns(),
+            rows: rows,
+            rowKey: (r) => r.name,
+            sortColumn: 0,
+            onOpen: (r) => opened.add(r.name),
+          ),
+        ),
+      );
+      tester.semantics.tap(find.semantics.byLabel('CPU, sort'));
+      await tester.pump();
+      expect(order(tester), ['postgres', 'nginx', 'agent', 'cron']);
+      tester.semantics.tap(find.semantics.byLabel('Name: nginx, CPU: 13%'));
+      await tester.pump();
+      expect(opened, ['nginx']);
+    });
+
     testUi('selects with a click and the arrow keys, and opens with Enter', (tester) async {
       final selected = <String>[];
       final opened = <String>[];

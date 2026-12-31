@@ -5,6 +5,7 @@ import 'dart:isolate';
 import 'dart:math';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
@@ -17,6 +18,7 @@ import '../../core/errors/app_exception.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/platform/app_window.dart';
 import '../../core/platform/platform_info.dart';
+import '../../core/platform/user_activity.dart';
 import '../../domain/interfaces/secret_store.dart';
 import '../../shared/dialogs/app_dialogs.dart';
 import '../../shared/shell/window_frame.dart';
@@ -215,7 +217,10 @@ class AppLockController extends Notifier<AppLockState> {
   Future<void> turnOffWithoutPassphrase() async {
     if (!state.passphraseMissing) return;
     if (sessionsOpen) throw AppException(FailureKind.notAllowed, 'Sessions are open. Quit the app first.');
-    await ref.read(settingsProvider.notifier).update((s) => s.copyWith(appLockEnabled: false, appLockBiometric: false));
+    final saved = await ref
+        .read(settingsProvider.notifier)
+        .update((s) => s.copyWith(appLockEnabled: false, appLockBiometric: false));
+    if (!saved) throw AppException(FailureKind.unknown, 'The lock could not be turned off: the setting was not saved.');
     try {
       await ref.read(appLockVaultProvider).clear();
     } on Object catch (e) {
@@ -227,9 +232,12 @@ class AppLockController extends Notifier<AppLockState> {
 
 final appLockProvider = NotifierProvider<AppLockController, AppLockState>(AppLockController.new);
 
+/// The time of day, for [AppLockGate]; replaced in tests.
+final lockClockProvider = Provider<DateTime Function()>((_) => DateTime.now);
+
 /// Wraps the app: shows the lock screen when locked and locks after the
-/// configured period without keyboard or pointer input, and on phones as
-/// soon as the app leaves the screen.
+/// configured period without keyboard, text or pointer input, and on phones
+/// as soon as the app leaves the screen.
 class AppLockGate extends ConsumerStatefulWidget {
   const AppLockGate({super.key, required this.child});
   final Widget child;
@@ -238,8 +246,21 @@ class AppLockGate extends ConsumerStatefulWidget {
 }
 
 class _AppLockGateState extends ConsumerState<AppLockGate> {
+  /// Timers stand still while the computer sleeps, so the time of day is
+  /// looked at as well: this often, and at the first input after waking.
+  static const _clockCheck = Duration(seconds: 30);
+
   Timer? _idle;
+  Timer? _clock;
+  late DateTime _lastInput;
+
+  /// The text of the focused field, followed because an on-screen keyboard
+  /// sends no key events.
+  TextEditingController? _typing;
   late final AppLifecycleListener _lifecycle;
+
+  /// The key that found the period passed.
+  KeyEvent? _lockingKey;
 
   /// Toasts are drawn above this gate, so they are held back while locked.
   late final _toastsHeld = ValueNotifier<bool>(ref.read(appLockProvider).locked);
@@ -248,39 +269,97 @@ class _AppLockGateState extends ConsumerState<AppLockGate> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
+    FocusManager.instance.addEarlyKeyEventHandler(_onFocusKey);
     _lifecycle = AppLifecycleListener(onStateChange: _onLifecycle);
-    ref.listenManual(appLockProvider.select((s) => s.locked), (_, locked) => _toastsHeld.value = locked);
+    UserActivity.instance.addListener(_onInput);
+    FocusManager.instance.addListener(_followTyping);
+    ref.listenManual(appLockProvider.select((s) => s.locked), (_, locked) {
+      _toastsHeld.value = locked;
+      // The period starts again when the app opens, however it was unlocked.
+      if (!locked) _reset();
+    });
     _reset();
   }
 
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
+    FocusManager.instance.removeEarlyKeyEventHandler(_onFocusKey);
+    UserActivity.instance.removeListener(_onInput);
+    FocusManager.instance.removeListener(_followTyping);
+    _typing?.removeListener(_onInput);
     _lifecycle.dispose();
     _idle?.cancel();
+    _clock?.cancel();
     _toastsHeld.dispose();
     super.dispose();
   }
 
-  bool _onKey(KeyEvent _) {
+  /// A key pressed after the period has passed only locks: it is not passed
+  /// on to what was open before.
+  bool _onKey(KeyEvent event) {
+    final locks = _onInput();
+    if (locks) _lockingKey = event;
+    return locks;
+  }
+
+  /// The focused widget gets every key, whatever [_onKey] returned, and is
+  /// still the one from before the lock until the next frame.
+  KeyEventResult _onFocusKey(KeyEvent event) =>
+      identical(event, _lockingKey) ? KeyEventResult.handled : KeyEventResult.ignored;
+
+  void _onPointer(PointerEvent event) {
+    if (_onInput() && event is PointerDownEvent) GestureBinding.instance.cancelPointer(event.pointer);
+  }
+
+  /// Starts the period again, or locks when it has already passed (the
+  /// computer slept through it); true then.
+  bool _onInput() {
+    if (_lockIfOverdue()) return true;
     _reset();
     return false;
+  }
+
+  void _followTyping() {
+    final focus = FocusManager.instance.primaryFocus?.context;
+    final field = focus?.findAncestorStateOfType<EditableTextState>()?.widget;
+    final next = field == null || field.readOnly ? null : field.controller;
+    if (identical(next, _typing)) return;
+    _typing?.removeListener(_onInput);
+    _typing = next?..addListener(_onInput);
   }
 
   /// Phones lock when the app goes to the background. Desktops do not lock
   /// on minimize; the inactivity timer covers them.
   void _onLifecycle(AppLifecycleState state) {
-    if (!(PlatformInfo.isAndroid || Platform.isIOS)) return;
+    if (!(PlatformInfo.isAndroid || Platform.isIOS)) {
+      _lockIfOverdue();
+      return;
+    }
     if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) {
       ref.read(appLockProvider.notifier).lock();
     }
   }
 
+  bool _lockIfOverdue() {
+    final s = ref.read(settingsProvider);
+    if (!s.appLockEnabled || s.autoLockMinutes <= 0 || ref.read(appLockProvider).locked) return false;
+    if (ref.read(lockClockProvider)().difference(_lastInput) < Duration(minutes: s.autoLockMinutes)) return false;
+    ref.read(appLockProvider.notifier).lock();
+    return true;
+  }
+
   void _reset() {
+    _lastInput = ref.read(lockClockProvider)();
     _idle?.cancel();
     final s = ref.read(settingsProvider);
-    if (!s.appLockEnabled || s.autoLockMinutes <= 0) return;
+    if (!s.appLockEnabled || s.autoLockMinutes <= 0) {
+      _clock?.cancel();
+      _clock = null;
+      return;
+    }
     _idle = Timer(Duration(minutes: s.autoLockMinutes), () => ref.read(appLockProvider.notifier).lock());
+    _clock ??= Timer.periodic(_clockCheck, (_) => _lockIfOverdue());
   }
 
   @override
@@ -289,8 +368,10 @@ class _AppLockGateState extends ConsumerState<AppLockGate> {
     final locked = ref.watch(appLockProvider.select((s) => s.locked));
     return Listener(
       behavior: HitTestBehavior.translucent,
-      onPointerDown: (_) => _reset(),
-      onPointerSignal: (_) => _reset(),
+      onPointerDown: _onPointer,
+      onPointerSignal: _onPointer,
+      // Moving the mouse does not start the period again, but wakes the check.
+      onPointerHover: (_) => _lockIfOverdue(),
       child: Stack(
         fit: StackFit.expand,
         children: [

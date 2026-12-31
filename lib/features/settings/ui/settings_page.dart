@@ -11,6 +11,7 @@ import 'package:xterm2/xterm.dart' show TerminalView, Terminal;
 
 import '../../../app/configuration/app_identity.dart';
 import '../../../app/providers.dart';
+import '../../../app/router.dart';
 import '../../../core/platform/app_window.dart';
 import '../../../core/platform/capabilities.dart';
 import '../../../app/theme/app_theme.dart';
@@ -447,6 +448,7 @@ class _AccentSwatchState extends State<_AccentSwatch> {
       selected: widget.selected,
       label: '${widget.accent.label} accent',
       excludeSemantics: true,
+      onTap: widget.onSelect,
       child: Tooltip(
         tooltip: (_) => TooltipContainer(child: Text(widget.accent.label)),
         child: FocusableActionDetector(
@@ -1038,13 +1040,23 @@ class _SecurityState extends ConsumerState<_Security> {
       confirmLabel: 'Disable',
     );
     if (pass == null || !mounted) return;
-    if (!await ref.read(appLockVaultProvider).verify(pass)) {
-      if (mounted) showError(context, AppException(FailureKind.validation, 'Incorrect passphrase.'));
-      return;
-    }
-    await ref.read(biometricUnlockProvider.notifier).disable();
-    await ref.read(appLockVaultProvider).clear();
-    await _updater(ref)((x) => x.copyWith(appLockEnabled: false));
+    // Checking the passphrase takes a moment: the page may be left meanwhile.
+    final vault = ref.read(appLockVaultProvider);
+    final biometric = ref.read(biometricUnlockProvider.notifier);
+    final settings = ref.read(settingsProvider.notifier);
+    final off = await guarded(context, () async {
+      if (!await vault.verify(pass)) {
+        throw AppException(FailureKind.validation, 'Incorrect passphrase.');
+      }
+      await biometric.disable();
+      return settings.update((x) => x.copyWith(appLockEnabled: false));
+    }, errorTitle: 'App lock could not be turned off');
+    // The passphrase goes last: a lock that stayed on for want of saving
+    // still opens with it.
+    if (off != true) return;
+    final here = mounted ? context : rootNavigatorKey.currentContext;
+    if (here == null || !here.mounted) return;
+    await guarded(here, vault.clear, errorTitle: 'App lock is off, but its old passphrase could not be deleted');
   }
 
   /// A new passphrase turns biometric unlock off: its key belonged to the

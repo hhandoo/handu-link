@@ -61,6 +61,9 @@ class CloudPlanRow {
   /// The address that would be saved.
   final String? address;
 
+  /// Tells the rows apart: a server can have several connections.
+  String get id => existing?.id ?? server?.id ?? '';
+
   String get name => server?.name ?? existing?.name ?? '';
 
   /// Whether ticking this row does something: create a connection, or update
@@ -77,18 +80,20 @@ abstract final class CloudImportPlanner {
     required AddressChoice addressChoice,
     required String source,
   }) {
-    final byCloudId = <String, ConnectionProfile>{
-      for (final c in saved)
-        if (c.metadata[CloudMetadata.provider] == provider.id && c.metadata[CloudMetadata.id] != null)
-          c.metadata[CloudMetadata.id]!: c,
-    };
+    // More than one connection can stand for a server: each gets a row, so
+    // that none keeps an old address unseen.
+    final byCloudId = <String, List<ConnectionProfile>>{};
+    for (final c in saved) {
+      final id = c.metadata[CloudMetadata.id];
+      if (id != null && c.metadata[CloudMetadata.provider] == provider.id) (byCloudId[id] ??= []).add(c);
+    }
     final listed = <String>{};
     final rows = <CloudPlanRow>[];
     for (final s in servers) {
       listed.add(s.id);
-      final existing = byCloudId[s.id];
+      final saved = byCloudId[s.id] ?? const <ConnectionProfile>[];
       final address = s.addressFor(addressChoice);
-      if (existing == null) {
+      if (saved.isEmpty) {
         rows.add(
           CloudPlanRow(
             status: address == null ? CloudRowStatus.noAddress : CloudRowStatus.newServer,
@@ -100,19 +105,22 @@ abstract final class CloudImportPlanner {
       }
       // An address the cloud no longer reports at all is kept as it is.
       final known = {s.publicIp, s.privateIp, s.publicDns, s.privateDns}.whereType<String>().toSet();
-      final same = address == null || existing.host == address || known.contains(existing.host);
-      rows.add(
-        CloudPlanRow(
-          status: same ? CloudRowStatus.alreadyImported : CloudRowStatus.addressChanged,
-          server: s,
-          existing: existing,
-          address: same ? existing.host : address,
-        ),
-      );
+      for (final existing in saved) {
+        final same = address == null || existing.host == address || known.contains(existing.host);
+        rows.add(
+          CloudPlanRow(
+            status: same ? CloudRowStatus.alreadyImported : CloudRowStatus.addressChanged,
+            server: s,
+            existing: existing,
+            address: same ? existing.host : address,
+          ),
+        );
+      }
     }
     for (final e in byCloudId.entries) {
-      if (!listed.contains(e.key) && e.value.metadata[CloudMetadata.source] == source) {
-        rows.add(CloudPlanRow(status: CloudRowStatus.notInCloud, existing: e.value, address: e.value.host));
+      if (listed.contains(e.key)) continue;
+      for (final c in e.value.where((c) => c.metadata[CloudMetadata.source] == source)) {
+        rows.add(CloudPlanRow(status: CloudRowStatus.notInCloud, existing: c, address: c.host));
       }
     }
     return rows;

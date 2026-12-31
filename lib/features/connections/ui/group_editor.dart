@@ -5,8 +5,10 @@ import '../../../app/providers.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/platform/platform_info.dart';
+import '../../../core/security/validators.dart';
 import '../../../core/utilities/format.dart';
 import '../../../domain/entities/entities.dart';
+import '../../../domain/services/ssh_config_parser.dart';
 import '../../../shared/dialogs/app_dialogs.dart';
 import '../../../shared/widgets/app_select.dart';
 import '../../../shared/widgets/common.dart';
@@ -30,6 +32,21 @@ const riskyGroupFields = {
   InheritableField.executionPolicy,
   InheritableField.startupCommand,
 };
+
+/// Asks before a change to groups that widens what connections do.
+Future<bool> confirmGroupImpact(BuildContext context, List<GroupImpact> impact, {required String confirmLabel}) {
+  final count = {for (final i in impact) ...i.connections}.length;
+  return confirmDialog(
+    context,
+    title: 'This changes how ${plural(count, 'connection')} ${count == 1 ? 'behaves' : 'behave'}',
+    message: [
+      for (final i in impact)
+        '${i.message} (${i.connections.take(4).join(', ')}${i.connections.length > 4 ? ' and ${i.connections.length - 4} more' : ''})',
+    ].join('\n'),
+    confirmLabel: confirmLabel,
+    destructive: true,
+  );
+}
 
 class GroupEditor extends ConsumerStatefulWidget {
   const GroupEditor({super.key, required this.group});
@@ -158,6 +175,8 @@ class _GroupEditorState extends ConsumerState<GroupEditor> {
 
     if (_set.contains(InheritableField.username) && _user.text.trim().isEmpty) {
       _errors['user'] = 'Enter a username, or leave it to the parent.';
+    } else if (_set.contains(InheritableField.username)) {
+      if (Validators.sshUsername(_user.text) case final error?) _errors['user'] = error;
     }
     if (_set.contains(InheritableField.port)) number(_port, 'port', 1, 65535, 'Port must be 1–65535.');
     if (_set.contains(InheritableField.connectTimeout)) number(_timeout, 'timeout', 1, 300, '1–300 seconds.');
@@ -167,6 +186,16 @@ class _GroupEditorState extends ConsumerState<GroupEditor> {
     }
     if (_set.contains(InheritableField.jump) && _jumpHostId != null && _proxyJump.text.trim().isNotEmpty) {
       _errors['jump'] = 'Use either a saved jump host or a ProxyJump string, not both.';
+    }
+    if (_set.contains(InheritableField.jump) && _jumpHostId == null && _proxyJump.text.trim().isNotEmpty) {
+      final names = {for (final c in ref.read(connectionsProvider).value ?? const <ConnectionProfile>[]) c.name};
+      try {
+        if (JumpHop.parseList(_proxyJump.text.trim(), isSavedName: names.contains).isEmpty) {
+          _errors['jump'] = 'Invalid ProxyJump value. Leave it empty for no jump host.';
+        }
+      } on FormatException {
+        _errors['jump'] = 'Invalid ProxyJump value. Use [user@]host[:port][,…].';
+      }
     }
     if (_set.contains(InheritableField.proxy) && _proxyId == null) {
       _errors['proxy'] = 'Choose a proxy, or leave it to the parent.';
@@ -196,6 +225,7 @@ class _GroupEditorState extends ConsumerState<GroupEditor> {
       keepAliveSeconds: on(InheritableField.keepAlive) ? int.parse(_keepAlive.text.trim()) : null,
       compression: on(InheritableField.compression) ? _compression : null,
       terminalProfileId: on(InheritableField.terminalProfile) ? _terminalProfileId : null,
+      terminalProfileSet: on(InheritableField.terminalProfile),
       startupCommand: on(InheritableField.startupCommand) ? _startup.text.trim() : null,
       envVars: on(InheritableField.envVars) ? _envVars.value : null,
       agentForwarding: on(InheritableField.agentForwarding) ? _forwarding : null,
@@ -218,18 +248,7 @@ class _GroupEditorState extends ConsumerState<GroupEditor> {
       final saving = defaults;
       final impact = await service.previewImpact(_before, saving, app);
       if (impact.isNotEmpty && mounted) {
-        final ok = await confirmDialog(
-          context,
-          title:
-              'This changes how ${plural(_count(impact), 'connection')} ${_count(impact) == 1 ? 'behaves' : 'behave'}',
-          message: [
-            for (final i in impact)
-              '${i.message} (${i.connections.take(4).join(', ')}${i.connections.length > 4 ? ' and ${i.connections.length - 4} more' : ''})',
-          ].join('\n'),
-          confirmLabel: 'Save anyway',
-          destructive: true,
-        );
-        if (!ok) return;
+        if (!await confirmGroupImpact(context, impact, confirmLabel: 'Save anyway')) return;
       }
       final saved = await service.save(saving, app, previous: _before);
       if (mounted) Navigator.of(context).pop(saved);
@@ -244,8 +263,6 @@ class _GroupEditorState extends ConsumerState<GroupEditor> {
       if (mounted) setState(() => _saving = false);
     }
   }
-
-  static int _count(List<GroupImpact> impact) => {for (final i in impact) ...i.connections}.length;
 
   /// "Make existing connections use these settings…": an opt-in checklist,
   /// risky fields unticked.
