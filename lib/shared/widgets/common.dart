@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:shadcn_flutter/shadcn_flutter.dart';
 
@@ -526,6 +527,45 @@ class SectionCard extends StatelessWidget {
   }
 }
 
+/// A tooltip for a button. It goes when the button is pressed, so that it
+/// never covers the menu or dialog which the button opens.
+class ButtonTooltip extends StatefulWidget {
+  const ButtonTooltip({super.key, required this.text, required this.child});
+  final String text;
+  final Widget child;
+
+  @override
+  State<ButtonTooltip> createState() => _ButtonTooltipState();
+}
+
+class _ButtonTooltipState extends State<ButtonTooltip> {
+  /// From the press until the pointer comes back.
+  final _pressed = ValueNotifier(false);
+
+  @override
+  void dispose() {
+    _pressed.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    tooltip: (_) => ValueListenableBuilder(
+      valueListenable: _pressed,
+      builder: (_, pressed, child) => pressed ? const SizedBox.shrink() : child!,
+      child: TooltipContainer(child: Text(widget.text)),
+    ),
+    child: MouseRegion(
+      onEnter: (_) => _pressed.value = false,
+      child: Listener(
+        // A finger held down is what asks for the tooltip on a touch screen.
+        onPointerDown: (e) => _pressed.value = e.kind != PointerDeviceKind.touch,
+        child: widget.child,
+      ),
+    ),
+  );
+}
+
 /// Small ghost icon button with tooltip. It is never smaller than
 /// [Targets.minDesktop] square on a desktop, so neighbours in a toolbar do
 /// not crowd each other's target; on a touch screen it is larger still.
@@ -540,8 +580,8 @@ class IconAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final touch = Layout.isTouch(context);
-    return Tooltip(
-      tooltip: (_) => TooltipContainer(child: Text(tooltip)),
+    return ButtonTooltip(
+      text: tooltip,
       // Screen readers announce the tooltip as the button's name.
       child: MergeSemantics(
         child: Semantics(

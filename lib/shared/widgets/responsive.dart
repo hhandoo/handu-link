@@ -181,8 +181,8 @@ class MenuIconButton extends StatelessWidget {
   final String tooltip;
 
   @override
-  Widget build(BuildContext context) => Tooltip(
-    tooltip: (_) => TooltipContainer(child: Text(tooltip)),
+  Widget build(BuildContext context) => ButtonTooltip(
+    text: tooltip,
     child: MergeSemantics(
       child: Semantics(
         button: true,
