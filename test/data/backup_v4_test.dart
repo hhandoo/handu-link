@@ -6,6 +6,7 @@ import 'package:handu_link/domain/entities/entities.dart';
 import 'package:handu_link/domain/services/ssh_key_codec.dart';
 import 'package:handu_link/features/credentials/credential_vault.dart';
 import 'package:handu_link/features/settings/backup_service.dart';
+import 'package:handu_link/features/ssh/ssh_target.dart';
 
 import '../support/ssh_certs.dart';
 import '../support/test_env.dart';
@@ -198,7 +199,6 @@ void main() {
           'name': name,
           'host': 'files.example',
           'username': 'u',
-          'jumpHostId': 'gone',
           'createdAt': at.toIso8601String(),
           'updatedAt': at.toIso8601String(),
         },
@@ -214,7 +214,42 @@ void main() {
     expect((await env.sftpProfiles.getAll()).single.name, hasLength(200));
     expect((await env.proxies.getAll()).single.name, hasLength(200));
     expect((await env.snippets.getAll()).single.name, hasLength(200));
-    expect(s.warnings.single, contains('its jump host was not imported'));
+    expect(s.warnings, isEmpty);
+  });
+
+  test('nothing connects directly because its jump host is not in the file', () async {
+    ConnectionProfile via(String id, String? jump, {String? groupId, Set<InheritableField> inherits = const {}}) =>
+        profile(id, groupId: groupId).copyWith(jumpHostId: () => jump, inheritedFields: inherits);
+    final s = await backup(env).import(
+      file({
+        'groups': [
+          {'id': gid, 'name': 'Inside', 'createdAt': at.toIso8601String(), 'updatedAt': at.toIso8601String()},
+        ],
+        'groupSettings': [const GroupDefaults(groupId: gid, jumpHostId: 'gone').toJson()],
+        'connections': [
+          via('own', 'gone').toJson(),
+          via('inherits', null, groupId: gid, inherits: {InheritableField.jump}).toJson(),
+        ],
+        'sftpServers': [
+          {
+            'id': 's',
+            'name': 'files',
+            'host': 'files.example',
+            'username': 'u',
+            'jumpHostId': 'gone',
+            'createdAt': at.toIso8601String(),
+            'updatedAt': at.toIso8601String(),
+          },
+        ],
+      }),
+    );
+    expect(await env.sftpProfiles.getAll(), isEmpty);
+    expect(s.warnings.where((w) => w.contains('jump host was not imported')), hasLength(3), reason: '${s.warnings}');
+    final resolver = SshTargetResolver(env.connections, groups: env.groups, groupSettings: env.groupSettings);
+    for (final id in ['own', 'inherits']) {
+      final target = await resolver.resolve((await env.connections.getById(id))!, const AppSettings());
+      expect(target.jumpChain.single.host, endsWith('.invalid'), reason: '$id must not be reached directly');
+    }
   });
 
   test('replacing a key with itself keeps the passphrase remembered here', () async {

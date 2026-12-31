@@ -228,6 +228,11 @@ class BackupService {
   final ActivityRecorder? activity;
 
   /// Runs an import atomically (Drift's `db.transaction`).
+  /// The ProxyJump of a record whose jump host an import could not provide.
+  /// No such server can exist (RFC 2606), so it does not connect at all,
+  /// rather than directly, which its jump host may be there to prevent.
+  static const missingJumpHost = 'jump-host-not-imported.invalid';
+
   final Future<ImportSummary> Function(Future<ImportSummary> Function() action) transaction;
 
   final ConnectionRepository connections;
@@ -1246,12 +1251,16 @@ class BackupService {
       summary.connections++;
     }
     for (final p in file.connections.where((p) => p.jumpHostId != null && written.contains(p.id))) {
-      if (!written.contains(p.jumpHostId) && !localConnections.containsKey(p.jumpHostId)) {
-        summary.warnings.add('"${p.name}": its jump host was not imported, so it connects directly. Choose one.');
+      final current = await connections.getById(p.id);
+      if (current == null) continue;
+      if (written.contains(p.jumpHostId) || localConnections.containsKey(p.jumpHostId)) {
+        await connections.upsert(current.copyWith(jumpHostId: () => p.jumpHostId));
         continue;
       }
-      final current = await connections.getById(p.id);
-      if (current != null) await connections.upsert(current.copyWith(jumpHostId: () => p.jumpHostId));
+      await connections.upsert(current.copyWith(proxyJump: missingJumpHost));
+      summary.warnings.add(
+        '"${p.name}": its jump host was not imported, so it cannot connect until you choose another, or none.',
+      );
     }
 
     final settingsWritten = await _importGroupSettings(
@@ -1423,6 +1432,14 @@ class BackupService {
           summary.warnings.add(proxyMissing('SFTP "${e.name}"'));
           continue;
         }
+        // The same for its jump host: without it, it would connect directly.
+        if (e.jumpHostId != null && (local == null || replace) && await connections.getById(e.jumpHostId!) == null) {
+          summary.warnings.add(
+            'SFTP "${named(e.name, 'server')}": skipped, its jump host was not imported. '
+            'Import that connection too, or add the server again by hand.',
+          );
+          continue;
+        }
         if (keep(local != null)) continue;
         final sameTarget =
             local != null && _sameTarget(local.host, local.port, local.username, e.host, e.port, e.username);
@@ -1441,12 +1458,6 @@ class BackupService {
           summary.warnings.add(keyWarning('SFTP "${e.name}"', key));
         }
         if (e.groupId != null && !existingGroups.contains(e.groupId)) fixed = fixed.copyWith(groupId: () => null);
-        if (e.jumpHostId != null && await connections.getById(e.jumpHostId!) == null) {
-          fixed = fixed.copyWith(jumpHostId: () => null);
-          summary.warnings.add(
-            'SFTP "${e.name}": its jump host was not imported, so it connects directly. Choose one.',
-          );
-        }
         // Overwriting local files without asking is the user's own choice,
         // not one a file makes for them.
         if (e.conflictPolicy.replacesUnasked && local?.conflictPolicy != e.conflictPolicy) {
@@ -1537,9 +1548,10 @@ class BackupService {
         fixed = fixed.copyWith(terminalProfileId: () => null);
       }
       if (d.jumpHostId != null && await connections.getById(d.jumpHostId!) == null) {
-        // Set to "none", not left to the parent, as for a deleted jump host.
-        fixed = fixed.copyWith(jumpHostId: () => null, proxyJump: () => '');
-        summary.warnings.add('$owner: its jump host was not imported, so its servers are reached directly.');
+        fixed = fixed.copyWith(jumpHostId: () => null, proxyJump: () => missingJumpHost);
+        summary.warnings.add(
+          '$owner: its jump host was not imported, so its servers cannot connect until you choose another, or none.',
+        );
       }
       final forwarding = mine?.agentForwarding ?? AgentForwarding.off;
       if (d.agentForwarding != null && d.agentForwarding!.allowsMoreThan(forwarding)) {
