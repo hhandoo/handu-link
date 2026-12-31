@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:handu_link/app/providers.dart';
 import 'package:handu_link/app/theme/app_theme.dart';
-import 'package:handu_link/domain/entities/entities.dart' hide TransferDirection, TransferStatus;
+import 'package:handu_link/domain/entities/entities.dart';
 import 'package:handu_link/features/sftp/transfer_queue.dart';
 import 'package:handu_link/features/sftp/ui/sftp_page.dart';
 import 'package:handu_link/features/ssh/ssh_connection.dart';

@@ -20,6 +20,9 @@ class TestSshd {
   final _log = StringBuffer();
 
   String get user => Platform.environment['USER'] ?? Platform.environment['LOGNAME'] ?? 'root';
+
+  /// The listening server process.
+  int get pid => _process!.pid;
   String get log => _log.toString();
   String get hostKeyPath => p.join(dir.path, 'host_ed25519');
   String get authorizedKeys => p.join(dir.path, 'authorized_keys');

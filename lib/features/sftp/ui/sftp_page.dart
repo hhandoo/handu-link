@@ -14,7 +14,7 @@ import '../../../core/errors/app_exception.dart';
 import '../../../core/platform/platform_info.dart';
 import '../../../core/security/path_guard.dart';
 import '../../../core/utilities/format.dart';
-import '../../../domain/entities/entities.dart' hide TransferDirection, TransferStatus;
+import '../../../domain/entities/entities.dart';
 import '../../../shared/dialogs/app_dialogs.dart';
 import '../../../shared/widgets/app_select.dart';
 import '../../../shared/layout.dart';
@@ -230,7 +230,7 @@ class _SftpPageState extends ConsumerState<SftpPage> {
         server: server,
         label: state.label,
         connection: conn,
-        source: RemoteFileSource(RemoteFs(sftp), cacheId: choice, startPath: server?.remotePath ?? ''),
+        source: RemoteFileSource(RemoteFs.over(conn, sftp), cacheId: choice, startPath: server?.remotePath ?? ''),
       );
       _closedWatch = conn.closed.asStream().listen((err) {
         if (!mounted) return;
@@ -252,9 +252,9 @@ class _SftpPageState extends ConsumerState<SftpPage> {
     await s.connection?.release();
   }
 
-  /// Applies the server's "file already exists" choice. Returns each entry
-  /// with the name to write it under, or null when the user cancels.
-  Future<List<(FileEntry, String)>?> _resolveConflicts(
+  /// Applies the server's "file already exists" choice: which entries to
+  /// transfer under which names, or null when the user cancels.
+  Future<TransferTargets?> _resolveConflicts(
     List<FileEntry> entries,
     FileSource dest,
     String dir, {
@@ -288,7 +288,7 @@ class _SftpPageState extends ConsumerState<SftpPage> {
     final refusal = plan.refusal;
     if (refusal != null && mounted) showError(context, refusal);
     if (plan.skipped > 0 && mounted) showInfo(context, 'Skipped ${plural(plan.skipped, 'existing item')}.');
-    return plan.targets;
+    return plan;
   }
 
   Future<void> _upload(List<FileEntry> entries) async {
@@ -296,16 +296,17 @@ class _SftpPageState extends ConsumerState<SftpPage> {
     final conn = s.connection;
     final dir = _remoteKey.currentState?.currentDir;
     if (conn == null || s.source == null || dir == null) return showInfo(context, 'Connect to a server first.');
-    final list = await _resolveConflicts(entries, s.source!, dir, namesFromServer: false);
-    if (list == null) return;
+    final plan = await _resolveConflicts(entries, s.source!, dir, namesFromServer: false);
+    if (plan == null) return;
     final queue = ref.read(transferQueueProvider);
-    for (final (e, name) in list) {
+    for (final (e, name) in plan.targets) {
       queue.enqueue(
         direction: TransferDirection.upload,
         localPath: e.path,
         remotePath: posix.join(dir, name),
         isDirectory: e.isDirectory,
         connection: conn,
+        conflict: plan.conflict,
         preserveTimestamps: s.server?.preserveTimestamps ?? ref.read(settingsProvider).sftpPreserveTimestamps,
       );
     }
@@ -318,10 +319,10 @@ class _SftpPageState extends ConsumerState<SftpPage> {
     if (conn == null || dir == null) return;
     // Names come from the server: each is checked before anything here is
     // looked at.
-    final list = await _resolveConflicts(entries, _local, dir, namesFromServer: true);
-    if (list == null) return;
+    final plan = await _resolveConflicts(entries, _local, dir, namesFromServer: true);
+    if (plan == null) return;
     final queue = ref.read(transferQueueProvider);
-    for (final (e, name) in list) {
+    for (final (e, name) in plan.targets) {
       final String localPath;
       try {
         localPath = PathGuard.child(dir, name);
@@ -335,6 +336,7 @@ class _SftpPageState extends ConsumerState<SftpPage> {
         remotePath: e.path,
         isDirectory: e.isDirectory,
         connection: conn,
+        conflict: plan.conflict,
         preserveTimestamps: s.server?.preserveTimestamps ?? ref.read(settingsProvider).sftpPreserveTimestamps,
       );
     }
@@ -602,6 +604,8 @@ enum TransferView {
   all('All'),
   running('Running'),
   queued('Queued'),
+  paused('Paused'),
+  interrupted('Interrupted'),
   completed('Completed'),
   failed('Failed'),
   cancelled('Cancelled');
@@ -613,6 +617,8 @@ enum TransferView {
     all => true,
     running => t.status == TransferStatus.running,
     queued => t.status == TransferStatus.queued,
+    paused => t.status == TransferStatus.paused,
+    interrupted => t.status == TransferStatus.interrupted,
     completed => t.status == TransferStatus.completed,
     failed => t.status == TransferStatus.failed,
     cancelled => t.status == TransferStatus.cancelled,
@@ -639,6 +645,7 @@ class _TransferPanelState extends ConsumerState<TransferPanel> {
     final completed = count(TransferStatus.completed);
     final failed = count(TransferStatus.failed);
     final cancelled = count(TransferStatus.cancelled);
+    final stopped = tasks.where((t) => t.isStopped).length;
     return Container(
       decoration: BoxDecoration(
         color: theme.colorScheme.card,
@@ -678,6 +685,10 @@ class _TransferPanelState extends ConsumerState<TransferPanel> {
                       ).xSmall(),
                     if ((completed > 0 || failed > 0) && cancelled > 0) const SizedBox(width: Space.md),
                     if (cancelled > 0) Text('$cancelled cancelled', style: _figures).xSmall().muted(),
+                    if (stopped > 0) ...[
+                      if (completed + failed + cancelled > 0) const SizedBox(width: Space.md),
+                      Text('$stopped stopped', style: _figures).xSmall().muted(),
+                    ],
                   ] else ...[
                     Text('${queue.activeCount} active').xSmall().muted(),
                     const SizedBox(width: Space.md),
@@ -708,7 +719,7 @@ class _TransferPanelState extends ConsumerState<TransferPanel> {
                       },
                       child: const Text('Retry failed'),
                     ),
-                  if (tasks.any((t) => !t.isActive))
+                  if (tasks.any((t) => t.isFinished))
                     GhostButton(
                       size: ButtonSize.small,
                       density: ButtonDensity.dense,
@@ -734,6 +745,8 @@ class _TransferPanelState extends ConsumerState<TransferPanel> {
                   task: shown[i],
                   onCancel: () => queue.cancel(shown[i]),
                   onRetry: () => queue.retry(shown[i]),
+                  onPause: () => queue.pause(shown[i]),
+                  onResume: () => queue.resume(shown[i]),
                 ),
               ),
             ),
@@ -744,10 +757,18 @@ class _TransferPanelState extends ConsumerState<TransferPanel> {
 }
 
 class _TransferRow extends StatelessWidget {
-  const _TransferRow({required this.task, required this.onCancel, required this.onRetry});
+  const _TransferRow({
+    required this.task,
+    required this.onCancel,
+    required this.onRetry,
+    required this.onPause,
+    required this.onResume,
+  });
   final TransferTask task;
   final VoidCallback onCancel;
   final VoidCallback onRetry;
+  final VoidCallback onPause;
+  final VoidCallback onResume;
 
   /// What was skipped, and why, on hover.
   Widget _withSkippedDetails(Widget child) => task.status != TransferStatus.completed || task.skipped.isEmpty
@@ -817,6 +838,19 @@ class _TransferRow extends StatelessWidget {
     // Facts laid out side by side, not joined into one string.
     final facts = switch (t.status) {
       TransferStatus.queued => ['Queued'],
+      TransferStatus.paused => [
+        t.phase == TransferPhase.needsDecision ? t.error ?? t.phase.label : 'Paused',
+        '${formatBytes(t.transferredBytes)} of ${formatBytes(t.totalBytes)}',
+      ],
+      TransferStatus.interrupted => [
+        t.phase.label.isEmpty ? 'Interrupted' : t.phase.label,
+        if (!t.isRecovering) ?t.error,
+        '${formatBytes(t.transferredBytes)} of ${formatBytes(t.totalBytes)}',
+      ],
+      TransferStatus.running when t.phase != TransferPhase.transferring && t.phase.label.isNotEmpty => [
+        t.phase.label,
+        '${formatBytes(t.transferredBytes)} of ${formatBytes(t.totalBytes)}',
+      ],
       TransferStatus.running => [
         '${(t.progress * 100).floor()}%',
         '${formatBytes(t.transferredBytes)} of ${formatBytes(t.totalBytes)}',
@@ -829,8 +863,8 @@ class _TransferRow extends StatelessWidget {
         if (t.filesTotal > 1) '${t.filesTotal} files',
         ?t.skippedNote,
       ],
-      TransferStatus.failed => [t.error ?? 'Failed', if (!t.connection.isConnected) 'Reconnect to retry'],
-      TransferStatus.cancelled => ['Cancelled', if (!t.connection.isConnected) 'Reconnect to retry'],
+      TransferStatus.failed => [t.error ?? 'Failed', if (!t.canRetry) 'Reconnect to retry'],
+      TransferStatus.cancelled => ['Cancelled', if (!t.canRetry) 'Reconnect to retry'],
     };
     final factStyle = _figures.copyWith(
       fontSize: 12,
@@ -859,7 +893,7 @@ class _TransferRow extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (t.isActive)
+                if (!t.isFinished)
                   LinearProgressIndicator(
                     value: t.status == TransferStatus.queued ? 0 : t.progress,
                     color: color,
@@ -891,7 +925,10 @@ class _TransferRow extends StatelessWidget {
               size: 13,
               onPressed: () => unawaited(_showError(context)),
             ),
-          if (t.isActive) IconAction(icon: LucideIcons.x, tooltip: 'Cancel', size: 13, onPressed: onCancel),
+          if (t.isActive) IconAction(icon: LucideIcons.pause, tooltip: 'Pause', size: 13, onPressed: onPause),
+          if (t.isStopped && t.phase != TransferPhase.needsDecision)
+            IconAction(icon: LucideIcons.play, tooltip: 'Resume', size: 13, onPressed: onResume),
+          if (!t.isFinished) IconAction(icon: LucideIcons.x, tooltip: 'Cancel', size: 13, onPressed: onCancel),
           if (t.canRetry) IconAction(icon: LucideIcons.rotateCw, tooltip: 'Retry', size: 13, onPressed: onRetry),
         ],
       ),

@@ -5,7 +5,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:handu_link/core/errors/app_exception.dart';
-import 'package:handu_link/domain/entities/entities.dart' hide TransferDirection, TransferStatus;
+import 'package:handu_link/domain/entities/entities.dart';
 import 'package:handu_link/features/activity/activity_recorder.dart';
 import 'package:handu_link/features/port_forwarding/forwarding_service.dart';
 import 'package:handu_link/features/sftp/transfer_queue.dart';
