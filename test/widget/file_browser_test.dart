@@ -620,7 +620,11 @@ void main() {
   ) async {
     write('a.txt');
     Directory(at('locked')).createSync();
-    await pump(tester, size: const Size(640, 220), source: _FixedHome(dir.path, userFolder: dir.path));
+    await pump(
+      tester,
+      size: const Size(640, 220),
+      source: _FixedHome(dir.path, userFolder: dir.path),
+    );
     await tester.tap(find.text('locked'));
     Directory(at('locked')).deleteSync();
     await settle(tester);
