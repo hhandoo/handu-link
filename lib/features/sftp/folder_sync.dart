@@ -42,7 +42,8 @@ class SyncProgress {
   final String localRoot;
   final String remoteRoot;
 
-  /// Steps chosen, and those that are over, well or not.
+  /// Steps chosen, and those that are over, well or not. The rest was not
+  /// begun, or was under way when it was stopped or the connection was lost.
   final int total;
   final int done;
   final int copied;
@@ -156,15 +157,18 @@ class FolderSyncs extends Notifier<SyncProgress?> {
       .record(
         ActivityCategory.transfer,
         'sync',
-        outcome: r.failed > 0 || r.notDeleted != null
+        outcome: r.failed > 0
             ? ActivityOutcome.failure
             : r.stopped
             ? ActivityOutcome.cancelled
+            : r.notDeleted != null
+            ? ActivityOutcome.failure
             : ActivityOutcome.success,
         summary: [
           'Synchronised a folder${where == null ? '' : ' with $where'}: ${plural(r.copied, 'file')} copied',
           if (r.deleted > 0) '${plural(r.deleted, 'item')} deleted',
           if (r.failed > 0) '${r.failed} failed',
+          if (r.total > r.done) '${r.total - r.done} not done',
         ].join(', '),
       );
 }
@@ -241,6 +245,7 @@ class _Run {
     _report();
   }
 
+  /// Notes that the step at [path] went wrong, and is over.
   void _fail(String path, Object error) {
     final e = AppException.from(error);
     final cause = e.cause;
@@ -251,7 +256,7 @@ class _Run {
     }
     _failed++;
     if (_failures.length < FolderSyncs.maxFailures) _failures.add((path: path, message: e.message));
-    _report();
+    _over();
   }
 
   FileSource _side({required bool server}) => server ? remote : local;
@@ -352,10 +357,10 @@ class _Run {
         } else if (!_isFolder(there)) {
           throw _changed(a, server: a.onServer);
         }
+        _over();
       } on Object catch (e) {
         _fail(a.path, e);
       }
-      _over();
     }
   }
 
@@ -377,12 +382,12 @@ class _Run {
         try {
           await _copy(a);
           _copied++;
+          _over();
         } on _Stopped {
           return;
         } on Object catch (e) {
           _fail(a.path, e);
         }
-        _over();
       }
     }
 
@@ -417,9 +422,17 @@ class _Run {
     );
     tasks.add(task);
     try {
-      await task.done;
+      await Future.any([task.done, connection.closed]);
     } finally {
       tasks.remove(task);
+    }
+    // It waits in the queue for a new connection, perhaps for good, and what
+    // is here looks through the old one.
+    if (!task.isFinished) {
+      throw AppException(
+        FailureKind.disconnected,
+        'The connection was lost. Copies that were under way stay in the transfer list.',
+      );
     }
     if (task.status == TransferStatus.completed && task.skippedCount == 0) return;
     if (_stopping && task.status == TransferStatus.cancelled) throw const _Stopped();
@@ -473,10 +486,10 @@ class _Run {
         }
         _deleted++;
       }
+      _over();
     } on Object catch (e) {
       _fail(a.path, e);
     }
-    _over();
   }
 }
 

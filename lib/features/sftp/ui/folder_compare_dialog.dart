@@ -50,15 +50,19 @@ class CompareRequest {
 Future<void> showFolderCompare(BuildContext context, CompareRequest request) =>
     showAppDialog<void>(context, (_) => FolderCompareDialog(request: request));
 
-/// "3 files copied, 1 item deleted, 2 not done."
+/// "Synchronised: 3 files copied, 1 item deleted."
 String syncSummary(SyncProgress p) {
-  final left = p.total - p.copied - p.deleted;
+  final left = p.total - p.done;
   return [
-    p.stopped ? 'Synchronising was stopped' : 'Synchronised',
+    p.stopped
+        ? 'Synchronising was stopped'
+        : left > 0
+        ? 'Not everything was synchronised'
+        : 'Synchronised',
     ': ${plural(p.copied, 'file')} copied',
     if (p.deleted > 0) ', ${plural(p.deleted, 'item')} deleted',
     if (p.failed > 0) ', ${p.failed} failed',
-    if (p.stopped && left > 0 && p.done < p.total) ', ${p.total - p.done} not begun',
+    if (left > 0) ', $left not done',
     '.',
   ].join();
 }

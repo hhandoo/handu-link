@@ -183,7 +183,7 @@ class _SftpPageState extends ConsumerState<SftpPage> {
     if (_comparing) return;
     final notice = syncSummary(now);
     if (now.failed == 0 && now.notDeleted == null) {
-      showSuccess(context, notice);
+      now.stopped ? showInfo(context, notice) : showSuccess(context, notice);
       ref.read(folderSyncProvider.notifier).dismiss();
     } else {
       showWarning(context, notice, hint: 'Open "Compare folders" to see what was left.');

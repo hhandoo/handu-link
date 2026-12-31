@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -7,6 +8,7 @@ import 'package:flutter/semantics.dart' show SemanticsAction;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:handu_link/app/providers.dart';
+import 'package:handu_link/core/errors/app_exception.dart';
 import 'package:handu_link/domain/entities/entities.dart';
 import 'package:handu_link/features/sftp/file_source.dart';
 import 'package:handu_link/features/sftp/folder_sync.dart';
@@ -211,6 +213,29 @@ void main() {
     await finish(tester, env);
   });
 
+  test('the summary does not claim more than was done', () {
+    String summary({required int done, int copied = 0, int failed = 0, bool stopped = false}) => syncSummary(
+      SyncProgress(
+        localRoot: '/a',
+        remoteRoot: '/b',
+        total: 9,
+        done: done,
+        copied: copied,
+        deleted: 0,
+        failures: const [],
+        failed: failed,
+        stopping: stopped,
+        running: false,
+        deleting: false,
+      ),
+    );
+    expect(summary(done: 9, copied: 9), 'Synchronised: 9 files copied.');
+    // The connection was lost.
+    expect(summary(done: 3, copied: 2, failed: 1), startsWith('Not everything was synchronised: '));
+    expect(summary(done: 3, copied: 2, failed: 1), endsWith(' 1 failed, 6 not done.'));
+    expect(summary(done: 2, copied: 2, stopped: true), 'Synchronising was stopped: 2 files copied, 7 not done.');
+  });
+
   testApp('rows can be ticked with assistive technology, and say whether they are', (tester) async {
     final semantics = tester.ensureSemantics();
     write(here, 'a', 'x');
@@ -343,6 +368,8 @@ class _Connection implements SshConnection {
   void retain() {}
   @override
   Future<void> release() async {}
+  @override
+  Future<AppException?> get closed => Completer<AppException?>().future;
   @override
   SshTarget get target => const SshTarget(label: 'Files', host: 'files.example.com', port: 22, username: 'u');
   @override

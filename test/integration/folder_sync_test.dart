@@ -350,6 +350,10 @@ void main() {
     expect(it.plan(checked, SyncDirection.both).undecided.single.path, 'sly');
     await it.run(it.plan(checked, SyncDirection.download));
     expect(File(lab.l('sly')).readAsStringSync(), 'abd');
+
+    lab.relay.cut();
+    await it.connection.closed;
+    expect((await it.contents(c))!.content!.reason, contains('connection was lost'));
   });
 
   test('a folder only its owner may open is made that way', () async {
@@ -395,6 +399,76 @@ void main() {
     expect((done.failed, done.deleted), (1, 0));
     expect(done.notDeleted, isNotNull);
     expect(File(lab.r('extra')).existsSync(), isTrue);
+  });
+
+  test('a connection lost while files are copied ends it, says what is left and deletes nothing', () async {
+    for (var i = 0; i < 6; i++) {
+      writeRandom(lab.l('big$i'), 40 << 20);
+    }
+    there('big0', 'old');
+    there('extra', 'e');
+    final plan = it.plan(await it.compare(), SyncDirection.upload, mirror: true);
+    final running = it.run(plan, selected: {...plan.copies, ...plan.deletions});
+    await waitFor(() => lab.queue.tasks.any((t) => t.transferredBytes > 0));
+    lab.relay
+      ..refuse = true
+      ..cut();
+    final done = await running.timeout(const Duration(seconds: 20));
+    expect(it.syncs.isRunning, isFalse);
+    expect((done.failed, done.deleted, done.stopped), (1, 0, false));
+    expect(done.notDeleted, isNotNull);
+    expect(done.done, done.copied + 1, reason: 'the other copies that were under way are not over');
+    expect(File(lab.r('extra')).existsSync(), isTrue);
+    expect(File(lab.r('big0')).readAsStringSync(), 'old');
+    // They are ordinary transfers, and go on once the server is back.
+    final waiting = lab.queue.tasks.where((t) => !t.isFinished).toList();
+    expect(waiting, isNotEmpty);
+    lab.relay.refuse = false;
+    for (final t in waiting) {
+      await expectCompleted(t);
+    }
+    expect(sha(lab.r('big0')), sha(lab.l('big0')));
+  });
+
+  test('a stop before the deletions is recorded as one, not as a failure', () async {
+    writeRandom(lab.l('big'), 40 << 20);
+    there('extra', 'e');
+    final plan = it.plan(await it.compare(), SyncDirection.upload, mirror: true);
+    final running = it.run(plan);
+    await waitFor(() => lab.queue.tasks.any((t) => t.transferredBytes > 0));
+    it.syncs.stop();
+    expect((await running).notDeleted, contains('stopped'));
+    final log = lab.app.container.read(activityRepositoryProvider);
+    ActivityEvent? event;
+    for (var i = 0; i < 100 && event == null; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      event = (await log.query(const ActivityFilter())).where((e) => e.action == 'sync').firstOrNull;
+    }
+    expect(event?.outcome, ActivityOutcome.cancelled);
+  });
+
+  test('a server without a checksum tool is not asked for each file, and nothing is claimed', () async {
+    final bare = await TestSshd.start(extraConfig: ['SetEnv PATH=/nonexistent']);
+    addTearDown(bare.dispose);
+    final other = await TransferLab.start(bare);
+    addTearDown(other.dispose);
+    for (var i = 0; i < 40; i++) {
+      _write(other.l('f$i'), 'a');
+      _write(other.r('f$i'), 'b');
+    }
+    final pair = await _Pair.open(other);
+    var asked = 0;
+    final checked = await compareContents(
+      await pair.compare(),
+      connection: pair.connection,
+      mayRunCommands: true,
+      cancellation: SizeCancellation(),
+      onProgress: (done, _) => asked = done,
+    );
+    expect(checked!.differences, isEmpty);
+    expect((checked.content!.same, checked.content!.different, checked.content!.unavailable), (0, 0, 40));
+    expect(checked.content!.reason, contains('could not compute'));
+    expect(asked, lessThan(10));
   });
 
   group('a transfer that expects something at its destination', () {
