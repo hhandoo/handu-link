@@ -182,6 +182,10 @@ abstract class TransferJob {
       await decideAgain(f, policy);
       if (f.status == TransferFileStatus.skipped) {
         await discardPartial(f);
+      } else if (f.appendFrom != null && arrived) {
+        // It goes on from what is there, not from what arrived beside it.
+        await discardPartial(f);
+        setBytes(f, 0);
       } else if (arrived && f.status == TransferFileStatus.pending) {
         // It was complete and only waited to be put in place.
         f.status = TransferFileStatus.active;
@@ -345,6 +349,12 @@ abstract class TransferJob {
     }
   }
 
+  /// A step of [f]. For a small file in a folder it is over before anyone
+  /// sees it, and would only begin measuring the speed anew.
+  void filePhase(TransferFile f, TransferPhase phase) {
+    if (!task.isDirectory || f.size >= largeFile) host.setPhase(task, phase);
+  }
+
   void setSize(TransferFile f, int size) {
     task.totalBytes += size - f.size;
     f.size = size;
@@ -424,7 +434,9 @@ abstract class TransferJob {
       case TransferConflictPolicy.skip:
         markSkipped(f, 'already $destinationPlace');
       case TransferConflictPolicy.rename:
-        f.targetName = await freeName();
+        final name = await freeName();
+        f.targetName = name;
+        if (!task.isDirectory) addNote('Saved as "${printable(name)}".');
       case TransferConflictPolicy.resume:
         if (size == f.size) {
           markSkipped(f, 'a file of the same size is already $destinationPlace');
@@ -448,7 +460,7 @@ abstract class TransferJob {
   Future<TransferVerification> verify(TransferFile f, {required String local, required String remote}) async {
     if (!options.verifyChecksum) return TransferVerification.size;
     if (!await host.mayRunCommands(task)) return TransferVerification.sizeOnly;
-    host.setPhase(task, TransferPhase.verifying);
+    filePhase(f, TransferPhase.verifying);
     try {
       // Reading a large file on a slow disk takes its time: 5 MB/s at worst.
       final timeout = Duration(seconds: 60 + f.size ~/ (5 << 20));
@@ -458,12 +470,24 @@ abstract class TransferJob {
       if (sums[0] == null) return TransferVerification.sizeOnly;
       if (sums[0] == sums[1]) return TransferVerification.sha256;
     } finally {
-      host.setPhase(task, TransferPhase.transferring);
+      filePhase(f, TransferPhase.transferring);
     }
     throw TransferFailure(
       TransferFailureKind.checksumMismatch,
       'The checksum of the copy does not match "${printable(_shownName(f))}".',
     );
+  }
+
+  /// The status of a folder just found. The first time, an interrupted
+  /// listing begins again as a whole; later, each folder still to be listed
+  /// is noted, or what is in it would be missing without a word.
+  TransferFileStatus get unlisted => task.planned ? TransferFileStatus.active : TransferFileStatus.pending;
+
+  /// All in [folder] is known, and stored.
+  void listed(TransferFile folder) {
+    if (folder.status != TransferFileStatus.active) return;
+    folder.status = TransferFileStatus.pending;
+    host.changed(task, folder);
   }
 
   TransferFailure tooDeep() => TransferFailure(

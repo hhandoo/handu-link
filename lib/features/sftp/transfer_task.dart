@@ -249,6 +249,16 @@ class TransferTask {
     _done = null;
   }
 
+  /// Where the copy is or will be: beside [localPath] or [remotePath] when a
+  /// file got another name to keep both. Known once the files are loaded.
+  String get destination {
+    final up = direction == TransferDirection.upload;
+    final path = up ? remotePath : localPath;
+    final name = isDirectory ? null : files.firstOrNull?.targetName;
+    final context = up ? p.posix : p.context;
+    return name == null ? path : context.join(context.dirname(path), name);
+  }
+
   String get name => p.basename(direction == TransferDirection.upload ? localPath : remotePath);
   double get progress => totalBytes == 0
       ? (status == TransferStatus.completed ? 1 : 0)
@@ -341,6 +351,10 @@ class TransferOutcome {
   final TransferFailure? failure;
 
   bool get isCompleted => status == TransferStatus.completed;
+
+  /// The path of the copy, which has another name than asked for when both
+  /// files were kept.
+  String get destination => task.destination;
 
   /// Completed without copying: the destination was left as it was, as the
   /// conflict policy said.

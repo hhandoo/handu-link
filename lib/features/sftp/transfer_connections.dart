@@ -130,7 +130,9 @@ class ManagedTransferConnections implements TransferConnections {
     if (!accepted && server.hostKey != null && key != null && key != server.hostKey) {
       await connection.close();
       throw TransferFailure(
-        TransferFailureKind.hostKey,
+        // Its key is trusted by now, so no dialog about it comes up: whether
+        // to go on there is asked instead.
+        TransferFailureKind.serverChanged,
         '${server.label} shows another host key than when the transfer began.',
       );
     }

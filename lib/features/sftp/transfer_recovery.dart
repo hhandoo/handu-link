@@ -69,6 +69,9 @@ class TransferRecovery {
     final server = _servers[task.server.key];
     if (server == null || !server.tasks.remove(task) || server.tasks.isNotEmpty) return;
     server.stop();
+    // An attempt may still be ending: whoever resumes meanwhile begins a new
+    // one instead of sharing its fate.
+    _servers.remove(task.server.key);
   }
 
   /// Whether a connection is being opened for [task] right now.

@@ -114,6 +114,7 @@ void main() {
       );
       expect(LocalFileAttributes.parseDf('F\n//nas/my share 5 100 50 7 88% /Volumes/my share 9 9 9 9% x\n'), 7 * 1024);
       expect(LocalFileAttributes.parseDf('nonsense'), isNull);
+      expect(LocalFileAttributes.parseDf('F\nremote: 0 0 0 0% /mnt/remote\n'), isNull, reason: 'unknown, not full');
     });
 
     test('tells how much is free, and sets times of folders and modes', () async {

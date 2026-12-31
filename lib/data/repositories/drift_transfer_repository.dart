@@ -27,9 +27,6 @@ class DriftTransferRepository implements TransferRepository {
       connectionId: Value(r.server.connectionId),
       sftpConnectionId: Value(r.server.sftpConnectionId),
       serverLabel: Value(r.server.label),
-      host: Value(r.server.host),
-      port: Value(r.server.port),
-      username: Value(r.server.username),
       createdAt: Value(r.createdAt),
     );
     try {
@@ -170,6 +167,9 @@ class DriftTransferRepository implements TransferRepository {
   /// What can change after a transfer was stored.
   static TransfersCompanion _companion(TransferRecord r) => TransfersCompanion(
     status: Value(r.status.name),
+    host: Value(r.server.host),
+    port: Value(r.server.port),
+    username: Value(r.server.username),
     hostKey: Value(r.server.hostKey),
     position: Value(r.position),
     priority: Value(r.priority.value),

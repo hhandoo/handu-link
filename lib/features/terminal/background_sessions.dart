@@ -51,6 +51,7 @@ class BackgroundSessions {
 
   void disconnectAll() {
     _ref.read(workspaceProvider.notifier).closeAll();
+    _ref.read(transferQueueProvider).stopReconnecting();
     unawaited(_ref.read(connectionManagerProvider).disconnectAll());
   }
 

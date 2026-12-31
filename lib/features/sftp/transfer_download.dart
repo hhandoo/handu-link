@@ -142,10 +142,10 @@ class DownloadJob extends TransferJob {
         host.changed(task, dir);
         continue;
       }
-      if (dir.status == TransferFileStatus.active) dir.status = TransferFileStatus.pending;
       final (found, below) = await _entries(dir, entries);
       if (task.files.length + found.length > host.maxEntries + 1) throw tooMany();
       await host.addFiles(task, found);
+      listed(dir);
       stack.addAll(below.reversed);
     }
   }
@@ -180,6 +180,7 @@ class DownloadJob extends TransferJob {
         size: e.isDirectory ? 0 : e.size ?? 0,
         modified: e.modified == null ? null : epochSeconds(e.modified!),
         mode: e.isDirectory ? e.mode : null,
+        status: e.isDirectory && !e.isSymlink ? unlisted : TransferFileStatus.pending,
       );
       found.add(f);
       final String local;
@@ -450,7 +451,7 @@ class DownloadJob extends TransferJob {
   /// beginning of what the server has; null when [f] turned out to be
   /// complete, or is not to be copied.
   Future<int?> _resumeAt(TransferFile f, SftpFileAttrs st) async {
-    host.setPhase(task, TransferPhase.validating);
+    filePhase(f, TransferPhase.validating);
     // The partial is kept: it is the only copy of what the server had.
     final sameSource = f.size == 0 || (st.size == f.size && st.modifyTime == f.modified);
     final target = _target(f);
@@ -474,7 +475,8 @@ class DownloadJob extends TransferJob {
     final length = await File(path).length();
     // What was forced to disk is the second choice: after a power cut the
     // end of the file may hold anything.
-    for (final at in {length > f.size ? f.size : length, if (f.synced > 0) f.synced}) {
+    final whole = await _wholeUntil(path, f.synced, length > f.size ? f.size : length);
+    for (final at in {whole, if (f.synced > 0) f.synced}) {
       if (at > length || !await _matches(f, path, at)) continue;
       setBytes(f, at);
       if (f.synced > at) f.synced = at;
@@ -490,6 +492,31 @@ class DownloadJob extends TransferJob {
     }
     addNote('The partial file did not match the one on the server, so copying began again.');
     return await _begin(f, st) ? f.transferred : null;
+  }
+
+  /// How far the file at [path] is whole between [from], what was forced to
+  /// disk, and [to]. After a power cut a file system may have kept its length
+  /// but not all blocks, which then read as zeros; one that was meant to be
+  /// so is only copied again.
+  static Future<int> _wholeUntil(String path, int from, int to) async {
+    const block = 4096;
+    if (from >= to) return to;
+    final file = await File(path).open();
+    try {
+      var at = from - from % block;
+      while (at + block <= to) {
+        final chunk = await readLocalRange(file, at, 1 << 20);
+        for (var i = 0; i + block <= chunk.length; i += block) {
+          final words = Uint64List.sublistView(chunk, i, i + block);
+          if (words.every((w) => w == 0)) return at + i;
+        }
+        if (chunk.length < 1 << 20) break;
+        at += chunk.length;
+      }
+      return to;
+    } finally {
+      await file.close();
+    }
   }
 
   /// Whether the last bytes of the first [at] of the file at [path] (and
@@ -545,6 +572,16 @@ class DownloadJob extends TransferJob {
     } finally {
       // On a connection that hangs, neither ending comes back.
       unawaited(chunks.cancel().catchError((Object _) {}));
+      if (pos - f.synced >= TransferJob.largeFile) {
+        // Stopped on the way: safe on the disk until it goes on.
+        try {
+          await file.flush();
+          f.synced = pos;
+          host.changed(task, f);
+        } on FileSystemException {
+          // Whatever stopped it is the reason to give.
+        }
+      }
       await file.close();
     }
   }
@@ -591,7 +628,7 @@ class DownloadJob extends TransferJob {
       );
     }
     final verified = await verify(f, local: path, remote: remote);
-    host.setPhase(task, TransferPhase.finishing);
+    filePhase(f, TransferPhase.finishing);
     final mode = f.mode;
     if (mode != null) LocalFileAttributes.chmod(path, mode);
     final modified = f.modified;

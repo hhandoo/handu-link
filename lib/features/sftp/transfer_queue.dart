@@ -106,6 +106,9 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
   final _toDiscard = <TransferTask>[];
   final _runs = <TransferTask, (TransferRun?, Completer<void>)>{};
 
+  /// Cancelled ones that are still stopping and removing their partial files.
+  final _ending = <TransferTask, Future<void>>{};
+
   /// Tasks that count as users of their connection, which stays open for
   /// them.
   final _holding = <TransferTask, SshConnection>{};
@@ -189,7 +192,8 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
   /// there now is replaced, but nothing that appears later. The rest of how
   /// it is done comes from [settings], or from [options].
   ///
-  /// Adding what is already waiting or running returns that transfer.
+  /// Adding what is already waiting or running returns that transfer, unless
+  /// [join] is false: then it follows once the other is over.
   TransferTask enqueue({
     required TransferDirection direction,
     required String localPath,
@@ -200,6 +204,7 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
     TransferConflictPolicy? conflict,
     TransferOptions? options,
     TransferPriority priority = TransferPriority.normal,
+    bool join = true,
   }) {
     final defaults = _settings.options;
     final chosen =
@@ -213,7 +218,8 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
     for (final t in _tasks) {
       // Only an active one: with one that is stopped, the user means to
       // start anew.
-      if (t.isActive &&
+      if (join &&
+          t.isActive &&
           t.direction == direction &&
           t.localPath == localPath &&
           t.remotePath == remotePath &&
@@ -252,7 +258,8 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
   /// `overwrite` replaces the one that is there when the transfer begins
   /// (one that appears while it runs makes the transfer wait for the user),
   /// `newer` replaces only an older one, `skip` leaves it
-  /// ([TransferOutcome.wasSkipped]), `rename` uses a numbered name. `ask`
+  /// ([TransferOutcome.wasSkipped]), `rename` uses a numbered name
+  /// ([TransferOutcome.destination]). `ask`
   /// makes the transfer wait for the user.
   ///
   /// The destination is replaced in one step at the end; until then it is as
@@ -280,6 +287,8 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
       preserveTimestamps: preserveTimestamps,
       conflict: conflict,
       priority: priority,
+      // The source may have changed since the other one read it.
+      join: false,
     );
     onStarted?.call(task);
     await task.done;
@@ -349,7 +358,8 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
       ..status = TransferStatus.running
       ..failure = null
       ..retryAt = null
-      ..verification = TransferVerification.none
+      // Files copied before a stop count for the whole as well.
+      ..verification = task.planned ? task.verification : TransferVerification.none
       ..phase = TransferPhase.none
       ..finishedAt = null
       ..startedAt ??= DateTime.now();
@@ -364,9 +374,12 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
       sftp = run.sftp;
       // Known only once connected; a stored one is compared, never replaced
       // without the user (see TransferConnections.open).
-      if (task.server.hostKey == null || task.serverAccepted) {
+      if (task.serverAccepted) {
+        task
+          ..server = task.server.movedTo(TransferTask.serverOf(connection))
+          ..serverAccepted = false;
+      } else if (task.server.hostKey == null) {
         task.server = task.server.withHostKey(connection.hostKeyFingerprint);
-        task.serverAccepted = false;
       }
       final job = task.direction == TransferDirection.upload
           ? UploadJob(this, task, run)
@@ -556,6 +569,21 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
       if (!t.isFinished) pause(t),
   ]);
 
+  /// Ends all attempts to connect again, as the user wants no connections:
+  /// their transfers wait until they are resumed or their server is
+  /// connected.
+  void stopReconnecting() {
+    for (final t in _tasks.where((t) => t.isRecovering).toList()) {
+      _recovery.leave(t);
+      _stopped(
+        t,
+        TransferStatus.interrupted,
+        TransferPhase.connectionLost,
+        TransferFailure(TransferFailureKind.disconnected, 'You disconnected from the server.'),
+      );
+    }
+  }
+
   /// Continues a paused or interrupted transfer, as the user asked: signs in
   /// to its server again if need be, with dialogs. One that waits for a
   /// decision needs [resolveConflicts] instead.
@@ -669,8 +697,9 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
     task.failure = null;
     _finish(task, TransferStatus.cancelled);
     _recovery.leave(task);
-    await _stopRun(task, TransferStop.cancel);
-    if (!keepPartial) await _discard(task);
+    final over = _ending[task] = _stopRun(task, TransferStop.cancel).then((_) => keepPartial ? null : _discard(task));
+    await over;
+    if (identical(_ending[task], over)) unawaited(_ending.remove(task));
     unawaited(connection?.release());
     await _store.flush();
   }
@@ -737,17 +766,27 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
     final fresh = restart || (task.failure?.needsRestart ?? false);
     if (task.isActive && !restart) return;
     final wasFinished = task.isFinished;
+    final wasCompleted = task.status == TransferStatus.completed && task.skippedCount == 0;
     final connection = task.openConnection?..retain();
     // Shown as waiting from here on, so that it cannot be started twice.
     _stopped(task, TransferStatus.paused, TransferPhase.none, null);
     _recovery.leave(task);
     await _stopRun(task, TransferStop.pause);
+    // Or a partial file still being removed would be continued.
+    await _ending[task];
     if (fresh) {
       await _discard(task);
     } else {
       await loadFiles(task);
     }
     if (restart) {
+      final policy = task.options.conflict;
+      if (wasCompleted &&
+          !task.isDirectory &&
+          (policy == TransferConflictPolicy.newer || policy == TransferConflictPolicy.resume)) {
+        // What is there now is the copy this made, not older and complete.
+        task.options = task.options.copyWith(conflict: TransferConflictPolicy.overwrite);
+      }
       await _store.clearFiles(task);
       task
         ..files = []
@@ -917,7 +956,11 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
         _store.touch(t);
       } else if (t.status == TransferStatus.paused && t.failure?.kind == TransferFailureKind.exists) {
         t.phase = TransferPhase.needsDecision;
-        await loadFiles(t);
+        try {
+          await loadFiles(t);
+        } on Object catch (e) {
+          transferLog.warn('Could not load the files of a transfer', error: e, context: {'transfer': t.id});
+        }
       } else if (t.status == TransferStatus.interrupted) {
         t.phase = TransferPhase.needsAttention;
       }

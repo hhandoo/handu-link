@@ -29,10 +29,11 @@ abstract final class LocalFileAttributes {
   static bool setFolderModified(String path, DateTime time) {
     if (Platform.isWindows) return false;
     // Two struct timeval, for access and modification. The microseconds are
-    // zero, so their width (32 bits on macOS) does not matter.
+    // zero, so their width (32 bits on macOS) does not matter. On a 32-bit
+    // phone each struct is half as long.
     final times = calloc<Int64>(4);
     try {
-      times[0] = times[2] = time.millisecondsSinceEpoch ~/ 1000;
+      times[0] = times[sizeOf<IntPtr>() == 4 ? 1 : 2] = time.millisecondsSinceEpoch ~/ 1000;
       return _withPath(path, (p) => _utimes(p, times) == 0);
     } finally {
       calloc.free(times);
@@ -68,8 +69,10 @@ abstract final class LocalFileAttributes {
   static int? parseDf(String out) {
     final lines = out.trim().split('\n');
     if (lines.length < 2) return null;
-    final m = RegExp(r'\s\d+\s+\d+\s+(-?\d+)\s+\d+%\s').firstMatch(lines.last);
-    final kib = m == null ? null : int.tryParse(m.group(1)!);
+    final m = RegExp(r'\s(\d+)\s+\d+\s+(-?\d+)\s+\d+%\s').firstMatch(lines.last);
+    // Some network and virtual file systems report no size at all.
+    if (m == null || int.tryParse(m.group(1)!) == 0) return null;
+    final kib = int.tryParse(m.group(2)!);
     return kib == null || kib < 0 ? null : kib * 1024;
   }
 

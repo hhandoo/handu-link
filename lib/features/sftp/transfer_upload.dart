@@ -86,8 +86,10 @@ class UploadJob extends TransferJob {
     }
   }
 
-  static Future<int> _free(SftpClient sftp, String dir) async {
+  static Future<int?> _free(SftpClient sftp, String dir) async {
     final s = await sftp.statvfs(dir);
+    // Some network and virtual file systems report no size at all.
+    if (s.totalBlocks == 0) return null;
     return s.freeBlocksForNonRoot * s.fundamentalBlockSize;
   }
 
@@ -175,8 +177,8 @@ class UploadJob extends TransferJob {
         host.changed(task, dir);
         continue;
       }
-      if (dir.status == TransferFileStatus.active) dir.status = TransferFileStatus.pending;
       await host.addFiles(task, found);
+      listed(dir);
       stack.addAll(below.reversed);
     }
   }
@@ -211,6 +213,7 @@ class UploadJob extends TransferJob {
         seq: task.files.length + found.length,
         path: dir.path.isEmpty ? name : '${dir.path}/$name',
         isDirectory: e is Directory,
+        status: e is Directory ? unlisted : TransferFileStatus.pending,
       );
       found.add(f);
       if (e is Link) {
@@ -373,13 +376,13 @@ class UploadJob extends TransferJob {
   );
 
   Future<void> _explainFailedWrite(String target) async {
-    final int free;
+    final int? free;
     try {
       free = await run.guard(_free(sftp, posix.dirname(target)));
     } on SftpError {
       return;
     }
-    if (free >= _window) return;
+    if (free == null || free >= _window) return;
     throw TransferFailure(
       TransferFailureKind.noSpace,
       'The server has no space left for "${printable(posix.basename(target))}".',
@@ -539,13 +542,14 @@ class UploadJob extends TransferJob {
   /// true when it is there.
   Future<bool> _wasPlaced(TransferFile f, String target) async {
     if (f.status != TransferFileStatus.finishing || f.appendFrom != null) return false;
-    if (await run.guard(_lstat(sftp, _partial(task, f, target))) != null) return false;
     final there = await run.guard(_lstat(sftp, target));
     if (there == null && f.replaces) {
-      // Neither is there: the old file is still put aside.
+      // The old file is still put aside. It comes back at once: the new one
+      // may never follow.
       final backup = _backup(task, f, target);
       if (await run.guard(_lstat(sftp, backup)) != null) await run.guard(sftp.rename(backup, target));
     }
+    if (await run.guard(_lstat(sftp, _partial(task, f, target))) != null) return false;
     if (there?.size != f.size) return false;
     if (options.preserveTimestamps && there?.modifyTime != null && there!.modifyTime != f.modified) return false;
     await _dropBackup(f, target);
@@ -557,7 +561,7 @@ class UploadJob extends TransferJob {
   /// Opens the partial file at the point from which copying goes on; null
   /// when it has to start over.
   Future<SftpFile?> _reopen(TransferFile f, String target, String local) async {
-    host.setPhase(task, TransferPhase.validating);
+    filePhase(f, TransferPhase.validating);
     final base = f.appendFrom ?? 0;
     final path = f.appendFrom == null ? _partial(task, f, target) : target;
     final SftpFile handle;
@@ -574,7 +578,13 @@ class UploadJob extends TransferJob {
       // window may be missing.
       final safe = max(f.transferred <= length ? f.transferred : 0, length - _window);
       final at = safe.clamp(base, max(base, f.size)).toInt();
-      if (length > at) await run.guard(handle.setStat(SftpFileAttrs(size: at)));
+      try {
+        if (length > at) await run.guard(handle.setStat(SftpFileAttrs(size: at)));
+      } on SftpStatusError {
+        // Not every server can. What is there is written over anyway, unless
+        // it is longer than the whole file.
+        if (length > f.size) rethrow;
+      }
       if (length < base || !await _matches(f, handle, local, at)) {
         if (f.appendFrom != null) {
           throw TransferFailure(
@@ -646,7 +656,7 @@ class UploadJob extends TransferJob {
     final direct = f.inPlace || f.appendFrom != null;
     final path = direct ? target : _partial(task, f, target);
     final verified = await verify(f, local: local, remote: path);
-    host.setPhase(task, TransferPhase.finishing);
+    filePhase(f, TransferPhase.finishing);
     final there = _confirmed[f.seq];
     if (!direct && there?.userID != null && there?.groupID != null) {
       final mine = await run.guard(sftp.stat(path));

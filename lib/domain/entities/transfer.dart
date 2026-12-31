@@ -222,6 +222,17 @@ class TransferServer {
       port == other.port &&
       (hostKey == null || other.hostKey == null ? key == other.key : hostKey == other.hostKey);
 
+  /// This saved record at the address and with the host key of [other].
+  TransferServer movedTo(TransferServer other) => TransferServer(
+    connectionId: connectionId,
+    sftpConnectionId: sftpConnectionId,
+    label: label,
+    host: other.host,
+    port: other.port,
+    username: other.username,
+    hostKey: other.hostKey,
+  );
+
   TransferServer withHostKey(String? value) => TransferServer(
     connectionId: connectionId,
     sftpConnectionId: sftpConnectionId,

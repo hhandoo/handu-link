@@ -126,13 +126,18 @@ class SshConnection {
   }
 
   /// The SFTP channel for browsing, opened when first needed and shared.
-  Future<SftpClient> sftp() => _openSftp(_browsing);
+  Future<SftpClient> sftp() => _openSftp(_browsing, _transferring);
 
   /// A second SFTP channel, for file transfers: a long queue of reads and
   /// writes does not hold up browsing, and a fault in one leaves the other.
-  Future<SftpClient> transferSftp() => _openSftp(_transferring);
+  /// A server that allows only one session for each connection gets both
+  /// over the same.
+  Future<SftpClient> transferSftp() => _openSftp(_transferring, _browsing);
 
-  Future<SftpClient> _openSftp(_SftpChannel channel) {
+  /// How long a server may take to start SFTP.
+  static const _sftpLimit = Duration(seconds: 30);
+
+  Future<SftpClient> _openSftp(_SftpChannel channel, _SftpChannel other) {
     _ensureOpen();
     final open = channel.client;
     if (open != null) return open;
@@ -141,13 +146,19 @@ class SshConnection {
       return c;
     });
     late final Future<SftpClient> result;
-    result = opening.then<SftpClient>(
-      (c) => channel.opened = c,
-      onError: (Object e) {
-        if (identical(channel.client, result)) channel.client = null;
-        throw AppException.from(e, action: 'Starting SFTP');
-      },
-    );
+    result = opening
+        .timeout(_sftpLimit)
+        .then<SftpClient>(
+          (c) => channel.opened = c,
+          onError: (Object e) {
+            if (identical(channel.client, result)) channel.client = null;
+            // One that opens after all is not used any more.
+            if (e is TimeoutException) opening.then((c) => c.close()).ignore();
+            final shared = other.client;
+            if (e is SSHChannelOpenError && shared != null) return shared;
+            throw AppException.from(e, action: 'Starting SFTP');
+          },
+        );
     return channel.client = result;
   }
 
