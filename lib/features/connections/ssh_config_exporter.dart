@@ -1,3 +1,4 @@
+import '../../core/security/validators.dart';
 import '../../domain/entities/entities.dart';
 import '../../domain/services/ssh_config_parser.dart';
 
@@ -16,10 +17,10 @@ class SshConfigExporter {
       v.trim().replaceAll(RegExp(r'[^A-Za-z0-9._-]+'), '-').replaceAll(RegExp(r'^-+|-+$'), '');
 
   /// A value ssh_config reads as one word: in double quotes when it has
-  /// spaces or quotes, with `"` and `\` escaped.
+  /// spaces, quotes or a backslash, with `"` and `\` escaped.
   static String _quoted(String v) {
     final clean = _value(v);
-    if (clean.isNotEmpty && !RegExp(r'[\s"\\#]').hasMatch(clean)) return clean;
+    if (clean.isNotEmpty && !RegExp(r'''[\s"'\\#]''').hasMatch(clean)) return clean;
     return '"${clean.replaceAll(r'\', r'\\').replaceAll('"', r'\"')}"';
   }
 
@@ -34,7 +35,7 @@ class SshConfigExporter {
   /// The ProxyJump value of [p]: the alias of its saved jump host, or its
   /// own list with the hops that name a connection written as that
   /// connection's alias (ssh knows no others). Null when it goes through
-  /// none, or through one that is not here.
+  /// none, through one that is not here, or with a user name ssh would run.
   static String? _jump(ConnectionProfile p, List<ConnectionProfile> profiles, Map<String, String> aliases) {
     if (p.jumpHostId != null) return aliases[p.jumpHostId];
     if (p.proxyJump.trim().isEmpty) return null;
@@ -43,8 +44,10 @@ class SshConfigExporter {
         if (c.id != p.id) c.name: aliases[c.id]!,
     };
     try {
+      final hops = JumpHop.parseList(p.proxyJump, isSavedName: byName.containsKey);
+      if (hops.any((h) => h.user != null && !Validators.isOpenSshJumpUser(h.user!))) return null;
       return [
-        for (final hop in JumpHop.parseList(p.proxyJump, isSavedName: byName.containsKey))
+        for (final hop in hops)
           '${hop.user == null ? '' : '${hop.user}@'}'
               '${byName[hop.host] ?? (hop.host.contains(':') ? '[${hop.host}]' : hop.host)}'
               '${hop.port == 22 ? '' : ':${hop.port}'}',
@@ -103,7 +106,7 @@ class SshConfigExporter {
         b.writeln('    ProxyJump $jump');
       } else if (jumps) {
         b
-          ..writeln('    # handuLINK reaches this host through a jump host that was not exported.')
+          ..writeln('    # handuLINK reaches this host through a jump host that could not be exported.')
           ..writeln('    # Set it with ProxyJump and remove the next line; until then ssh refuses to connect.')
           ..writeln('    ProxyCommand false');
       }

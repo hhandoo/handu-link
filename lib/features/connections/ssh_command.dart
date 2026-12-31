@@ -26,8 +26,9 @@ String sshCommandFor(SshTarget target) {
   String hop(SshTarget t) {
     final h = host(t);
     final user = userAt(t);
-    // The list is split at commas, wherever they are.
-    if (user.contains(',')) throw _refused(t, 'ssh cannot take a comma in the user name of a jump host.');
+    if (user.isNotEmpty && !Validators.isOpenSshJumpUser(t.username.trim())) {
+      throw _refused(t, 'ssh cannot safely take this user name for a jump host.');
+    }
     return '$user${h.contains(':') ? '[$h]' : h}${t.port == 22 ? '' : ':${t.port}'}';
   }
 

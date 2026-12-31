@@ -212,9 +212,10 @@ class SshConfigParser {
     final lines = const LineSplitter().convert(text);
     for (var i = 0; i < lines.length; i++) {
       final where = '${_paths.basename(source)}:${i + 1}';
-      // SetEnv values may hold quotes, written with a backslash. Elsewhere a
-      // backslash stays as it is: Windows paths are full of them.
-      final tokens = tokenize(lines[i], escapes: lines[i].trimLeft().toLowerCase().startsWith('setenv'));
+      // SetEnv values and user names may hold quotes and backslashes, written
+      // with a backslash. Elsewhere one stays as it is: Windows paths are
+      // full of them.
+      final tokens = tokenize(lines[i], escapes: _escaped.hasMatch(lines[i]));
       if (tokens.isEmpty) continue;
       var key = tokens.first;
       var args = tokens.sublist(1);
@@ -559,6 +560,8 @@ class SshConfigParser {
     if (b == null || t == null) return null;
     return SshConfigForward(kind, b.$1, b.$2, t.group(1) ?? t.group(2)!, int.parse(t.group(3)!));
   }
+
+  static final _escaped = RegExp(r'^\s*(setenv|user)[\s="]', caseSensitive: false);
 
   /// Splits a config line into tokens, honouring double quotes and comments,
   /// and with [escapes] a backslash before a quote or another backslash.

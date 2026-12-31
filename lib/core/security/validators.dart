@@ -61,6 +61,13 @@ abstract final class Validators {
     return null;
   }
 
+  static final _jumpUser = RegExp(r'^[\p{L}\p{N}_.@+=][\p{L}\p{N}_.@+=-]*$', unicode: true);
+
+  /// Whether OpenSSH can be given [user] for a jump host. It puts that name
+  /// unquoted into a command its own shell runs, so `$(…)` there would be
+  /// executed however well the config file or command line is quoted.
+  static bool isOpenSshJumpUser(String user) => _jumpUser.hasMatch(user);
+
   static final _cloudProfile = RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.@+-]{0,127}$');
 
   /// The name of a cloud CLI profile, context or subscription (`aws
