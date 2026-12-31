@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -18,52 +19,29 @@ import '../../../shared/shell/app_shell.dart' show sessionColor;
 import '../../../shared/shell/app_shortcuts.dart';
 import '../../../shared/widgets/common.dart';
 import '../../../shared/widgets/hold_size.dart';
-
-import 'package:url_launcher/url_launcher.dart';
+import '../../../shared/widgets/menu_at.dart';
 
 import '../../ssh/ssh_target.dart';
 import '../session_origin.dart';
+import '../session_overrides.dart';
 import '../autocomplete/completion_controller.dart';
 import '../autocomplete/completion_engine.dart';
 import '../autocomplete/completion_popup.dart';
 import '../history/history_providers.dart';
 import '../history/ui/history_search_dialog.dart';
+import '../mark_mode.dart';
 import '../terminal_clipboard.dart';
-import 'terminal_toolbar.dart';
 import '../terminal_session.dart';
 import '../workspace_controller.dart';
 import '../workspace_model.dart';
+import 'mark_mode_hint.dart';
+import 'session_settings_dialog.dart';
+import 'terminal_find_bar.dart';
+import 'terminal_link_opening.dart';
+import 'terminal_toolbar.dart';
+import 'terminal_view_state.dart';
 
-/// View-only terminal state that should not live in the workspace model:
-/// zoom offset and which panes show the find bar.
-class TerminalViewState2 {
-  const TerminalViewState2({this.zoom = 0, this.findOpen = const {}});
-  final double zoom;
-  final Set<String> findOpen;
-}
-
-class TerminalViewController extends Notifier<TerminalViewState2> {
-  @override
-  TerminalViewState2 build() => const TerminalViewState2();
-
-  void zoom(double delta, {bool reset = false}) =>
-      state = TerminalViewState2(zoom: reset ? 0 : (state.zoom + delta).clamp(-8, 24), findOpen: state.findOpen);
-
-  void toggleFind(String sessionId) {
-    final open = {...state.findOpen};
-    if (!open.remove(sessionId)) open.add(sessionId);
-    state = TerminalViewState2(zoom: state.zoom, findOpen: open);
-  }
-
-  void closeFind(String sessionId) {
-    if (!state.findOpen.contains(sessionId)) return;
-    state = TerminalViewState2(zoom: state.zoom, findOpen: {...state.findOpen}..remove(sessionId));
-  }
-}
-
-final terminalViewStateProvider = NotifierProvider<TerminalViewController, TerminalViewState2>(
-  TerminalViewController.new,
-);
+export 'terminal_view_state.dart';
 
 class TerminalWorkspace extends ConsumerWidget {
   const TerminalWorkspace({super.key, this.active = true, this.holdSize = false});
@@ -105,6 +83,7 @@ class TerminalWorkspace extends ConsumerWidget {
         ),
       );
     }
+    final fullScreen = ref.watch(terminalViewStateProvider.select((v) => v.fullScreen));
     final index = state.tabs.indexWhere((t) => t.id == state.activeTabId).clamp(0, state.tabs.length - 1);
     // Every tab stays mounted so terminal views keep their state. The ones
     // not on screen keep their size until they are shown: resizing a
@@ -118,7 +97,12 @@ class TerminalWorkspace extends ConsumerWidget {
           HoldSize(
             key: ValueKey(tab.id),
             hold: !active || holdSize || i != index,
-            child: _PaneNodeView(tab: tab, node: tab.root, multiplePanes: tab.leaves.length > 1),
+            child: _PaneNodeView(
+              tab: tab,
+              node: tab.root,
+              multiplePanes: tab.leaves.length > 1,
+              onScreen: active && i == index,
+            ),
           ),
       ],
     );
@@ -130,7 +114,7 @@ class TerminalWorkspace extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (!Layout.isTouch(context)) const TerminalToolbar(),
+          if (!Layout.isTouch(context) && !fullScreen) const TerminalToolbar(),
           Expanded(key: const ValueKey('terminal-stack'), child: stack),
         ],
       ),
@@ -139,10 +123,11 @@ class TerminalWorkspace extends ConsumerWidget {
 }
 
 class _PaneNodeView extends ConsumerWidget {
-  const _PaneNodeView({required this.tab, required this.node, required this.multiplePanes});
+  const _PaneNodeView({required this.tab, required this.node, required this.multiplePanes, required this.onScreen});
   final WorkspaceTab tab;
   final PaneNode node;
   final bool multiplePanes;
+  final bool onScreen;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -156,14 +141,15 @@ class _PaneNodeView extends ConsumerWidget {
           key: GlobalObjectKey(session),
           session: session,
           focused: tab.focusedSessionId == n.sessionId,
+          onScreen: onScreen,
           showHeader: multiplePanes,
         );
       case PaneSplit():
         return _SplitView(
           split: n,
           onRatio: (r) => ref.read(workspaceProvider.notifier).setRatio(tab.id, n.id, r),
-          first: _PaneNodeView(tab: tab, node: n.first, multiplePanes: multiplePanes),
-          second: _PaneNodeView(tab: tab, node: n.second, multiplePanes: multiplePanes),
+          first: _PaneNodeView(tab: tab, node: n.first, multiplePanes: multiplePanes, onScreen: onScreen),
+          second: _PaneNodeView(tab: tab, node: n.second, multiplePanes: multiplePanes, onScreen: onScreen),
         );
     }
   }
@@ -268,22 +254,40 @@ Future<void> pasteIntoTerminal(BuildContext context, WidgetRef ref, TerminalSess
   session.terminal.paste(text);
 }
 
-/// Copies the selection. Returns false when nothing is selected.
+/// Copies the selection. Returns false when nothing is selected, or only
+/// blanks; [clear] drops the selection either way.
 Future<bool> copyTerminalSelection(TerminalSession session, {bool clear = false}) async {
   final text = TerminalClipboardText.selection(session.terminal, session.controller);
+  if (clear) session.controller.clearSelection();
   if (text == null) return false;
   await Clipboard.setData(ClipboardData(text: text));
-  if (clear) session.controller.clearSelection();
   return true;
 }
 
 void selectAllInTerminal(TerminalSession session) {
   final buffer = session.terminal.buffer;
   if (buffer.lines.length == 0) return;
+  // The empty screen below the last output is not part of it.
+  var last = buffer.lines.length - 1;
+  while (last > buffer.absoluteCursorY && buffer.lines[last].getText().trim().isEmpty) {
+    last--;
+  }
   session.controller.setSelection(
     buffer.createAnchor(0, 0),
-    buffer.createAnchor(session.terminal.viewWidth, buffer.lines.length - 1),
+    buffer.createAnchor(session.terminal.viewWidth, last),
+    // An earlier Alt+drag leaves the controller selecting blocks.
+    mode: SelectionMode.line,
   );
+}
+
+/// Copies what the last command printed, when that is known for certain.
+Future<void> copyLastOutput(BuildContext context, TerminalSession session) async {
+  final text = session.capture.lastOutput;
+  if (text == null) {
+    showInfo(context, 'No finished command whose output is known');
+    return;
+  }
+  await copyText(context, text, 'Output copied');
 }
 
 /// The xterm views on screen, by session id, for actions that need the view
@@ -316,9 +320,20 @@ String? selectedLink(TerminalSession session) {
 /// One terminal: optional header, find bar, the xterm view and state
 /// overlays (connecting, failed, exited).
 class TerminalPane extends ConsumerStatefulWidget {
-  const TerminalPane({super.key, required this.session, required this.focused, required this.showHeader});
+  const TerminalPane({
+    super.key,
+    required this.session,
+    required this.focused,
+    required this.showHeader,
+    this.onScreen = true,
+  });
   final TerminalSession session;
+
+  /// The pane in use in its tab.
   final bool focused;
+
+  /// Its tab is the one shown, and no other page covers the terminals.
+  final bool onScreen;
   final bool showHeader;
 
   @override
@@ -328,6 +343,9 @@ class TerminalPane extends ConsumerStatefulWidget {
 class _TerminalPaneState extends ConsumerState<TerminalPane> {
   final _focusNode = FocusNode(debugLabel: 'terminal');
   final _viewKey = GlobalKey<TerminalViewState>();
+
+  /// Holds the focus of anything in the pane, its find field included.
+  final _paneNode = FocusNode(debugLabel: 'terminal pane', canRequestFocus: false, skipTraversal: true);
   bool _bellFlash = false;
   bool _changeHintDismissed = false;
   Timer? _bellTimer;
@@ -348,17 +366,47 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
       s.hasFocus = _focusNode.hasFocus;
       if (_focusNode.hasFocus) ref.read(workspaceProvider.notifier).focus(s.id);
     });
-    if (widget.focused) _requestFocus();
+    _overrides = s.overrides;
+    s.addListener(_onSession);
+    s.markMode.addListener(_onMarkMode);
+    if (widget.focused && widget.onScreen) _requestFocus();
+  }
+
+  SessionOverrides _overrides = SessionOverrides.none;
+
+  void _onSession() {
+    if (mounted && s.overrides != _overrides) setState(() => _overrides = s.overrides);
+  }
+
+  bool _marking = false;
+
+  void _onMarkMode() {
+    if (!mounted) return;
+    final mode = s.markMode;
+    if (mode.active != _marking) {
+      setState(() => _marking = mode.active);
+      // Started from a menu or the palette, which had the focus.
+      if (_marking) _requestFocus();
+    }
+    final line = mode.line;
+    if (line != null) revealTerminalLine(_viewKey.currentState, line, center: false);
   }
 
   @override
   void didUpdateWidget(TerminalPane old) {
     super.didUpdateWidget(old);
-    if (widget.focused && !old.focused) _requestFocus();
+    final wanted = widget.focused && widget.onScreen;
+    if (!wanted || (old.focused && old.onScreen)) return;
+    // Focus opens the on-screen keyboard: only when it was open already.
+    if (Layout.isTouch(context) && old.focused && MediaQuery.viewInsetsOf(context).bottom == 0) return;
+    _requestFocus();
   }
 
+  /// Gives the terminal the keyboard after this frame, unless the user is in
+  /// a dialog or already elsewhere in this pane (the find field).
   void _requestFocus() => WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (mounted && !_focusNode.hasFocus) _focusNode.requestFocus();
+    if (!mounted || _paneNode.hasFocus || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    _focusNode.requestFocus();
   });
 
   @override
@@ -373,7 +421,10 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
     } on Object {
       // Controller already disposed with its session.
     }
+    s.removeListener(_onSession);
+    s.markMode.removeListener(_onMarkMode);
     _focusNode.dispose();
+    _paneNode.dispose();
     // The pane is keyed by its session, so it never shows another one.
     s.detachView();
     super.dispose();
@@ -404,9 +455,25 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
     if (mounted) _focusNode.requestFocus();
   }
 
-  /// The suggestion list first, then clipboard keys, then the app's
-  /// shortcuts, then the shell.
+  /// Keys held down whose press did something here.
+  final _taken = <PhysicalKeyboardKey>{};
+
+  /// What the key means, and what becomes of its repeats: when the press was
+  /// taken here, holding the key must not send it to the shell. Ctrl+V would
+  /// become ^V, and Ctrl+C an interrupt right after it copied.
   KeyEventResult _onKey(KeyEvent event) {
+    final key = event.physicalKey;
+    if (event is KeyUpEvent) return _taken.remove(key) ? KeyEventResult.handled : KeyEventResult.ignored;
+    final result = _handleKey(event);
+    if (event is KeyRepeatEvent) return _taken.contains(key) ? KeyEventResult.handled : result;
+    result == KeyEventResult.handled ? _taken.add(key) : _taken.remove(key);
+    return result;
+  }
+
+  /// Selecting text first, then the suggestion list, then clipboard keys,
+  /// then the app's shortcuts, then the shell.
+  KeyEventResult _handleKey(KeyEvent event) {
+    if (s.markMode.active) return _markKey(event);
     final settings = ref.read(settingsProvider);
     final completion = handleCompletionKey(
       _completion,
@@ -422,6 +489,14 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
       ctrlVPastes: settings.ctrlVPastes,
     );
     switch (action) {
+      case TerminalClipboardAction.copy
+          when !PlatformInfo.isMacOS &&
+              !HardwareKeyboard.instance.isShiftPressed &&
+              event.logicalKey == LogicalKeyboardKey.keyC &&
+              TerminalClipboardText.selection(s.terminal, s.controller) == null:
+        // Only blanks are selected: nothing to copy, so this is the interrupt.
+        s.controller.clearSelection();
+        return KeyEventResult.ignored;
       case TerminalClipboardAction.copy:
         // Ctrl+C clears what it copied, so the next one interrupts.
         unawaited(_copy(clear: !PlatformInfo.isMacOS));
@@ -437,8 +512,39 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
     }
   }
 
+  /// A key while text is selected with the keyboard. None reaches the shell.
+  KeyEventResult _markKey(KeyEvent event) {
+    final held = KeyModifiers.current();
+    final mode = s.markMode;
+    final move = TerminalMarkMode.moveFor(event, control: held.control, meta: held.meta, alt: held.alt);
+    if (move != null) {
+      mode.move(move);
+      return KeyEventResult.handled;
+    }
+    if (event is KeyRepeatEvent) return KeyEventResult.handled;
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter:
+      case LogicalKeyboardKey.keyC when held.control || held.meta:
+        unawaited(_copyMarked());
+      case LogicalKeyboardKey.escape:
+        mode.stop();
+      case LogicalKeyboardKey.space:
+        mode.startHere();
+      default:
+        // The app's own shortcuts still work.
+        handleGlobalKey(ref, event, terminalFocused: true);
+    }
+    return KeyEventResult.handled;
+  }
+
+  Future<void> _copyMarked() async {
+    final copied = await copyTerminalSelection(s);
+    s.markMode.stop();
+    if (mounted) copied ? showSuccess(context, 'Copied') : showInfo(context, 'Nothing but blanks was selected');
+  }
+
   Future<void> _copyCommand() async {
-    final command = TerminalClipboardText.currentCommand(s.terminal);
+    final command = TerminalClipboardText.currentCommand(s.terminal, typed: s.capture.currentInput);
     if (command == null) {
       if (mounted) showInfo(context, 'No command on the cursor line');
       return;
@@ -447,20 +553,40 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
     if (mounted) showSuccess(context, 'Command copied');
   }
 
-  Future<void> _openLink(String url) async {
-    final uri = Uri.tryParse(url);
-    if (uri == null || !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-      if (mounted) showError(context, 'Could not open $url');
-    }
+  /// Whether the key is held that makes a click open a link: Cmd on macOS,
+  /// Ctrl elsewhere, as TerminalView decides it for OSC 8 links.
+  static bool get _linkKeyHeld =>
+      PlatformInfo.isMacOS ? HardwareKeyboard.instance.isMetaPressed : HardwareKeyboard.instance.isControlPressed;
+
+  /// The pointer is over an address and [_linkKeyHeld].
+  bool _overLink = false;
+
+  void _onHover(CellOffset cell) {
+    final over = _linkKeyHeld && terminalLinkAt(s, cell) != null;
+    if (over != _overLink) setState(() => _overLink = over);
   }
 
-  List<MenuItem> _menuItems() {
+  void _onTapUp(CellOffset cell) {
+    // A hyperlink the program set goes to onHyperlinkTap instead.
+    if (!_linkKeyHeld || s.terminal.hyperlinkAt(cell) != null) return;
+    final link = terminalLinkAt(s, cell);
+    if (link != null) unawaited(openTerminalUrl(context, link.address));
+  }
+
+  void _openLink(({String address, bool hidden}) link) =>
+      unawaited(link.hidden ? openTerminalHyperlink(context, link.address) : openTerminalUrl(context, link.address));
+
+  /// [cell] is where the menu was opened, for the link under it.
+  List<MenuItem> _menuItems([CellOffset? cell]) {
     final ws = ref.read(workspaceProvider.notifier);
     final settings = ref.read(settingsProvider);
     final apple = PlatformInfo.isMacOS;
     final keymap = ref.read(keymapProvider);
     final hasSelection = s.controller.selection != null;
-    final link = hasSelection ? selectedLink(s) : null;
+    final selected = hasSelection ? selectedLink(s) : null;
+    final link = selected != null
+        ? (address: selected, hidden: false)
+        : (cell == null ? null : terminalLinkAt(s, cell));
     final live = s.status == TerminalStatus.connected;
     Widget shortcut(String label) => Text(label).xSmall().muted();
     String clip(TerminalClipboardAction a) =>
@@ -479,6 +605,12 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
           onPressed: (_) => _openLink(link),
           child: const Text('Open link'),
         ),
+      if (link != null)
+        MenuButton(
+          leading: const Icon(LucideIcons.link, size: 14),
+          onPressed: (_) => unawaited(copyText(context, link.address, 'Link address copied')),
+          child: const Text('Copy link address'),
+        ),
       if (live)
         MenuButton(
           leading: const Icon(LucideIcons.clipboardPaste, size: 14),
@@ -492,6 +624,14 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
           onPressed: (_) => _copyCommand(),
           child: const Text('Copy current command'),
         ),
+      MenuButton(
+        leading: const Icon(LucideIcons.clipboardList, size: 14),
+        trailing: shortcut(keymap.labelFor(AppCommand.copyLastOutput)),
+        // Only when it is known where the output starts and ends.
+        enabled: s.capture.lastOutput != null,
+        onPressed: (_) => unawaited(copyLastOutput(context, s)),
+        child: Text(AppCommand.copyLastOutput.label),
+      ),
       if (live && settings.autocompleteMode != AutocompleteMode.off)
         MenuButton(
           leading: const Icon(LucideIcons.sparkles, size: 14),
@@ -511,11 +651,17 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
         onPressed: (_) => _selectAll(),
         child: const Text('Select all'),
       ),
+      MenuButton(
+        leading: const Icon(LucideIcons.textCursorInput, size: 14),
+        trailing: shortcut(keymap.labelFor(AppCommand.markMode)),
+        onPressed: (_) => s.markMode.start(),
+        child: Text(AppCommand.markMode.label),
+      ),
       const MenuDivider(),
       MenuButton(
         leading: const Icon(LucideIcons.search, size: 14),
         trailing: shortcut(keymap.labelFor(AppCommand.find)),
-        onPressed: (_) => ref.read(terminalViewStateProvider.notifier).toggleFind(s.id),
+        onPressed: (_) => ref.read(terminalViewStateProvider.notifier).openFind(s.id),
         child: const Text('Find…'),
       ),
       MenuButton(
@@ -547,6 +693,7 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
       ...serialMenuItems(context, s),
       MenuButton(
         leading: const Icon(LucideIcons.refreshCw, size: 14),
+        enabled: s.status != TerminalStatus.connecting,
         onPressed: (_) => s.reconnect(),
         child: Text(s.awaitingConnect ? 'Connect' : 'Reconnect'),
       ),
@@ -557,6 +704,11 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
           child: const Text('Disconnect'),
         ),
       const MenuDivider(),
+      MenuButton(
+        leading: const Icon(LucideIcons.settings2, size: 14),
+        onPressed: (_) => unawaited(showSessionSettings(context, s)),
+        child: Text(AppCommand.sessionSettings.label),
+      ),
       MenuButton(
         leading: const Icon(LucideIcons.x, size: 14),
         onPressed: (_) => ws.closeSession(s.id),
@@ -572,11 +724,15 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
     final (copyOnSelect, rightClickPaste) = ref.watch(
       settingsProvider.select((s) => (s.copyOnSelect, s.rightClickPaste)),
     );
-    final profile = ref.watch(terminalProfileForProvider(s.origin.terminalProfileId));
+    final base = ref.watch(terminalProfileForProvider(s.origin.terminalProfileId));
+    final profile = _overrides.applyTo(base);
+    final lightThemeId = ref.watch(settingsProvider.select((s) => s.terminalLightThemeId));
     final zoom = ref.watch(terminalViewStateProvider.select((v) => v.zoom));
     final findOpen = ref.watch(terminalViewStateProvider.select((v) => v.findOpen.contains(s.id)));
-    final spec = TerminalThemes.byId(profile.themeId);
     final theme = Theme.of(context);
+    final spec = _overrides.themeId != null
+        ? TerminalThemes.byId(profile.themeId)
+        : TerminalThemes.forProfile(base, lightThemeId: lightThemeId, brightness: theme.brightness);
 
     if (copyOnSelect) {
       // Registered lazily; TerminalController notifies on selection change.
@@ -591,7 +747,7 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
       key: _viewKey,
       controller: s.controller,
       focusNode: _focusNode,
-      autofocus: widget.focused,
+      autofocus: widget.focused && widget.onScreen,
       theme: spec.theme,
       textStyle: TerminalThemes.style(profile, zoom: zoom),
       cursorType: TerminalThemes.cursor(profile.cursorStyle),
@@ -605,9 +761,20 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
       // Runs before xterm's own shortcuts, so clipboard keys are decided here.
       onKeyEvent: (_, event) => _onKey(event),
       onPaste: _paste,
-      onSecondaryTapDown: (details, _) {
+      mouseCursor: _overLink ? SystemMouseCursors.click : SystemMouseCursors.text,
+      onHover: (_, cell) => _onHover(cell),
+      onTapUp: (_, cell) => _onTapUp(cell),
+      onHyperlinkTap: (target) => unawaited(openTerminalHyperlink(context, target)),
+      // Called only for a click the program in the terminal did not take, so
+      // the menu opens at once for a quick click too, and with Shift over a
+      // program that uses the mouse.
+      onSecondaryTapDown: (details, cell) {
         if (rightClickPaste) {
           unawaited(s.controller.selection != null ? _copy(clear: true) : _paste());
+        } else if (!Layout.isTouch(context)) {
+          // On a phone a long press selects text; the key bar has copy and
+          // paste and the top bar has the rest of this menu.
+          showMenuAt(context, details.globalPosition, _menuItems(cell));
         }
       },
     );
@@ -615,26 +782,26 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
     final body = Stack(
       fit: StackFit.expand,
       children: [
-        ColoredBox(color: spec.theme.background, child: view),
+        ColoredBox(
+          color: spec.theme.background,
+          // A press clears a selection or asks for the keyboard, never both,
+          // and a drag does neither: without this the pane clicked in would
+          // not be the one typed in.
+          child: Listener(
+            onPointerDown: (e) {
+              if (e.kind == PointerDeviceKind.mouse && !_focusNode.hasFocus) _focusNode.requestFocus();
+            },
+            child: view,
+          ),
+        ),
         if (_bellFlash) IgnorePointer(child: ColoredBox(color: spec.theme.foreground.withValues(alpha: 0.08))),
         ListenableBuilder(listenable: s, builder: (context, _) => _overlay(context)),
         if (!Layout.isTouch(context))
           Positioned.fill(
             child: CompletionPopup(controller: _completion, viewKey: _viewKey, onAccept: _acceptCompletion),
           ),
+        if (_marking) const MarkModeHint(),
       ],
-    );
-
-    // On a phone a long press selects text; the key bar has copy and paste
-    // and the top bar has the rest of this menu. The items follow the
-    // selection and the connection, so only actions that apply are shown.
-    // The wrapper stays when the menu is off: the view below has a global
-    // key, and moving it to another parent while it is off screen (a window
-    // turning into the phone layout) upsets the semantics tree.
-    final menuOn = !rightClickPaste && !Layout.isTouch(context);
-    final menu = ListenableBuilder(
-      listenable: Listenable.merge([s.controller, s]),
-      builder: (context, _) => ContextMenu(enabled: menuOn, items: menuOn ? _menuItems() : const [], child: body),
     );
 
     final environment = ref.watch(connectionEnvironmentProvider(_profileId));
@@ -654,7 +821,7 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
         children: [
           if (widget.showHeader) _header(context, environment),
           if (findOpen)
-            _FindBar(
+            TerminalFindBar(
               session: s,
               viewKey: _viewKey,
               onClose: () {
@@ -669,7 +836,7 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
                   ? SettingsChangedHint(target: target, onDismiss: () => setState(() => _changeHintDismissed = true))
                   : const SizedBox.shrink(),
             ),
-          Expanded(child: menu),
+          Expanded(child: body),
         ],
       ),
     );
@@ -677,14 +844,17 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
     // also framed in its colour, so typing into it is never a surprise. The
     // tree keeps its shape either way: the terminal view below has a global
     // key and is not moved when a connection's environment changes.
-    return Container(
-      decoration: production ? BoxDecoration(border: Border.all(color: StatusColors.production)) : null,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (environment != EnvironmentTag.none) EnvironmentRail(environment: environment),
-          Expanded(child: column),
-        ],
+    return Focus(
+      focusNode: _paneNode,
+      child: Container(
+        decoration: production ? BoxDecoration(border: Border.all(color: StatusColors.production)) : null,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (environment != EnvironmentTag.none) EnvironmentRail(environment: environment),
+            Expanded(child: column),
+          ],
+        ),
       ),
     );
   }
@@ -699,7 +869,8 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
   /// scrollback would otherwise read the buffer on every pointer move.
   void _copyOnSelect() {
     _copyOnSelectTimer?.cancel();
-    if (s.controller.selection == null) return;
+    // With the keyboard, Enter copies.
+    if (s.controller.selection == null || s.markMode.active) return;
     _copyOnSelectTimer = Timer(const Duration(milliseconds: 200), () {
       if (mounted) unawaited(_copy());
     });
@@ -888,165 +1059,6 @@ class TerminalSessionTitle extends StatelessWidget {
   }
 }
 
-/// Fixed width on a desktop, the remaining width on a phone.
-class _FindFieldBox extends StatelessWidget {
-  const _FindFieldBox({required this.child});
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) =>
-      Layout.isPhone(context) ? Expanded(child: child) : SizedBox(width: 260, child: child);
-}
-
-class _FindBar extends StatefulWidget {
-  const _FindBar({required this.session, required this.viewKey, required this.onClose});
-  final TerminalSession session;
-  final GlobalKey<TerminalViewState> viewKey;
-  final VoidCallback onClose;
-
-  @override
-  State<_FindBar> createState() => _FindBarState();
-}
-
-class _FindBarState extends State<_FindBar> {
-  final _query = TextEditingController();
-  bool _caseSensitive = false;
-  bool _regex = false;
-  bool _wholeWord = false;
-  List<TerminalSearchMatch> _matches = const [];
-  int _current = 0;
-  String? _error;
-  Timer? _pending;
-
-  /// Up to this many lines are searched at each key typed. A search reads
-  /// every line, so a longer scrollback is searched once typing pauses.
-  static const _searchAsYouType = 2000;
-
-  @override
-  void dispose() {
-    _pending?.cancel();
-    widget.session.controller.clearSearchHighlights();
-    _query.dispose();
-    super.dispose();
-  }
-
-  void _typed() {
-    _pending?.cancel();
-    if (widget.session.terminal.buffer.lines.length <= _searchAsYouType) {
-      _search();
-    } else {
-      _pending = Timer(const Duration(milliseconds: 150), _search);
-    }
-  }
-
-  void _search() {
-    _pending?.cancel();
-    final t = widget.session.terminal;
-    try {
-      _matches = t.search(_query.text, caseSensitive: _caseSensitive, wholeWord: _wholeWord, useRegex: _regex);
-      _error = null;
-    } on FormatException catch (e) {
-      _matches = const [];
-      _error = e.message;
-    }
-    // Start from the match closest to the bottom (most recent output).
-    _current = _matches.isEmpty ? 0 : _matches.length - 1;
-    _apply();
-  }
-
-  void _apply() {
-    final s = widget.session;
-    if (_matches.isEmpty) {
-      s.controller.clearSearchHighlights();
-    } else {
-      s.controller.setSearchHighlights(s.terminal.buffer, [for (final m in _matches) m.range], currentIndex: _current);
-      _reveal(_matches[_current]);
-    }
-    setState(() {});
-  }
-
-  void _reveal(TerminalSearchMatch match) {
-    final view = widget.viewKey.currentState;
-    if (view == null) return;
-    final scroll = view.scrollableState?.position;
-    if (scroll == null) return;
-    final lineHeight = view.renderTerminal.lineHeight;
-    final y = match.range.normalized.begin.y * lineHeight;
-    final viewport = scroll.viewportDimension;
-    if (y < scroll.pixels || y > scroll.pixels + viewport - lineHeight) {
-      scroll.jumpTo((y - viewport / 2).clamp(scroll.minScrollExtent, scroll.maxScrollExtent));
-    }
-  }
-
-  void _step(int d) {
-    // Enter right after typing steps through the new query's matches.
-    if (_pending?.isActive ?? false) _search();
-    if (_matches.isEmpty) return;
-    _current = (_current + d) % _matches.length;
-    if (_current < 0) _current += _matches.length;
-    _apply();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    Widget toggle(String label, bool value, String tip, ValueChanged<bool> set) => _FindToggle(
-      label: label,
-      value: value,
-      tooltip: tip,
-      onChanged: (v) {
-        set(v);
-        _search();
-      },
-    );
-    return Container(
-      height: Layout.isTouch(context) ? 46 : 38,
-      padding: const EdgeInsets.symmetric(horizontal: Space.sm),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.card,
-        border: Border(bottom: BorderSide(color: theme.colorScheme.border)),
-      ),
-      child: Row(
-        children: [
-          _FindFieldBox(
-            child: Focus(
-              onKeyEvent: (_, e) {
-                if (e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.escape) {
-                  widget.onClose();
-                  return KeyEventResult.handled;
-                }
-                return KeyEventResult.ignored;
-              },
-              child: TextField(
-                controller: _query,
-                autofocus: true,
-                placeholder: const Text('Find'),
-                onChanged: (_) => _typed(),
-                onSubmitted: (_) => _step(HardwareKeyboard.instance.isShiftPressed ? 1 : -1),
-              ),
-            ),
-          ),
-          toggle('Aa', _caseSensitive, 'Match case', (v) => _caseSensitive = v),
-          toggle('ab', _wholeWord, 'Whole word', (v) => _wholeWord = v),
-          toggle('.*', _regex, 'Regular expression', (v) => _regex = v),
-          const SizedBox(width: Space.sm),
-          Text(
-            _error != null
-                ? 'Invalid pattern'
-                : (_query.text.isEmpty
-                      ? ''
-                      : (_matches.isEmpty ? 'No results' : '${_current + 1} of ${_matches.length}')),
-          ).xSmall().muted(),
-          if (!Layout.isPhone(context)) const Spacer(),
-          IconAction(icon: LucideIcons.chevronUp, tooltip: 'Previous (Enter)', onPressed: () => _step(-1)),
-          IconAction(icon: LucideIcons.chevronDown, tooltip: 'Next (Shift+Enter)', onPressed: () => _step(1)),
-          IconAction(icon: LucideIcons.x, tooltip: 'Close (Esc)', onPressed: widget.onClose),
-        ],
-      ),
-    );
-  }
-}
-
 /// "Reconnect to apply": the saved connection this session came from was
 /// changed since it opened. The session keeps the settings it opened with;
 /// the button opens the connection again in a new tab.
@@ -1125,78 +1137,4 @@ List<MenuItem> serialMenuItems(BuildContext context, TerminalSession s) {
     ),
     const MenuDivider(),
   ];
-}
-
-/// A find option (Match case, Whole word, Regular expression): focusable,
-/// works with Enter and Space, shows a ring when focused, and marks the on
-/// state with a border as well as a tint so it does not rest on colour alone.
-class _FindToggle extends StatefulWidget {
-  const _FindToggle({required this.label, required this.value, required this.tooltip, required this.onChanged});
-  final String label;
-  final bool value;
-  final String tooltip;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  State<_FindToggle> createState() => _FindToggleState();
-}
-
-class _FindToggleState extends State<_FindToggle> {
-  bool _focused = false;
-
-  void _toggle() => widget.onChanged(!widget.value);
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final on = widget.value;
-    final accent = AppTheme.accentText(context);
-    return Tooltip(
-      tooltip: (_) => TooltipContainer(child: Text(widget.tooltip)),
-      child: Semantics(
-        button: true,
-        toggled: on,
-        label: widget.tooltip,
-        excludeSemantics: true,
-        onTap: _toggle,
-        child: FocusableActionDetector(
-          mouseCursor: SystemMouseCursors.click,
-          onShowFocusHighlight: (v) => setState(() => _focused = v),
-          actions: {
-            ActivateIntent: CallbackAction<ActivateIntent>(
-              onInvoke: (_) {
-                _toggle();
-                return null;
-              },
-            ),
-          },
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: _toggle,
-            child: Container(
-              margin: const EdgeInsets.only(left: 2),
-              constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-              alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-              decoration: BoxDecoration(
-                color: on ? theme.colorScheme.primary.withValues(alpha: 0.25) : null,
-                borderRadius: BorderRadius.circular(theme.radiusSm),
-                border: _focused
-                    ? Border.all(color: theme.colorScheme.ring, width: Targets.focusRingWidth)
-                    : Border.all(color: on ? accent : const Color(0x00000000)),
-              ),
-              child: Text(
-                widget.label,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontFamily: monoFont,
-                  color: on ? theme.colorScheme.foreground : theme.colorScheme.mutedForeground,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }

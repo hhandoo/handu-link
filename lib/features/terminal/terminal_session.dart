@@ -8,7 +8,6 @@ import 'package:xterm2/xterm.dart';
 
 import '../../core/errors/app_exception.dart';
 import '../../core/logging/app_logger.dart';
-import '../../domain/entities/terminal_profile.dart';
 import '../../domain/protocols/reconnect_policy.dart';
 import '../ssh/connection_manager.dart';
 import '../ssh/ssh_connection.dart';
@@ -19,7 +18,9 @@ import 'backends/serial/serial_port.dart';
 import 'backends/ssh_shell_backend.dart';
 import 'backends/terminal_backend.dart';
 import 'history/command_capture.dart';
+import 'mark_mode.dart';
 import 'session_origin.dart';
+import 'session_overrides.dart';
 
 final _log = Logger('terminal');
 
@@ -161,6 +162,14 @@ class TerminalSession extends ChangeNotifier {
   /// Follows the command line typed at the shell prompt. It records
   /// nothing until a feature (command history) sets its `onCommand`.
   late final CommandCapture capture;
+
+  /// Drops what Find highlighted; harmless once the session is closed.
+  void clearSearchHighlights() {
+    if (!_disposed) controller.clearSearchHighlights();
+  }
+
+  /// Selecting text with the keyboard.
+  late final markMode = TerminalMarkMode(terminal, controller);
 
   late String title;
   String? remoteTitle;
@@ -495,14 +504,13 @@ class TerminalSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Settings of this session alone, instead of its terminal profile.
-  /// Null while it follows the profile. Never saved.
-  TerminalProfile? get profileOverride => _profileOverride;
-  TerminalProfile? _profileOverride;
+  /// What this session shows differently from its terminal profile.
+  SessionOverrides get overrides => _overrides;
+  SessionOverrides _overrides = SessionOverrides.none;
 
-  set profileOverride(TerminalProfile? profile) {
-    if (_disposed || profile == _profileOverride) return;
-    _profileOverride = profile;
+  set overrides(SessionOverrides value) {
+    if (_disposed || value == _overrides) return;
+    _overrides = value;
     notifyListeners();
   }
 
@@ -599,6 +607,7 @@ class TerminalSession extends ChangeNotifier {
     _resizeTimer?.cancel();
     _inputListeners.clear();
     capture.dispose();
+    markMode.dispose();
     controller.dispose();
     stickyCtrl.dispose();
     stickyAlt.dispose();

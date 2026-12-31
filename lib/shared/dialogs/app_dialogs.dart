@@ -238,13 +238,18 @@ Future<void> copyText(BuildContext context, String text, String done) async {
   if (context.mounted) showSuccess(context, done);
 }
 
-void showError(BuildContext context, Object error, {String? title, ToastAction? action}) {
+void showError(BuildContext context, Object error, {String? title}) {
   final e = error is AppException ? error : AppException.from(error);
   final message = title == null ? e.message : '$title: ${e.message}';
   // Already redacted (AppException), and redacted again by the log.
   _log.warning(e.hint == null ? 'Error shown: $message' : 'Error shown: $message (${e.hint})');
-  _toast(context, message, LucideIcons.circleAlert, e.hint, isError: true, action: action);
+  _toast(context, message, LucideIcons.circleAlert, e.hint, isError: true);
 }
+
+/// Something went wrong that is no error of an action here (a connection
+/// dropped). Stays as long as an error, and can offer a button.
+void showWarning(BuildContext context, String message, {String? hint, ToastAction? action}) =>
+    _toast(context, message, LucideIcons.circleAlert, hint, isError: true, action: action);
 
 void _toast(
   BuildContext context,

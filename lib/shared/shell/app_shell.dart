@@ -19,8 +19,11 @@ import '../../features/ansible/ansible_providers.dart';
 import '../../features/connections/ui/connection_editor.dart';
 import '../../features/connections/ui/quick_connect.dart';
 import '../../features/settings/app_lock.dart';
+import '../../features/terminal/connection_loss.dart';
 import '../../features/terminal/session_origin.dart';
 import '../../features/terminal/terminal_session.dart';
+import '../../features/terminal/ui/session_settings_dialog.dart';
+import '../../features/terminal/ui/terminal_full_screen.dart';
 import '../../features/terminal/ui/terminal_key_bar.dart';
 import '../../features/terminal/ui/terminal_workspace.dart';
 import '../../features/terminal/workspace_controller.dart';
@@ -32,6 +35,7 @@ import '../../features/updates/update_ui.dart';
 import '../widgets/responsive.dart';
 import 'app_shortcuts.dart';
 import 'command_palette.dart';
+import 'shortcut_list.dart';
 import 'window_frame.dart';
 
 /// Window chrome: top bar, sidebar, content, status bar.
@@ -70,11 +74,77 @@ class _AppShellState extends ConsumerState<AppShell> {
   @override
   void initState() {
     super.initState();
-    ref.read(commandDispatcherProvider).handler = _run;
+    ref.read(commandDispatcherProvider)
+      ..handler = _run
+      ..showTab = _showTab;
+    _loss = ref.read(connectionLossProvider.notifier)..onLost = _onConnectionLost;
+    _terminalsShown();
+  }
+
+  late final ConnectionLoss _loss;
+
+  /// After the frame: providers must not change while widgets are built.
+  void _terminalsShown() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!mounted) return;
+    _loss.terminalsShown = _onTerminal;
+    // Another page needs its bars back.
+    if (!_onTerminal) unawaited(_setTerminalFullScreen(false));
+  });
+
+  @override
+  void didUpdateWidget(AppShell old) {
+    super.didUpdateWidget(old);
+    if (old.location != widget.location) _terminalsShown();
+  }
+
+  /// A terminal nobody is looking at lost its connection.
+  void _onConnectionLost(TerminalSession s) {
+    if (!mounted) return;
+    showWarning(
+      context,
+      'Connection to ${s.title} lost',
+      hint: s.error?.message,
+      action: (
+        label: 'Show',
+        onPressed: () {
+          final ws = ref.read(workspaceProvider.notifier);
+          if (!mounted || ws.session(s.id) == null) return;
+          ws.focus(s.id);
+          _go(AppDestination.terminal.path);
+        },
+      ),
+    );
+  }
+
+  bool _showTab(int index) {
+    if (index >= ref.read(workspaceProvider).tabs.length) return false;
+    ref.read(workspaceProvider.notifier).activateIndex(index);
+    if (!_onTerminal) _go(AppDestination.terminal.path);
+    return true;
+  }
+
+  /// Whether the window went full screen for the terminal, so leaving puts
+  /// it back.
+  bool _windowFilled = false;
+
+  /// Only the terminal, on the whole screen: no bars, no sidebar.
+  Future<void> _setTerminalFullScreen(bool on) async {
+    final view = ref.read(terminalViewStateProvider.notifier);
+    if (ref.read(terminalViewStateProvider).fullScreen == on) return;
+    view.setFullScreen(on);
+    AppWindow.contentOnly.value = on;
+    if (on) {
+      _windowFilled = !await AppWindow.isFullScreen();
+      if (_windowFilled) await AppWindow.setFullScreen(true);
+    } else if (_windowFilled) {
+      _windowFilled = false;
+      await AppWindow.setFullScreen(false);
+    }
   }
 
   @override
   void dispose() {
+    if (_loss.onLost == _onConnectionLost) _loss.onLost = null;
     _slideEnd?.cancel();
     _focus.dispose();
     super.dispose();
@@ -92,6 +162,8 @@ class _AppShellState extends ConsumerState<AppShell> {
     if (_menus.currentState?.isOpen ?? false) return;
     if (ref.read(appLockProvider).locked) {
       unawaited(AndroidBridge.moveToBackground());
+    } else if (ref.read(terminalViewStateProvider).fullScreen) {
+      unawaited(_setTerminalFullScreen(false));
     } else if (_menuOpen) {
       setState(() => _menuOpen = false);
     } else if (widget.location != AppDestination.dashboard.path) {
@@ -107,6 +179,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   Future<void> _run(AppCommand command) async {
     final ws = ref.read(workspaceProvider.notifier);
     final view = ref.read(terminalViewStateProvider.notifier);
+    if (!_onTerminal && AppCommand.onlyWhenShown.contains(command)) return;
     switch (command) {
       case AppCommand.commandPalette:
         if (_paletteOpen) return;
@@ -141,7 +214,9 @@ class _AppShellState extends ConsumerState<AppShell> {
         ws.focusNeighbour(forward: false);
       case AppCommand.find:
         final s = ws.focusedSession;
-        if (s != null) view.toggleFind(s.id);
+        if (s == null) return;
+        if (!_onTerminal) _go(AppDestination.terminal.path);
+        view.openFind(s.id);
       case AppCommand.zoomIn:
         view.zoom(1);
       case AppCommand.zoomOut:
@@ -151,9 +226,15 @@ class _AppShellState extends ConsumerState<AppShell> {
       case AppCommand.clearTerminal:
         ws.focusedSession?.clear();
       case AppCommand.reconnect:
-        unawaited(ws.focusedSession?.reconnect());
+        final s = ws.focusedSession;
+        // An attempt that is still going is not started over.
+        if (s != null && s.status != TerminalStatus.connecting) unawaited(s.reconnect());
       case AppCommand.toggleFullscreen:
-        await AppWindow.toggleFullScreen();
+        if (ref.read(terminalViewStateProvider).fullScreen) {
+          await _setTerminalFullScreen(false);
+        } else {
+          await AppWindow.toggleFullScreen();
+        }
       case AppCommand.toggleSidebar:
         setState(() => _sidebarCollapsed = !_sidebarCollapsed);
       case AppCommand.lockApp:
@@ -167,6 +248,23 @@ class _AppShellState extends ConsumerState<AppShell> {
         }
       case AppCommand.openSettings:
         _go(AppDestination.settings.path);
+      case AppCommand.markMode:
+        final s = ws.focusedSession;
+        if (s == null) return;
+        if (!_onTerminal) _go(AppDestination.terminal.path);
+        s.markMode.start();
+      case AppCommand.copyLastOutput:
+        final s = ws.focusedSession;
+        if (s != null) await copyLastOutput(context, s);
+      case AppCommand.terminalFullScreen:
+        if (ws.focusedSession == null) return;
+        if (!_onTerminal) _go(AppDestination.terminal.path);
+        await _setTerminalFullScreen(!ref.read(terminalViewStateProvider).fullScreen);
+      case AppCommand.sessionSettings:
+        final s = ws.focusedSession;
+        if (s != null) await showSessionSettings(context, s);
+      case AppCommand.showShortcuts:
+        await showShortcutsDialog(context);
     }
     if (command.index >= AppCommand.duplicateTab.index &&
         command.index <= AppCommand.previousPane.index &&
@@ -183,6 +281,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       if (next > (prev ?? 0) && !_onTerminal) _go(AppDestination.terminal.path);
       if (next == 0 && _onTerminal) _go(AppDestination.dashboard.path);
     });
+    final fullScreen = _onTerminal && ref.watch(terminalViewStateProvider.select((v) => v.fullScreen));
     final compact = ref.watch(settingsProvider.select((s) => s.sidebarDensity == SidebarDensity.compact));
     final collapsed = _sidebarCollapsed || compact;
     if (_wasCollapsed != null && _wasCollapsed != collapsed) {
@@ -240,7 +339,13 @@ class _AppShellState extends ConsumerState<AppShell> {
               child: _BelowSystemBars(
                 child: ColoredBox(
                   color: theme.colorScheme.background,
-                  child: Layout.isPhone(context)
+                  child: fullScreen
+                      ? TerminalFullScreen(
+                          onLeave: () => unawaited(_setTerminalFullScreen(false)),
+                          keyBar: Layout.isTouch(context),
+                          child: content,
+                        )
+                      : Layout.isPhone(context)
                       ? _phone(context, content)
                       : _desktop(context, content, collapsed: collapsed),
                 ),
@@ -438,9 +543,12 @@ class PhoneTopBar extends ConsumerWidget {
                 command(LucideIcons.textSearch, AppCommand.find),
                 command(LucideIcons.zoomIn, AppCommand.zoomIn),
                 command(LucideIcons.zoomOut, AppCommand.zoomOut),
+                command(LucideIcons.maximize, AppCommand.terminalFullScreen),
+                command(LucideIcons.settings2, AppCommand.sessionSettings),
                 const MenuDivider(),
                 command(LucideIcons.copy, AppCommand.duplicateTab),
                 command(LucideIcons.rows2, AppCommand.splitDown),
+                command(LucideIcons.clipboardList, AppCommand.copyLastOutput),
                 command(LucideIcons.eraser, AppCommand.clearTerminal),
                 command(LucideIcons.refreshCw, AppCommand.reconnect),
                 const MenuDivider(),
@@ -1081,6 +1189,8 @@ class _WorkspaceTabChipState extends ConsumerState<_WorkspaceTabChip> {
     final ws = ref.read(workspaceProvider.notifier);
     final session = ws.session(widget.tab.focusedSessionId);
     final leaves = widget.tab.leaves;
+    // Any pane of the tab, not only the one in use.
+    final lost = ref.watch(connectionLossProvider.select((ids) => leaves.any((l) => ids.contains(l.sessionId))));
     final paneCount = leaves.length;
     // The tab holds several servers when split: its rail shows the one that
     // needs the most care.
@@ -1120,6 +1230,16 @@ class _WorkspaceTabChipState extends ConsumerState<_WorkspaceTabChip> {
                       ),
                     ),
                   ),
+                  if (lost) ...[
+                    const SizedBox(width: Space.xs),
+                    Tooltip(
+                      tooltip: (_) => const TooltipContainer(child: Text('Connection lost')),
+                      child: Semantics(
+                        label: 'Connection lost',
+                        child: Icon(LucideIcons.unplug, size: 12, color: AppTheme.destructiveText(context)),
+                      ),
+                    ),
+                  ],
                   if (session.origin.securityWarning != null) ...[
                     const SizedBox(width: Space.xs),
                     Tooltip(
