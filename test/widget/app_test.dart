@@ -209,7 +209,7 @@ void main() {
     expect(find.text('github.com/hhandoo/handu-link/blob/main/LICENSE'), findsOneWidget);
     expect(find.text('Developed by Harsh Handoo'), findsOneWidget);
     expect(find.text('github.com/hhandoo'), findsOneWidget);
-    expect(find.text('handoo.harsh@gmail.com'), findsOneWidget);
+    expect(find.textContaining('@'), findsNothing, reason: 'no contact address on the About page');
     await tester.ensureVisible(find.text('Open-source licenses'));
     await settle(tester);
     await tester.tap(find.text('Open-source licenses'));

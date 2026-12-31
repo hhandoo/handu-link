@@ -182,7 +182,7 @@ COPYRIGHT
 Package: handu-link
 Version: $pkg_version
 Architecture: $deb_arch
-Maintainer: ${DEB_MAINTAINER:-Harsh Handoo <handoo.harsh@gmail.com>}
+Maintainer: ${DEB_MAINTAINER:-Harsh Handoo}
 Installed-Size: $(du -sk "$root/opt" | cut -f1)
 Depends: libc6 (>= $glibc), libgtk-3-0 | libgtk-3-0t64, libsecret-1-0, libstdc++6, libegl1, libgles2, dbus-bin | libglib2.0-bin
 Conflicts: $previous_package

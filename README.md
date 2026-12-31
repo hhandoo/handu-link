@@ -264,5 +264,4 @@ not grant permission to use the handuLINK name or logo (section 6).
 
 ## Author
 
-Made by **Harsh Handoo**: [@hhandoo](https://github.com/hhandoo) ·
-[handoo.harsh@gmail.com](mailto:handoo.harsh@gmail.com)
+Made by **Harsh Handoo**: [@hhandoo](https://github.com/hhandoo)

@@ -1608,15 +1608,7 @@ class _About extends ConsumerWidget {
         const SectionCard(
           title: 'Developed by ${AppIdentity.developerName}',
           child: Column(
-            children: [
-              _LinkRow(icon: LucideIcons.user, label: 'GitHub profile', url: AppIdentity.developerUrl),
-              _LinkRow(
-                icon: LucideIcons.mail,
-                label: 'Email',
-                url: 'mailto:${AppIdentity.developerEmail}',
-                text: AppIdentity.developerEmail,
-              ),
-            ],
+            children: [_LinkRow(icon: LucideIcons.user, label: 'GitHub profile', url: AppIdentity.developerUrl)],
           ),
         ),
         const SizedBox(height: Space.md),
@@ -1664,11 +1656,10 @@ class _About extends ConsumerWidget {
 
 /// A labelled link that opens in the browser or mail app.
 class _LinkRow extends StatelessWidget {
-  const _LinkRow({required this.icon, required this.label, required this.url, this.text});
+  const _LinkRow({required this.icon, required this.label, required this.url});
   final IconData icon;
   final String label;
   final String url;
-  final String? text;
 
   Future<void> _open(BuildContext context) => guarded(context, () async {
     var opened = false;
@@ -1682,7 +1673,7 @@ class _LinkRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final link = text ?? url.replaceFirst('https://', '');
+    final link = url.replaceFirst('https://', '');
     if (Layout.isPhone(context)) {
       return _PhoneLinkRow(
         label: label,

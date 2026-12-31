@@ -5,12 +5,10 @@ problems are treated as the most urgent kind of bug.
 
 ## Reporting a vulnerability
 
-Please **don't open a public issue** for a security problem. Instead:
-
-- Use GitHub's private reporting: the **Report a vulnerability** button on the
-  [Security tab](https://github.com/hhandoo/handu-link/security/advisories/new), or
-- email [handoo.harsh@gmail.com](mailto:handoo.harsh@gmail.com) with
-  "Security" in the subject.
+Please **don't open a public issue** for a security problem. Instead,
+use GitHub's private reporting: the **Report a vulnerability** button on the
+[Security tab](https://github.com/hhandoo/handu-link/security/advisories/new).
+Only the maintainer sees what you send there.
 
 Include what you found, how to reproduce it, the app version (Settings →
 About) and your operating system. You'll get a reply within a few days. Once a

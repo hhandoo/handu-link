@@ -124,5 +124,5 @@ Uninstalling removes the program but not your data. To remove that too:
 ## Questions
 
 Ask in a [GitHub issue](https://github.com/hhandoo/handu-link/issues), or,
-for anything you'd rather not post publicly, by email to the address in
-[SECURITY.md](SECURITY.md).
+for anything you'd rather not post publicly, through the private reporting
+described in [SECURITY.md](SECURITY.md).
