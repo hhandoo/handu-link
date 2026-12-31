@@ -75,6 +75,14 @@ void main() {
     expect(diffTexts('a\n', 'a\n').note, isNull);
   });
 
+  test('a byte order mark in one file only is told of, as no line shows it', () {
+    final bom = Uint8List.fromList([0xEF, 0xBB, 0xBF, ...utf8.encode('a\nb\n')]);
+    final diff = diffTexts(diffText(bom, 'a'), diffText(utf8.encode('a\nb\n'), 'b'));
+    expect((diff.removed, diff.added), (0, 0));
+    expect(diff.note, contains('byte order mark'));
+    expect(diffTexts(diffText(bom, 'a'), diffText(bom, 'b')).note, isNull);
+  });
+
   test('control characters cannot disguise a line', () {
     expect(diffTexts('a\u202Eb\x1b[2J', '').lines.single.text, 'a?b?[2J');
   });

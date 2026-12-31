@@ -52,17 +52,31 @@ String diffText(Uint8List bytes, String name) {
     );
   }
   try {
-    if (!bytes.contains(0)) return utf8.decode(bytes);
+    // Decoding drops a byte order mark, and files that differ in it alone
+    // would seem to be the same.
+    final marked = bytes.length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
+    if (!bytes.contains(0)) return '${marked ? _bom : ''}${utf8.decode(bytes)}';
   } on FormatException {
     // Said below.
   }
   throw AppException(FailureKind.validation, '$shown is not UTF-8 text, so it cannot be compared line by line.');
 }
 
+const _bom = '\uFEFF';
+
 /// What it takes to turn [before] into [after], line by line, with the
 /// fewest lines changed (Myers' algorithm). [maxEdits] bounds the time and
 /// memory that takes for texts with little in common.
 TextDiff diffTexts(String before, String after, {int maxEdits = 2000}) {
+  if (before.startsWith(_bom) != after.startsWith(_bom)) {
+    String bare(String text) => text.startsWith(_bom) ? text.substring(1) : text;
+    final diff = diffTexts(bare(before), bare(after), maxEdits: maxEdits);
+    return TextDiff(
+      diff.lines,
+      isExact: diff.isExact,
+      note: ['Only one of the files begins with a byte order mark.', ?diff.note].join(' '),
+    );
+  }
   final a = const LineSplitter().convert(before), b = const LineSplitter().convert(after);
   // Numbers compare faster than lines.
   final ids = <String, int>{};
