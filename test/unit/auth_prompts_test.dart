@@ -30,6 +30,10 @@ void main() {
       'Second factor password: ',
       'Verification code: ',
       'Passcode: ',
+      'S/Key Password: ',
+      'SecurID password: ',
+      'Dynamic password: ',
+      'Second password: ',
       '',
     ]) {
       expect(password(p), isFalse, reason: p);

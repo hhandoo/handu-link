@@ -195,17 +195,21 @@ void main() {
 
   group('Save in the prompt', () {
     final now = DateTime(2026);
-    ConnectionProfile profile({Set<InheritableField> inherits = const {}, String host = '127.0.0.1'}) =>
-        ConnectionProfile(
-          id: 'p',
-          name: 'server',
-          host: host,
-          port: server.port,
-          username: 'ann',
-          inheritedFields: inherits,
-          createdAt: now,
-          updatedAt: now,
-        );
+    ConnectionProfile profile({
+      Set<InheritableField> inherits = const {},
+      String host = '127.0.0.1',
+      int? port,
+      String username = 'ann',
+    }) => ConnectionProfile(
+      id: 'p',
+      name: 'server',
+      host: host,
+      port: port ?? server.port,
+      username: username,
+      inheritedFields: inherits,
+      createdAt: now,
+      updatedAt: now,
+    );
 
     test('makes a saved password for a server that had none, once it worked', () async {
       await env.connections.upsert(profile(inherits: {InheritableField.login, InheritableField.keepAlive}));
@@ -254,12 +258,15 @@ void main() {
     });
 
     test('leaves nothing behind when the server was edited meanwhile, and says so', () async {
-      await env.connections.upsert(profile(host: 'other.example.com'));
-      final ui = _Answers(passwords: ['right'], rememberSecrets: true);
-      await signIn(target(profileId: 'p'), ui);
-      expect(await env.credentials.getAll(), isEmpty);
-      expect((await env.connections.getById('p'))!.credentialId, isNull);
-      expect(ui.notSaved.single, contains('not saved'));
+      for (final edited in [profile(host: 'other.example.com'), profile(port: 1), profile(username: 'bob')]) {
+        await env.connections.upsert(edited);
+        final ui = _Answers(passwords: ['right'], rememberSecrets: true);
+        await signIn(target(profileId: 'p'), ui);
+        env.session.clear();
+        expect(await env.credentials.getAll(), isEmpty);
+        expect((await env.connections.getById('p'))!.credentialId, isNull);
+        expect(ui.notSaved.single, contains('not saved'));
+      }
     });
 
     test('a store that refuses it does not undo the login, and says so', () async {

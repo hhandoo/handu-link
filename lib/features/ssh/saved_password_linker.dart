@@ -10,7 +10,7 @@ class SavedPasswordLinker {
   final SftpProfileRepository? _sftpProfiles;
 
   /// Makes the record [target] came from use the credential [credentialId].
-  /// False when it is gone, or goes to another server by now.
+  /// False when it is gone, or goes to another server or account by now.
   ///
   /// A connection that took its login from a group gets one of its own: the
   /// password was typed for this server, not for the group.
@@ -18,8 +18,12 @@ class SavedPasswordLinker {
     final now = DateTime.now();
     if (target.profileId case final id?) {
       final saved = await _connections.getById(id);
-      if (saved == null || !_sameHost(saved.host, target)) return false;
-      if (!saved.inheritedFields.contains(InheritableField.login)) {
+      if (saved == null) return false;
+      final inherited = saved.inheritedFields;
+      final port = inherited.contains(InheritableField.port) ? target.port : saved.port;
+      final username = inherited.contains(InheritableField.username) ? target.username : saved.username;
+      if (!_sameAccount(target, saved.host, port, username)) return false;
+      if (!inherited.contains(InheritableField.login)) {
         // Changed while the prompt was open: that choice stands.
         final taken = saved.credentialId != null && saved.credentialId != target.credentialId;
         if (taken || saved.authMethod != target.authMethod) return false;
@@ -29,7 +33,7 @@ class SavedPasswordLinker {
           authMethod: target.authMethod,
           credentialId: () => credentialId,
           keyId: () => null,
-          inheritedFields: {...saved.inheritedFields}..remove(InheritableField.login),
+          inheritedFields: {...inherited}..remove(InheritableField.login),
           updatedAt: now,
         ),
       );
@@ -37,7 +41,8 @@ class SavedPasswordLinker {
     }
     if (target.sftpProfileId case final id?) {
       final saved = await _sftpProfiles?.getById(id);
-      if (saved == null || saved.authMethod != target.authMethod || !_sameHost(saved.host, target)) return false;
+      if (saved == null || saved.authMethod != target.authMethod) return false;
+      if (!_sameAccount(target, saved.host, saved.port, saved.username)) return false;
       if (saved.credentialId != null && saved.credentialId != target.credentialId) return false;
       await _sftpProfiles!.upsert(saved.copyWith(credentialId: () => credentialId, updatedAt: now));
       return true;
@@ -45,5 +50,9 @@ class SavedPasswordLinker {
     return false;
   }
 
-  static bool _sameHost(String host, SshTarget target) => host.toLowerCase() == target.host.toLowerCase();
+  /// An empty [username] stands for the default one in the settings.
+  static bool _sameAccount(SshTarget target, String host, int port, String username) =>
+      host.toLowerCase() == target.host.toLowerCase() &&
+      port == target.port &&
+      (username.isEmpty || username == target.username);
 }

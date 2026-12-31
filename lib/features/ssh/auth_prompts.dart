@@ -24,5 +24,6 @@ bool isAccountPasswordPrompt(SSHUserInfoRequest request, {String username = '', 
 
 final _otherSecret = RegExp(
   r'one[- ]?time|two[- ]?factor|\b(?:otp|totp|hotp|oath|2fa|mfa|duo|yubikey|token|tokencode|passcode|code|pin|'
-  r'factor|verification|authenticator|new|retype|re-?enter|repeat|again|confirm|expired|change)\b',
+  r'factor|second|securid|s/key|challenge|dynamic|temporary|verification|authenticator|new|retype|re-?enter|'
+  r'repeat|again|confirm|expired|change)\b',
 );
