@@ -14,8 +14,8 @@ final _log = Logger('ssh.connection');
 enum SshConnectionState { connected, disconnected }
 
 /// A live, authenticated SSH connection (plus any jump-host connections it
-/// tunnels through). Many terminals, one SFTP client and port forwards can
-/// share it; each user calls [retain]/[release].
+/// tunnels through). Many terminals, SFTP and port forwards can share it;
+/// each user calls [retain]/[release].
 ///
 /// Closing the connection closes every channel on it, which is how forwards
 /// and SFTP are cleaned up automatically when the server goes away.
@@ -27,6 +27,7 @@ class SshConnection {
     required this.jumpClients,
     required this.handshakeLatency,
     this.historyId,
+    this.hostKeyFingerprint,
     Stream<SessionSetupNotice>? notices,
     this.setupNotices = const [],
     this._environment,
@@ -42,6 +43,10 @@ class SshConnection {
   final List<SSHClient> jumpClients;
   final Duration handshakeLatency;
   final String? historyId;
+
+  /// `SHA256:` fingerprint of the host key the server showed and the user
+  /// trusts: tells whether another connection reaches the same server.
+  final String? hostKeyFingerprint;
   final DateTime connectedAt = DateTime.now();
 
   /// Session options the server refused (environment variables, agent
@@ -63,7 +68,8 @@ class SshConnection {
   Timer? _pingTimer;
   Duration? _latency;
   SshConnectionState _state = SshConnectionState.connected;
-  Future<SftpClient>? _sftp;
+  final _browsing = _SftpChannel();
+  final _transferring = _SftpChannel();
   int _users = 0;
   bool _closing = false;
 
@@ -119,13 +125,43 @@ class SshConnection {
     }
   }
 
-  /// One SFTP subsystem channel per connection, created lazily and shared.
-  Future<SftpClient> sftp() {
+  /// The SFTP channel for browsing, opened when first needed and shared.
+  Future<SftpClient> sftp() => _openSftp(_browsing);
+
+  /// A second SFTP channel, for file transfers: a long queue of reads and
+  /// writes does not hold up browsing, and a fault in one leaves the other.
+  Future<SftpClient> transferSftp() => _openSftp(_transferring);
+
+  Future<SftpClient> _openSftp(_SftpChannel channel) {
     _ensureOpen();
-    return _sftp ??= client.sftp().catchError((Object e) {
-      _sftp = null;
-      throw AppException.from(e, action: 'Starting SFTP');
+    final open = channel.client;
+    if (open != null) return open;
+    final Future<SftpClient> opening = client.sftp().then((c) async {
+      await c.handshake;
+      return c;
     });
+    late final Future<SftpClient> result;
+    result = opening.then<SftpClient>(
+      (c) => channel.opened = c,
+      onError: (Object e) {
+        if (identical(channel.client, result)) channel.client = null;
+        throw AppException.from(e, action: 'Starting SFTP');
+      },
+    );
+    return channel.client = result;
+  }
+
+  /// Tells that [dead] no longer answers (its operations fail with
+  /// [SftpAbortError]): the server ended its SFTP process while the SSH
+  /// connection lives on. The next use opens a new channel.
+  void forgetSftp(SftpClient dead) {
+    for (final channel in [_browsing, _transferring]) {
+      if (!identical(channel.opened, dead)) continue;
+      channel
+        ..client = null
+        ..opened = null;
+      unawaited(dead.close().catchError((Object _) {}));
+    }
   }
 
   /// Runs a short non-interactive command and returns its stdout.
@@ -159,7 +195,9 @@ class SshConnection {
     _log.event('Disconnecting', {'connectionId': id, 'host': target.host});
     try {
       // Opening and closing SFTP together get two seconds.
-      await _sftp?.then((s) => s.close()).timeout(const Duration(seconds: 2));
+      await Future.wait([
+        for (final channel in [_browsing, _transferring]) ?channel.client?.then((s) => s.close()),
+      ]).timeout(const Duration(seconds: 2));
     } on Object {
       // The connection is going away regardless.
     }
@@ -206,4 +244,11 @@ class SshConnection {
     _stateController.close();
     _latencyController.close();
   }
+}
+
+class _SftpChannel {
+  Future<SftpClient>? client;
+
+  /// The client once it is open.
+  SftpClient? opened;
 }
