@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show Brightness, PointerDeviceKind;
 
 import 'package:flutter/foundation.dart' show ValueKey;
+import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,7 +20,7 @@ import 'package:handu_link/features/terminal/ui/terminal_toolbar.dart';
 import 'package:handu_link/shared/shell/app_shell.dart';
 import 'package:handu_link/shared/shell/app_shortcuts.dart';
 import 'package:handu_link/shared/shell/window_frame.dart';
-import 'package:shadcn_flutter/shadcn_flutter.dart' show LucideIcons, Switch;
+import 'package:shadcn_flutter/shadcn_flutter.dart' show EditableText, LucideIcons, Switch;
 import 'package:xterm2/xterm.dart' show TerminalCursorType, TerminalView;
 
 import '../support/app_harness.dart';
@@ -166,6 +167,26 @@ void main() {
       expect(find.textContaining('lost'), findsNothing);
       await app.close();
     });
+  });
+
+  testApp('a tab is renamed, and an empty name gives it back its own', (tester) async {
+    final app = await TerminalApp.open(tester);
+    await app.session('a');
+    Future<void> rename(String from, String to) async {
+      await app.click(tester.getCenter(find.text(from).first), buttons: kSecondaryMouseButton);
+      await app.tap('Rename tab');
+      await tester.enterText(find.byType(EditableText).last, to);
+      await app.tap('Rename');
+      expect(tester.takeException(), isNull);
+    }
+
+    await rename('a', 'Database');
+    expect(app.workspace.state.tabs.single.customTitle, 'Database');
+    expect(find.text('Database'), findsWidgets);
+    await rename('Database', ' ');
+    expect(app.workspace.state.tabs.single.customTitle, isNull);
+    expect(find.text('Database'), findsNothing);
+    await app.close();
   });
 
   testApp('settings of one terminal change it alone and can be taken back', (tester) async {
