@@ -193,3 +193,21 @@ abstract interface class MetricRepository {
   Future<List<MetricSample>> range(String connectionId, DateTime from, DateTime to);
   Future<int> deleteBefore(DateTime cutoff);
 }
+
+/// Uploads and downloads, with the files in them.
+abstract interface class TransferRepository {
+  /// Every stored transfer, in queue order.
+  Future<List<TransferRecord>> getAll();
+
+  Future<void> insert(TransferRecord record);
+
+  /// Stores what changed in transfers and their files, all or nothing. A
+  /// transfer that is no longer stored is left out.
+  Future<void> save(Iterable<TransferRecord> records, Map<String, Iterable<TransferFile>> files);
+
+  /// The files of one transfer, in the order they were found.
+  Future<List<TransferFile>> files(String transferId);
+  Future<void> addFiles(String transferId, Iterable<TransferFile> files);
+  Future<void> clearFiles(String transferId);
+  Future<void> delete(Iterable<String> ids);
+}

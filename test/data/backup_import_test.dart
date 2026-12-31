@@ -419,6 +419,7 @@ void main() {
       file({
         'sftpServers': [
           server('new', TransferConflictPolicy.overwrite).toJson(),
+          server('newer', TransferConflictPolicy.newer).toJson(),
           server('renames', TransferConflictPolicy.rename).toJson(),
           server('mine', TransferConflictPolicy.overwrite).toJson(),
           server('kept', TransferConflictPolicy.overwrite).toJson(),
@@ -429,12 +430,14 @@ void main() {
     final saved = {for (final e in await env.sftpProfiles.getAll()) e.id: e.conflictPolicy};
     expect(saved, {
       'new': TransferConflictPolicy.ask,
+      'newer': TransferConflictPolicy.ask,
       'renames': TransferConflictPolicy.rename,
       'mine': TransferConflictPolicy.overwrite,
       'kept': TransferConflictPolicy.skip,
     });
     expect(s.warnings, [
       'SFTP "new": uses "Ask each time" for files that already exist; the file had it overwrite them without asking.',
+      'SFTP "newer": uses "Ask each time" for files that already exist; the file had it overwrite them without asking.',
       'SFTP "kept": uses "Skip" for files that already exist; the file had it overwrite them without asking.',
     ]);
   });

@@ -4,8 +4,13 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:handu_link/data/database/app_database.dart';
+import 'package:handu_link/data/repositories/drift_transfer_repository.dart';
+import 'package:handu_link/domain/interfaces/repositories.dart';
 import 'package:handu_link/domain/entities/entities.dart';
+import 'package:handu_link/features/sftp/remote_fs.dart';
 import 'package:handu_link/features/sftp/transfer_queue.dart';
 import 'package:handu_link/features/ssh/ssh_connection.dart';
 import 'package:handu_link/features/ssh/ssh_target.dart';
@@ -13,6 +18,7 @@ import 'package:path/path.dart' as p;
 
 import '../support/test_env.dart';
 import '../support/test_sshd.dart';
+import '../support/transfer_harness.dart';
 
 /// Downloads and uploads against a real OpenSSH server where the "remote"
 /// side holds what a hostile or careless server could offer: devices,
@@ -112,12 +118,12 @@ void main() {
     expect(local.listSync(), isEmpty);
   });
 
-  test('reading stops at the size the server gave', () async {
-    // A regular file that reports a size of 0 but has content without end
-    // of file in sight for a reader that trusted the stream instead.
+  test('a file that reports no size is read to its end, or not at all', () async {
+    // As the files in /proc: a regular file of size 0 that has content.
     final task = await run(TransferDirection.download, '/proc/version', l('version'));
     expect(task.status, TransferStatus.completed, reason: task.error);
-    expect(File(l('version')).lengthSync(), 0);
+    expect(File(l('version')).readAsStringSync(), File('/proc/version').readAsStringSync());
+    expect(task.totalBytes, File(l('version')).lengthSync());
   }, skip: Platform.isLinux ? null : '/proc is Linux only');
 
   group('local links are never written through', () {
@@ -128,12 +134,26 @@ void main() {
     });
 
     test('at the partial file', () async {
-      Link(l('data.txt.part')).createSync(victim.path);
-      final task = await run(TransferDirection.download, r('data.txt'), l('data.txt'));
+      writeRandom(r('data.bin'), 20 << 20);
+      final queue = TransferQueue();
+      final task = queue.enqueue(
+        direction: TransferDirection.download,
+        localPath: l('data.bin'),
+        remotePath: r('data.bin'),
+        isDirectory: false,
+        connection: conn,
+      );
+      await _waitFor(() => task.transferredBytes > 0);
+      await queue.pause(task);
+      final partial = TransferLab.partials(local.path).single;
+      partial.deleteSync();
+      Link(partial.path).createSync(victim.path);
+      queue.resume(task);
+      await _waitFor(() => task.isFinished);
       expect(task.status, TransferStatus.failed);
-      expect(task.error, 'Not written: data.txt.part is a link.');
+      expect(task.error, 'Not written: ${p.basename(partial.path)} is a link.');
       expect(victim.readAsStringSync(), 'keep me');
-      expect(File(l('data.txt')).existsSync(), isFalse);
+      expect(File(l('data.bin')).existsSync(), isFalse);
     });
 
     test('at the file itself', () async {
@@ -156,12 +176,12 @@ void main() {
       expect(elsewhere.listSync(), isEmpty);
     });
 
-    test('a partial file left by an earlier download is replaced', () async {
-      File(l('data.txt.part')).writeAsStringSync('stale stale stale stale');
+    test('and a file of the user that is called .part is left alone', () async {
+      File(l('data.txt.part')).writeAsStringSync('my notes');
       final task = await run(TransferDirection.download, r('data.txt'), l('data.txt'));
       expect(task.status, TransferStatus.completed, reason: task.error);
       expect(File(l('data.txt')).readAsStringSync(), 'from the server');
-      expect(File(l('data.txt.part')).existsSync(), isFalse);
+      expect(File(l('data.txt.part')).readAsStringSync(), 'my notes');
     });
   });
 
@@ -339,6 +359,121 @@ void main() {
     });
   });
 
+  test('an unreadable folder and a dangling link do not stop the rest', () async {
+    Directory(r('tree/ok')).createSync(recursive: true);
+    File(r('tree/ok/a.txt')).writeAsStringSync('a');
+    Link(r('tree/gone')).createSync('/nowhere/at/all');
+    final task = await run(TransferDirection.download, r('tree'), l('tree'), isDirectory: true);
+    expect(task.status, TransferStatus.completed, reason: task.error);
+    expect(task.skipped.single.reason, contains('link'));
+    expect(File(l('tree/ok/a.txt')).readAsStringSync(), 'a');
+  });
+
+  test('a replaced file keeps its permissions on this computer', () async {
+    File(r('a')).writeAsStringSync('new');
+    File(l('a')).writeAsStringSync('old');
+    chmod(l('a'), '640');
+    final task = await run(TransferDirection.download, r('a'), l('a'));
+    expect(task.status, TransferStatus.completed, reason: task.error);
+    expect((File(l('a')).readAsStringSync(), modeOf(l('a'))), ('new', int.parse('640', radix: 8)));
+  });
+
+  test('uploading a pipe fails instead of waiting for ever', () async {
+    expect(Process.runSync('mkfifo', [l('pipe')]).exitCode, 0);
+    final task = await run(TransferDirection.upload, r('pipe'), l('pipe'));
+    expect(task.error, 'Not uploaded: pipe is not a regular file.');
+    expect(remote.listSync(), isEmpty);
+  });
+
+  test('uploading onto a link replaces what it points to, and the link stays', () async {
+    File(r('real')).writeAsStringSync('old');
+    Link(r('link')).createSync(r('real'));
+    File(l('a')).writeAsStringSync('new');
+    final task = await run(TransferDirection.upload, r('link'), l('a'));
+    expect(task.status, TransferStatus.completed, reason: task.error);
+    expect(File(r('real')).readAsStringSync(), 'new');
+    expect(FileSystemEntity.isLinkSync(r('link')), isTrue);
+  });
+
+  test('exact permissions are kept on request, both ways', () async {
+    const options = TransferOptions(preservePermissions: true);
+    Future<void> copy(TransferDirection direction, String name) async {
+      final task = TransferQueue().enqueue(
+        direction: direction,
+        localPath: l(name),
+        remotePath: r(name),
+        isDirectory: false,
+        connection: conn,
+        options: options,
+      );
+      await expectCompleted(task);
+    }
+
+    File(r('down')).writeAsStringSync('x');
+    chmod(r('down'), '751');
+    await copy(TransferDirection.download, 'down');
+    expect(modeOf(l('down')), int.parse('751', radix: 8));
+    File(l('up')).writeAsStringSync('x');
+    chmod(l('up'), '666');
+    await copy(TransferDirection.upload, 'up');
+    expect(modeOf(r('up')), int.parse('666', radix: 8));
+  });
+
+  test('names of the greatest length still have a partial file', () async {
+    final name = '${'ä' * 125}.txt';
+    writeRandom(r(name), 3000);
+    await expectCompleted(await run(TransferDirection.download, r(name), l(name)));
+    expect(sha(l(name)), sha(r(name)));
+    File(r(name)).deleteSync();
+    await expectCompleted(await run(TransferDirection.upload, r(name), l(name)));
+    expect(sha(l(name)), sha(r(name)));
+  });
+
+  test('browsing goes on after the file server ended', () async {
+    File(r('a')).writeAsStringSync('a');
+    final sftp = await conn.sftp();
+    final fs = RemoteFs.over(conn, sftp);
+    expect((await fs.list(remote.path)).single.name, 'a');
+    // As when the server ends its sftp-server process.
+    await sftp.close();
+    expect((await fs.list(remote.path)).single.name, 'a');
+    expect(identical(await conn.sftp(), sftp), isFalse, reason: 'and nobody else gets the dead one');
+  });
+
+  test('only the last finished transfers are kept, and what fails can be left out', () async {
+    final queue = TransferQueue(historyLimit: 3);
+    for (var i = 0; i < 5; i++) {
+      File(r('$i')).writeAsStringSync('$i');
+      await run(TransferDirection.download, r('$i'), l('$i'), queue: queue);
+    }
+    expect(queue.tasks.map((t) => t.name), ['4', '3', '2']);
+    queue.clearCompleted();
+    expect(queue.tasks, isEmpty);
+  });
+
+  test('a large folder is stored in few writes, not one for each file or chunk', () async {
+    Directory(r('tree')).createSync();
+    for (var i = 0; i < 1500; i++) {
+      File(r('tree/$i')).writeAsStringSync('$i');
+    }
+    writeRandom(r('tree/big'), 20 << 20);
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final stored = _CountingRepository(DriftTransferRepository(db));
+    final watch = Stopwatch()..start();
+    final task = await run(
+      TransferDirection.download,
+      r('tree'),
+      l('tree'),
+      isDirectory: true,
+      queue: TransferQueue(repository: stored),
+    );
+    expect(task.status, TransferStatus.completed, reason: task.error);
+    expect(Directory(l('tree')).listSync(), hasLength(1501));
+    // About one a second, and the changes of state.
+    expect(stored.writes, lessThan(watch.elapsed.inSeconds + 12));
+  });
+
   group('folder transfers have limits', () {
     void nest(String root, int depth) {
       final dir = p.joinAll([root, for (var i = 1; i <= depth; i++) 'd$i']);
@@ -403,6 +538,36 @@ class _CaseBlindQueue extends TransferQueue {
     if (!dir.existsSync()) return false;
     final name = p.basename(path).toLowerCase();
     return dir.listSync().any((e) => p.basename(e.path).toLowerCase() == name);
+  }
+}
+
+/// Counts how often something is stored.
+class _CountingRepository implements TransferRepository {
+  _CountingRepository(this._inner);
+
+  final TransferRepository _inner;
+  int writes = 0;
+
+  @override
+  Future<List<TransferRecord>> getAll() => _inner.getAll();
+  @override
+  Future<List<TransferFile>> files(String transferId) => _inner.files(transferId);
+  @override
+  Future<void> insert(TransferRecord record) => _counted(_inner.insert(record));
+  @override
+  Future<void> save(Iterable<TransferRecord> records, Map<String, Iterable<TransferFile>> files) =>
+      _counted(_inner.save(records, files));
+  @override
+  Future<void> addFiles(String transferId, Iterable<TransferFile> files) =>
+      _counted(_inner.addFiles(transferId, files));
+  @override
+  Future<void> clearFiles(String transferId) => _counted(_inner.clearFiles(transferId));
+  @override
+  Future<void> delete(Iterable<String> ids) => _counted(_inner.delete(ids));
+
+  Future<void> _counted(Future<void> write) {
+    writes++;
+    return write;
   }
 }
 

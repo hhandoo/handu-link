@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -28,6 +27,8 @@ import '../transfer_queue.dart';
 import '../transfer_targets.dart';
 import 'file_pane.dart';
 import 'sftp_editor.dart';
+import 'transfer_conflicts.dart';
+import 'transfer_panel.dart';
 
 class SftpPage extends ConsumerStatefulWidget {
   const SftpPage({super.key, this.initialServerId, this.initialSshProfileId});
@@ -230,7 +231,7 @@ class _SftpPageState extends ConsumerState<SftpPage> {
         server: server,
         label: state.label,
         connection: conn,
-        source: RemoteFileSource(RemoteFs(sftp), cacheId: choice, startPath: server?.remotePath ?? ''),
+        source: RemoteFileSource(RemoteFs.over(conn, sftp), cacheId: choice, startPath: server?.remotePath ?? ''),
       );
       _closedWatch = conn.closed.asStream().listen((err) {
         if (!mounted) return;
@@ -252,9 +253,9 @@ class _SftpPageState extends ConsumerState<SftpPage> {
     await s.connection?.release();
   }
 
-  /// Applies the server's "file already exists" choice. Returns each entry
-  /// with the name to write it under, or null when the user cancels.
-  Future<List<(FileEntry, String)>?> _resolveConflicts(
+  /// Applies the server's "file already exists" choice: which entries to
+  /// transfer under which names, or null when the user cancels.
+  Future<TransferTargets?> _resolveConflicts(
     List<FileEntry> entries,
     FileSource dest,
     String dir, {
@@ -268,27 +269,19 @@ class _SftpPageState extends ConsumerState<SftpPage> {
       dir,
       policy: policy,
       namesFromServer: namesFromServer,
-      confirmReplace: (clashes) async =>
-          mounted &&
-          await confirmDialog(
-            context,
-            title: namesFromServer
-                ? 'Replace ${plural(clashes.length, 'file')} on this computer?'
-                : 'Replace ${plural(clashes.length, 'file')} on the server?',
-            message:
-                '${clashes.map((e) => e.name).take(8).join(', ')}${clashes.length > 8 ? '…' : ''} already ${clashes.length == 1 ? 'exists' : 'exist'} in $dir '
-                '${namesFromServer ? 'on this computer' : 'on the server'}.\n\n'
-                '${namesFromServer ? 'Downloading' : 'Uploading'} replaces ${clashes.length == 1 ? 'it' : 'them'} with the '
-                '${namesFromServer ? 'server\'s' : 'local'} copy. Folders are merged (files inside with the same name are replaced).',
-            confirmLabel: 'Replace',
-            destructive: true,
-          ),
+      resolve: (conflicts) async => !mounted
+          ? null
+          : await askTransferConflicts(
+              context,
+              conflicts,
+              place: 'in ${printable(dir)} on ${namesFromServer ? thisDevice : 'the server'}',
+            ),
     );
     if (plan == null) return null;
     final refusal = plan.refusal;
     if (refusal != null && mounted) showError(context, refusal);
     if (plan.skipped > 0 && mounted) showInfo(context, 'Skipped ${plural(plan.skipped, 'existing item')}.');
-    return plan.targets;
+    return plan;
   }
 
   Future<void> _upload(List<FileEntry> entries) async {
@@ -296,16 +289,17 @@ class _SftpPageState extends ConsumerState<SftpPage> {
     final conn = s.connection;
     final dir = _remoteKey.currentState?.currentDir;
     if (conn == null || s.source == null || dir == null) return showInfo(context, 'Connect to a server first.');
-    final list = await _resolveConflicts(entries, s.source!, dir, namesFromServer: false);
-    if (list == null) return;
+    final plan = await _resolveConflicts(entries, s.source!, dir, namesFromServer: false);
+    if (plan == null) return;
     final queue = ref.read(transferQueueProvider);
-    for (final (e, name) in list) {
+    for (final (e, name) in plan.targets) {
       queue.enqueue(
         direction: TransferDirection.upload,
         localPath: e.path,
         remotePath: posix.join(dir, name),
         isDirectory: e.isDirectory,
         connection: conn,
+        conflict: plan.conflictFor(e),
         preserveTimestamps: s.server?.preserveTimestamps ?? ref.read(settingsProvider).sftpPreserveTimestamps,
       );
     }
@@ -318,10 +312,10 @@ class _SftpPageState extends ConsumerState<SftpPage> {
     if (conn == null || dir == null) return;
     // Names come from the server: each is checked before anything here is
     // looked at.
-    final list = await _resolveConflicts(entries, _local, dir, namesFromServer: true);
-    if (list == null) return;
+    final plan = await _resolveConflicts(entries, _local, dir, namesFromServer: true);
+    if (plan == null) return;
     final queue = ref.read(transferQueueProvider);
-    for (final (e, name) in list) {
+    for (final (e, name) in plan.targets) {
       final String localPath;
       try {
         localPath = PathGuard.child(dir, name);
@@ -335,6 +329,7 @@ class _SftpPageState extends ConsumerState<SftpPage> {
         remotePath: e.path,
         isDirectory: e.isDirectory,
         connection: conn,
+        conflict: plan.conflictFor(e),
         preserveTimestamps: s.server?.preserveTimestamps ?? ref.read(settingsProvider).sftpPreserveTimestamps,
       );
     }
@@ -590,314 +585,3 @@ class _SideSwitch extends StatelessWidget {
     );
   }
 }
-
-class TransferPanel extends ConsumerStatefulWidget {
-  const TransferPanel({super.key});
-  @override
-  ConsumerState<TransferPanel> createState() => _TransferPanelState();
-}
-
-/// Which transfers the panel lists.
-enum TransferView {
-  all('All'),
-  running('Running'),
-  queued('Queued'),
-  completed('Completed'),
-  failed('Failed'),
-  cancelled('Cancelled');
-
-  const TransferView(this.label);
-  final String label;
-
-  bool shows(TransferTask t) => switch (this) {
-    all => true,
-    running => t.status == TransferStatus.running,
-    queued => t.status == TransferStatus.queued,
-    completed => t.status == TransferStatus.completed,
-    failed => t.status == TransferStatus.failed,
-    cancelled => t.status == TransferStatus.cancelled,
-  };
-}
-
-class _TransferPanelState extends ConsumerState<TransferPanel> {
-  bool _expanded = true;
-  TransferView _view = TransferView.all;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final queue = ref.watch(transferQueueProvider);
-    final tasks = queue.tasks;
-    if (tasks.isEmpty) return const SizedBox.shrink();
-    // A filter whose transfers have all gone (retried, cleared) falls back
-    // to all of them, rather than leave an empty list with nothing chosen.
-    final view = _view == TransferView.all || tasks.any(_view.shows) ? _view : TransferView.all;
-    final shown = tasks.where(view.shows).toList();
-    final phone = Layout.isPhone(context);
-    final scaler = MediaQuery.textScalerOf(context);
-    int count(TransferStatus s) => tasks.where((t) => t.status == s).length;
-    final completed = count(TransferStatus.completed);
-    final failed = count(TransferStatus.failed);
-    final cancelled = count(TransferStatus.cancelled);
-    return Container(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.card,
-        border: Border(top: BorderSide(color: theme.colorScheme.border)),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => setState(() => _expanded = !_expanded),
-            child: Container(
-              height: math.max(32, scaler.scale(12) * 1.4 + 14),
-              padding: const EdgeInsets.only(left: Space.xs, right: Space.md),
-              child: Row(
-                children: [
-                  // Focusable, so the list can be shown and hidden from the
-                  // keyboard too.
-                  IconAction(
-                    icon: _expanded ? LucideIcons.chevronDown : LucideIcons.chevronUp,
-                    tooltip: _expanded ? 'Hide transfers' : 'Show transfers',
-                    size: 14,
-                    onPressed: () => setState(() => _expanded = !_expanded),
-                  ),
-                  const SizedBox(width: Space.xs),
-                  Semantics(header: true, child: const Text('Transfers').xSmall().semiBold()),
-                  const SizedBox(width: Space.md),
-                  if (queue.activeCount == 0) ...[
-                    // By outcome: three failures are not "3 finished".
-                    if (completed > 0) Text('$completed completed', style: _figures).xSmall().muted(),
-                    if (completed > 0 && failed > 0) const SizedBox(width: Space.md),
-                    if (failed > 0)
-                      Text(
-                        '$failed failed',
-                        style: _figures.copyWith(color: AppTheme.destructiveText(context)),
-                      ).xSmall(),
-                    if ((completed > 0 || failed > 0) && cancelled > 0) const SizedBox(width: Space.md),
-                    if (cancelled > 0) Text('$cancelled cancelled', style: _figures).xSmall().muted(),
-                  ] else ...[
-                    Text('${queue.activeCount} active').xSmall().muted(),
-                    const SizedBox(width: Space.md),
-                    Text(formatRate(queue.totalRate), style: _figures).xSmall().muted(),
-                  ],
-                  const Spacer(),
-                  if (_expanded && !phone)
-                    for (final v in TransferView.values)
-                      if (v == TransferView.all || tasks.any(v.shows))
-                        Padding(
-                          padding: const EdgeInsets.only(right: 2),
-                          child: Toggle(
-                            value: view == v,
-                            style: const ButtonStyle.ghost(size: ButtonSize.small, density: ButtonDensity.dense),
-                            onChanged: (_) => setState(() => _view = v),
-                            child: Text(v == TransferView.all ? v.label : '${v.label} ${tasks.where(v.shows).length}')
-                                .xSmall(),
-                          ),
-                        ),
-                  if (tasks.any((t) => t.canRetry && t.status == TransferStatus.failed))
-                    GhostButton(
-                      size: ButtonSize.small,
-                      density: ButtonDensity.dense,
-                      onPressed: () {
-                        for (final t in tasks.where((t) => t.canRetry && t.status == TransferStatus.failed)) {
-                          queue.retry(t);
-                        }
-                      },
-                      child: const Text('Retry failed'),
-                    ),
-                  if (tasks.any((t) => !t.isActive))
-                    GhostButton(
-                      size: ButtonSize.small,
-                      density: ButtonDensity.dense,
-                      onPressed: queue.clearFinished,
-                      child: const Text('Clear finished'),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          if (_expanded && shown.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(Space.md),
-              child: Text('No ${view.label.toLowerCase()} transfers.').xSmall().muted(),
-            )
-          else if (_expanded)
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 180),
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: shown.length,
-                itemBuilder: (context, i) => _TransferRow(
-                  task: shown[i],
-                  onCancel: () => queue.cancel(shown[i]),
-                  onRetry: () => queue.retry(shown[i]),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TransferRow extends StatelessWidget {
-  const _TransferRow({required this.task, required this.onCancel, required this.onRetry});
-  final TransferTask task;
-  final VoidCallback onCancel;
-  final VoidCallback onRetry;
-
-  /// What was skipped, and why, on hover.
-  Widget _withSkippedDetails(Widget child) => task.status != TransferStatus.completed || task.skipped.isEmpty
-      ? child
-      : Tooltip(
-          tooltip: (_) => TooltipContainer(child: Text(task.skippedDetails())),
-          child: child,
-        );
-
-  /// The whole error of a failed transfer on hover: the row has room for
-  /// one line of it.
-  Widget _withErrorDetails(Widget child) => !_hasError
-      ? child
-      : Tooltip(
-          tooltip: (_) => TooltipContainer(
-            child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 480), child: Text(task.error!)),
-          ),
-          child: child,
-        );
-
-  bool get _hasError => task.status == TransferStatus.failed && (task.error ?? '').isNotEmpty;
-
-  /// The whole error, for touch and the keyboard, with Retry when it can be
-  /// tried again.
-  Future<void> _showError(BuildContext context) => showAppDialog<void>(
-    context,
-    (ctx) => AppDialog(
-      title: 'Transfer failed',
-      subtitle: task.name,
-      icon: LucideIcons.circleAlert,
-      iconColor: StatusColors.danger,
-      actions: [
-        if (task.canRetry)
-          OutlineButton(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              onRetry();
-            },
-            child: const Text('Retry'),
-          ),
-        PrimaryButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Close')),
-      ],
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(task.error!).small(),
-          if (!task.canRetry) ...[
-            const SizedBox(height: Space.sm),
-            const Text('Reconnect to the server to retry.').xSmall().muted(),
-          ],
-        ],
-      ),
-    ),
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final t = task;
-    final color = switch (t.status) {
-      TransferStatus.completed => StatusColors.online,
-      TransferStatus.failed => StatusColors.error,
-      TransferStatus.cancelled => StatusColors.offline,
-      _ => theme.colorScheme.primary,
-    };
-    // Facts laid out side by side, not joined into one string.
-    final facts = switch (t.status) {
-      TransferStatus.queued => ['Queued'],
-      TransferStatus.running => [
-        '${(t.progress * 100).floor()}%',
-        '${formatBytes(t.transferredBytes)} of ${formatBytes(t.totalBytes)}',
-        formatRate(t.bytesPerSecond),
-        if (t.remaining != null) '${formatDuration(t.remaining!)} left',
-        if (t.filesTotal > 1) '${t.filesDone} of ${t.filesTotal} files',
-      ],
-      TransferStatus.completed => [
-        formatBytes(t.totalBytes),
-        if (t.filesTotal > 1) '${t.filesTotal} files',
-        ?t.skippedNote,
-      ],
-      TransferStatus.failed => [t.error ?? 'Failed', if (!t.connection.isConnected) 'Reconnect to retry'],
-      TransferStatus.cancelled => ['Cancelled', if (!t.connection.isConnected) 'Reconnect to retry'],
-    };
-    final factStyle = _figures.copyWith(
-      fontSize: 12,
-      color: t.status == TransferStatus.failed ? AppTheme.destructiveText(context) : theme.colorScheme.mutedForeground,
-    );
-    final scaler = MediaQuery.textScalerOf(context);
-    return Container(
-      height: math.max(36, scaler.scale(12) * 1.4 + 17),
-      padding: const EdgeInsets.symmetric(horizontal: Space.md),
-      child: Row(
-        children: [
-          Icon(
-            t.direction == TransferDirection.upload ? LucideIcons.upload : LucideIcons.download,
-            size: 13,
-            color: t.isActive ? theme.colorScheme.mutedForeground : StatusColors.text(color, theme.brightness),
-            semanticLabel: t.direction == TransferDirection.upload ? 'Upload' : 'Download',
-          ),
-          const SizedBox(width: Space.sm),
-          SizedBox(
-            width: Layout.isPhone(context) ? 120 : 220,
-            child: Text(t.name, maxLines: 1, overflow: TextOverflow.ellipsis).xSmall().medium(),
-          ),
-          const SizedBox(width: Space.sm),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (t.isActive)
-                  LinearProgressIndicator(
-                    value: t.status == TransferStatus.queued ? 0 : t.progress,
-                    color: color,
-                    minHeight: 3,
-                  ),
-                const SizedBox(height: 2),
-                _withErrorDetails(
-                  _withSkippedDetails(
-                    Row(
-                      children: [
-                        for (var i = 0; i < facts.length; i++) ...[
-                          if (i > 0) const SizedBox(width: Space.md),
-                          Flexible(
-                            child: Text(facts[i], maxLines: 1, overflow: TextOverflow.ellipsis, style: factStyle),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: Space.sm),
-          if (_hasError)
-            IconAction(
-              icon: LucideIcons.info,
-              tooltip: 'Show the full error',
-              size: 13,
-              onPressed: () => unawaited(_showError(context)),
-            ),
-          if (t.isActive) IconAction(icon: LucideIcons.x, tooltip: 'Cancel', size: 13, onPressed: onCancel),
-          if (t.canRetry) IconAction(icon: LucideIcons.rotateCw, tooltip: 'Retry', size: 13, onPressed: onRetry),
-        ],
-      ),
-    );
-  }
-}
-
-/// Numbers that keep their width as they change: sizes, rates, percentages.
-const _figures = TextStyle(fontFeatures: [FontFeature.tabularFigures()]);

@@ -1449,8 +1449,7 @@ class BackupService {
         }
         // Overwriting local files without asking is the user's own choice,
         // not one a file makes for them.
-        if (e.conflictPolicy == TransferConflictPolicy.overwrite &&
-            local?.conflictPolicy != TransferConflictPolicy.overwrite) {
+        if (e.conflictPolicy.replacesUnasked && local?.conflictPolicy != e.conflictPolicy) {
           final policy = local?.conflictPolicy ?? TransferConflictPolicy.ask;
           fixed = fixed.copyWith(conflictPolicy: policy);
           summary.warnings.add(

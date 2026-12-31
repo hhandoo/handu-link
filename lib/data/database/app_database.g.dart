@@ -11281,6 +11281,2129 @@ class CommandHistoryCompanion extends UpdateCompanion<CommandHistoryRow> {
   }
 }
 
+class $TransfersTable extends Transfers with TableInfo<$TransfersTable, TransferRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $TransfersTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _directionMeta = const VerificationMeta('direction');
+  @override
+  late final GeneratedColumn<String> direction = GeneratedColumn<String>(
+    'direction',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _isDirectoryMeta = const VerificationMeta('isDirectory');
+  @override
+  late final GeneratedColumn<bool> isDirectory = GeneratedColumn<bool>(
+    'is_directory',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('CHECK ("is_directory" IN (0, 1))'),
+  );
+  static const VerificationMeta _localPathMeta = const VerificationMeta('localPath');
+  @override
+  late final GeneratedColumn<String> localPath = GeneratedColumn<String>(
+    'local_path',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _remotePathMeta = const VerificationMeta('remotePath');
+  @override
+  late final GeneratedColumn<String> remotePath = GeneratedColumn<String>(
+    'remote_path',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _connectionIdMeta = const VerificationMeta('connectionId');
+  @override
+  late final GeneratedColumn<String> connectionId = GeneratedColumn<String>(
+    'connection_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('REFERENCES connections (id) ON DELETE SET NULL'),
+  );
+  static const VerificationMeta _sftpConnectionIdMeta = const VerificationMeta('sftpConnectionId');
+  @override
+  late final GeneratedColumn<String> sftpConnectionId = GeneratedColumn<String>(
+    'sftp_connection_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('REFERENCES sftp_connections (id) ON DELETE SET NULL'),
+  );
+  static const VerificationMeta _serverLabelMeta = const VerificationMeta('serverLabel');
+  @override
+  late final GeneratedColumn<String> serverLabel = GeneratedColumn<String>(
+    'server_label',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _hostMeta = const VerificationMeta('host');
+  @override
+  late final GeneratedColumn<String> host = GeneratedColumn<String>(
+    'host',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _portMeta = const VerificationMeta('port');
+  @override
+  late final GeneratedColumn<int> port = GeneratedColumn<int>(
+    'port',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _usernameMeta = const VerificationMeta('username');
+  @override
+  late final GeneratedColumn<String> username = GeneratedColumn<String>(
+    'username',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _hostKeyMeta = const VerificationMeta('hostKey');
+  @override
+  late final GeneratedColumn<String> hostKey = GeneratedColumn<String>(
+    'host_key',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _positionMeta = const VerificationMeta('position');
+  @override
+  late final GeneratedColumn<int> position = GeneratedColumn<int>(
+    'position',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _priorityMeta = const VerificationMeta('priority');
+  @override
+  late final GeneratedColumn<int> priority = GeneratedColumn<int>(
+    'priority',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _totalBytesMeta = const VerificationMeta('totalBytes');
+  @override
+  late final GeneratedColumn<int> totalBytes = GeneratedColumn<int>(
+    'total_bytes',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _transferredBytesMeta = const VerificationMeta('transferredBytes');
+  @override
+  late final GeneratedColumn<int> transferredBytes = GeneratedColumn<int>(
+    'transferred_bytes',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _filesTotalMeta = const VerificationMeta('filesTotal');
+  @override
+  late final GeneratedColumn<int> filesTotal = GeneratedColumn<int>(
+    'files_total',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _filesDoneMeta = const VerificationMeta('filesDone');
+  @override
+  late final GeneratedColumn<int> filesDone = GeneratedColumn<int>(
+    'files_done',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _plannedMeta = const VerificationMeta('planned');
+  @override
+  late final GeneratedColumn<bool> planned = GeneratedColumn<bool>(
+    'planned',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('CHECK ("planned" IN (0, 1))'),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _optionsMeta = const VerificationMeta('options');
+  @override
+  late final GeneratedColumn<String> options = GeneratedColumn<String>(
+    'options',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
+  static const VerificationMeta _retryCountMeta = const VerificationMeta('retryCount');
+  @override
+  late final GeneratedColumn<int> retryCount = GeneratedColumn<int>(
+    'retry_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _activeMsMeta = const VerificationMeta('activeMs');
+  @override
+  late final GeneratedColumn<int> activeMs = GeneratedColumn<int>(
+    'active_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _failureKindMeta = const VerificationMeta('failureKind');
+  @override
+  late final GeneratedColumn<String> failureKind = GeneratedColumn<String>(
+    'failure_kind',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _failureMessageMeta = const VerificationMeta('failureMessage');
+  @override
+  late final GeneratedColumn<String> failureMessage = GeneratedColumn<String>(
+    'failure_message',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _failureDetailMeta = const VerificationMeta('failureDetail');
+  @override
+  late final GeneratedColumn<String> failureDetail = GeneratedColumn<String>(
+    'failure_detail',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _discardPendingMeta = const VerificationMeta('discardPending');
+  @override
+  late final GeneratedColumn<bool> discardPending = GeneratedColumn<bool>(
+    'discard_pending',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('CHECK ("discard_pending" IN (0, 1))'),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta('createdAt');
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _startedAtMeta = const VerificationMeta('startedAt');
+  @override
+  late final GeneratedColumn<DateTime> startedAt = GeneratedColumn<DateTime>(
+    'started_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta('updatedAt');
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _finishedAtMeta = const VerificationMeta('finishedAt');
+  @override
+  late final GeneratedColumn<DateTime> finishedAt = GeneratedColumn<DateTime>(
+    'finished_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    direction,
+    isDirectory,
+    localPath,
+    remotePath,
+    status,
+    connectionId,
+    sftpConnectionId,
+    serverLabel,
+    host,
+    port,
+    username,
+    hostKey,
+    position,
+    priority,
+    totalBytes,
+    transferredBytes,
+    filesTotal,
+    filesDone,
+    planned,
+    options,
+    retryCount,
+    activeMs,
+    failureKind,
+    failureMessage,
+    failureDetail,
+    discardPending,
+    createdAt,
+    startedAt,
+    updatedAt,
+    finishedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'transfers';
+  @override
+  VerificationContext validateIntegrity(Insertable<TransferRow> instance, {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('direction')) {
+      context.handle(_directionMeta, direction.isAcceptableOrUnknown(data['direction']!, _directionMeta));
+    } else if (isInserting) {
+      context.missing(_directionMeta);
+    }
+    if (data.containsKey('is_directory')) {
+      context.handle(_isDirectoryMeta, isDirectory.isAcceptableOrUnknown(data['is_directory']!, _isDirectoryMeta));
+    } else if (isInserting) {
+      context.missing(_isDirectoryMeta);
+    }
+    if (data.containsKey('local_path')) {
+      context.handle(_localPathMeta, localPath.isAcceptableOrUnknown(data['local_path']!, _localPathMeta));
+    } else if (isInserting) {
+      context.missing(_localPathMeta);
+    }
+    if (data.containsKey('remote_path')) {
+      context.handle(_remotePathMeta, remotePath.isAcceptableOrUnknown(data['remote_path']!, _remotePathMeta));
+    } else if (isInserting) {
+      context.missing(_remotePathMeta);
+    }
+    if (data.containsKey('status')) {
+      context.handle(_statusMeta, status.isAcceptableOrUnknown(data['status']!, _statusMeta));
+    } else if (isInserting) {
+      context.missing(_statusMeta);
+    }
+    if (data.containsKey('connection_id')) {
+      context.handle(_connectionIdMeta, connectionId.isAcceptableOrUnknown(data['connection_id']!, _connectionIdMeta));
+    }
+    if (data.containsKey('sftp_connection_id')) {
+      context.handle(
+        _sftpConnectionIdMeta,
+        sftpConnectionId.isAcceptableOrUnknown(data['sftp_connection_id']!, _sftpConnectionIdMeta),
+      );
+    }
+    if (data.containsKey('server_label')) {
+      context.handle(_serverLabelMeta, serverLabel.isAcceptableOrUnknown(data['server_label']!, _serverLabelMeta));
+    } else if (isInserting) {
+      context.missing(_serverLabelMeta);
+    }
+    if (data.containsKey('host')) {
+      context.handle(_hostMeta, host.isAcceptableOrUnknown(data['host']!, _hostMeta));
+    } else if (isInserting) {
+      context.missing(_hostMeta);
+    }
+    if (data.containsKey('port')) {
+      context.handle(_portMeta, port.isAcceptableOrUnknown(data['port']!, _portMeta));
+    } else if (isInserting) {
+      context.missing(_portMeta);
+    }
+    if (data.containsKey('username')) {
+      context.handle(_usernameMeta, username.isAcceptableOrUnknown(data['username']!, _usernameMeta));
+    } else if (isInserting) {
+      context.missing(_usernameMeta);
+    }
+    if (data.containsKey('host_key')) {
+      context.handle(_hostKeyMeta, hostKey.isAcceptableOrUnknown(data['host_key']!, _hostKeyMeta));
+    }
+    if (data.containsKey('position')) {
+      context.handle(_positionMeta, position.isAcceptableOrUnknown(data['position']!, _positionMeta));
+    } else if (isInserting) {
+      context.missing(_positionMeta);
+    }
+    if (data.containsKey('priority')) {
+      context.handle(_priorityMeta, priority.isAcceptableOrUnknown(data['priority']!, _priorityMeta));
+    }
+    if (data.containsKey('total_bytes')) {
+      context.handle(_totalBytesMeta, totalBytes.isAcceptableOrUnknown(data['total_bytes']!, _totalBytesMeta));
+    }
+    if (data.containsKey('transferred_bytes')) {
+      context.handle(
+        _transferredBytesMeta,
+        transferredBytes.isAcceptableOrUnknown(data['transferred_bytes']!, _transferredBytesMeta),
+      );
+    }
+    if (data.containsKey('files_total')) {
+      context.handle(_filesTotalMeta, filesTotal.isAcceptableOrUnknown(data['files_total']!, _filesTotalMeta));
+    }
+    if (data.containsKey('files_done')) {
+      context.handle(_filesDoneMeta, filesDone.isAcceptableOrUnknown(data['files_done']!, _filesDoneMeta));
+    }
+    if (data.containsKey('planned')) {
+      context.handle(_plannedMeta, planned.isAcceptableOrUnknown(data['planned']!, _plannedMeta));
+    }
+    if (data.containsKey('options')) {
+      context.handle(_optionsMeta, options.isAcceptableOrUnknown(data['options']!, _optionsMeta));
+    }
+    if (data.containsKey('retry_count')) {
+      context.handle(_retryCountMeta, retryCount.isAcceptableOrUnknown(data['retry_count']!, _retryCountMeta));
+    }
+    if (data.containsKey('active_ms')) {
+      context.handle(_activeMsMeta, activeMs.isAcceptableOrUnknown(data['active_ms']!, _activeMsMeta));
+    }
+    if (data.containsKey('failure_kind')) {
+      context.handle(_failureKindMeta, failureKind.isAcceptableOrUnknown(data['failure_kind']!, _failureKindMeta));
+    }
+    if (data.containsKey('failure_message')) {
+      context.handle(
+        _failureMessageMeta,
+        failureMessage.isAcceptableOrUnknown(data['failure_message']!, _failureMessageMeta),
+      );
+    }
+    if (data.containsKey('failure_detail')) {
+      context.handle(
+        _failureDetailMeta,
+        failureDetail.isAcceptableOrUnknown(data['failure_detail']!, _failureDetailMeta),
+      );
+    }
+    if (data.containsKey('discard_pending')) {
+      context.handle(
+        _discardPendingMeta,
+        discardPending.isAcceptableOrUnknown(data['discard_pending']!, _discardPendingMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(_createdAtMeta, createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('started_at')) {
+      context.handle(_startedAtMeta, startedAt.isAcceptableOrUnknown(data['started_at']!, _startedAtMeta));
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(_updatedAtMeta, updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta));
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('finished_at')) {
+      context.handle(_finishedAtMeta, finishedAt.isAcceptableOrUnknown(data['finished_at']!, _finishedAtMeta));
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  TransferRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return TransferRow(
+      id: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}id'])!,
+      direction: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}direction'])!,
+      isDirectory: attachedDatabase.typeMapping.read(DriftSqlType.bool, data['${effectivePrefix}is_directory'])!,
+      localPath: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}local_path'])!,
+      remotePath: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}remote_path'])!,
+      status: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}status'])!,
+      connectionId: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}connection_id']),
+      sftpConnectionId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sftp_connection_id'],
+      ),
+      serverLabel: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}server_label'])!,
+      host: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}host'])!,
+      port: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}port'])!,
+      username: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}username'])!,
+      hostKey: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}host_key']),
+      position: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}position'])!,
+      priority: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}priority'])!,
+      totalBytes: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}total_bytes'])!,
+      transferredBytes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}transferred_bytes'],
+      )!,
+      filesTotal: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}files_total'])!,
+      filesDone: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}files_done'])!,
+      planned: attachedDatabase.typeMapping.read(DriftSqlType.bool, data['${effectivePrefix}planned'])!,
+      options: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}options'])!,
+      retryCount: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}retry_count'])!,
+      activeMs: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}active_ms'])!,
+      failureKind: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}failure_kind']),
+      failureMessage: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}failure_message']),
+      failureDetail: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}failure_detail']),
+      discardPending: attachedDatabase.typeMapping.read(DriftSqlType.bool, data['${effectivePrefix}discard_pending'])!,
+      createdAt: attachedDatabase.typeMapping.read(DriftSqlType.dateTime, data['${effectivePrefix}created_at'])!,
+      startedAt: attachedDatabase.typeMapping.read(DriftSqlType.dateTime, data['${effectivePrefix}started_at']),
+      updatedAt: attachedDatabase.typeMapping.read(DriftSqlType.dateTime, data['${effectivePrefix}updated_at'])!,
+      finishedAt: attachedDatabase.typeMapping.read(DriftSqlType.dateTime, data['${effectivePrefix}finished_at']),
+    );
+  }
+
+  @override
+  $TransfersTable createAlias(String alias) {
+    return $TransfersTable(attachedDatabase, alias);
+  }
+}
+
+class TransferRow extends DataClass implements Insertable<TransferRow> {
+  final String id;
+
+  /// `upload` or `download`.
+  final String direction;
+  final bool isDirectory;
+  final String localPath;
+  final String remotePath;
+
+  /// `TransferStatus` name.
+  final String status;
+
+  /// The saved SSH connection or SFTP server; both null for a quick
+  /// connection, or once the record is deleted.
+  final String? connectionId;
+  final String? sftpConnectionId;
+  final String serverLabel;
+  final String host;
+  final int port;
+  final String username;
+
+  /// `SHA256:` fingerprint of the key the server showed when the transfer
+  /// started. A transfer never continues by itself on a server with another.
+  final String? hostKey;
+
+  /// Order in the queue, lowest first, within a [priority].
+  final int position;
+  final int priority;
+  final int totalBytes;
+  final int transferredBytes;
+  final int filesTotal;
+  final int filesDone;
+
+  /// The folder has been listed: `transfer_files` holds all of it.
+  final bool planned;
+
+  /// JSON: conflict policy, what to preserve and verify, and what is worth
+  /// saying about the result.
+  final String options;
+  final int retryCount;
+
+  /// Time spent moving bytes, waiting left out.
+  final int activeMs;
+
+  /// Why it stopped: a `TransferFailureKind` name, the message shown, and
+  /// the redacted technical detail.
+  final String? failureKind;
+  final String? failureMessage;
+  final String? failureDetail;
+
+  /// A cancelled transfer whose partial file on the server could not be
+  /// removed yet, because the connection was gone.
+  final bool discardPending;
+  final DateTime createdAt;
+  final DateTime? startedAt;
+  final DateTime updatedAt;
+  final DateTime? finishedAt;
+  const TransferRow({
+    required this.id,
+    required this.direction,
+    required this.isDirectory,
+    required this.localPath,
+    required this.remotePath,
+    required this.status,
+    this.connectionId,
+    this.sftpConnectionId,
+    required this.serverLabel,
+    required this.host,
+    required this.port,
+    required this.username,
+    this.hostKey,
+    required this.position,
+    required this.priority,
+    required this.totalBytes,
+    required this.transferredBytes,
+    required this.filesTotal,
+    required this.filesDone,
+    required this.planned,
+    required this.options,
+    required this.retryCount,
+    required this.activeMs,
+    this.failureKind,
+    this.failureMessage,
+    this.failureDetail,
+    required this.discardPending,
+    required this.createdAt,
+    this.startedAt,
+    required this.updatedAt,
+    this.finishedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['direction'] = Variable<String>(direction);
+    map['is_directory'] = Variable<bool>(isDirectory);
+    map['local_path'] = Variable<String>(localPath);
+    map['remote_path'] = Variable<String>(remotePath);
+    map['status'] = Variable<String>(status);
+    if (!nullToAbsent || connectionId != null) {
+      map['connection_id'] = Variable<String>(connectionId);
+    }
+    if (!nullToAbsent || sftpConnectionId != null) {
+      map['sftp_connection_id'] = Variable<String>(sftpConnectionId);
+    }
+    map['server_label'] = Variable<String>(serverLabel);
+    map['host'] = Variable<String>(host);
+    map['port'] = Variable<int>(port);
+    map['username'] = Variable<String>(username);
+    if (!nullToAbsent || hostKey != null) {
+      map['host_key'] = Variable<String>(hostKey);
+    }
+    map['position'] = Variable<int>(position);
+    map['priority'] = Variable<int>(priority);
+    map['total_bytes'] = Variable<int>(totalBytes);
+    map['transferred_bytes'] = Variable<int>(transferredBytes);
+    map['files_total'] = Variable<int>(filesTotal);
+    map['files_done'] = Variable<int>(filesDone);
+    map['planned'] = Variable<bool>(planned);
+    map['options'] = Variable<String>(options);
+    map['retry_count'] = Variable<int>(retryCount);
+    map['active_ms'] = Variable<int>(activeMs);
+    if (!nullToAbsent || failureKind != null) {
+      map['failure_kind'] = Variable<String>(failureKind);
+    }
+    if (!nullToAbsent || failureMessage != null) {
+      map['failure_message'] = Variable<String>(failureMessage);
+    }
+    if (!nullToAbsent || failureDetail != null) {
+      map['failure_detail'] = Variable<String>(failureDetail);
+    }
+    map['discard_pending'] = Variable<bool>(discardPending);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    if (!nullToAbsent || startedAt != null) {
+      map['started_at'] = Variable<DateTime>(startedAt);
+    }
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    if (!nullToAbsent || finishedAt != null) {
+      map['finished_at'] = Variable<DateTime>(finishedAt);
+    }
+    return map;
+  }
+
+  TransfersCompanion toCompanion(bool nullToAbsent) {
+    return TransfersCompanion(
+      id: Value(id),
+      direction: Value(direction),
+      isDirectory: Value(isDirectory),
+      localPath: Value(localPath),
+      remotePath: Value(remotePath),
+      status: Value(status),
+      connectionId: connectionId == null && nullToAbsent ? const Value.absent() : Value(connectionId),
+      sftpConnectionId: sftpConnectionId == null && nullToAbsent ? const Value.absent() : Value(sftpConnectionId),
+      serverLabel: Value(serverLabel),
+      host: Value(host),
+      port: Value(port),
+      username: Value(username),
+      hostKey: hostKey == null && nullToAbsent ? const Value.absent() : Value(hostKey),
+      position: Value(position),
+      priority: Value(priority),
+      totalBytes: Value(totalBytes),
+      transferredBytes: Value(transferredBytes),
+      filesTotal: Value(filesTotal),
+      filesDone: Value(filesDone),
+      planned: Value(planned),
+      options: Value(options),
+      retryCount: Value(retryCount),
+      activeMs: Value(activeMs),
+      failureKind: failureKind == null && nullToAbsent ? const Value.absent() : Value(failureKind),
+      failureMessage: failureMessage == null && nullToAbsent ? const Value.absent() : Value(failureMessage),
+      failureDetail: failureDetail == null && nullToAbsent ? const Value.absent() : Value(failureDetail),
+      discardPending: Value(discardPending),
+      createdAt: Value(createdAt),
+      startedAt: startedAt == null && nullToAbsent ? const Value.absent() : Value(startedAt),
+      updatedAt: Value(updatedAt),
+      finishedAt: finishedAt == null && nullToAbsent ? const Value.absent() : Value(finishedAt),
+    );
+  }
+
+  factory TransferRow.fromJson(Map<String, dynamic> json, {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return TransferRow(
+      id: serializer.fromJson<String>(json['id']),
+      direction: serializer.fromJson<String>(json['direction']),
+      isDirectory: serializer.fromJson<bool>(json['isDirectory']),
+      localPath: serializer.fromJson<String>(json['localPath']),
+      remotePath: serializer.fromJson<String>(json['remotePath']),
+      status: serializer.fromJson<String>(json['status']),
+      connectionId: serializer.fromJson<String?>(json['connectionId']),
+      sftpConnectionId: serializer.fromJson<String?>(json['sftpConnectionId']),
+      serverLabel: serializer.fromJson<String>(json['serverLabel']),
+      host: serializer.fromJson<String>(json['host']),
+      port: serializer.fromJson<int>(json['port']),
+      username: serializer.fromJson<String>(json['username']),
+      hostKey: serializer.fromJson<String?>(json['hostKey']),
+      position: serializer.fromJson<int>(json['position']),
+      priority: serializer.fromJson<int>(json['priority']),
+      totalBytes: serializer.fromJson<int>(json['totalBytes']),
+      transferredBytes: serializer.fromJson<int>(json['transferredBytes']),
+      filesTotal: serializer.fromJson<int>(json['filesTotal']),
+      filesDone: serializer.fromJson<int>(json['filesDone']),
+      planned: serializer.fromJson<bool>(json['planned']),
+      options: serializer.fromJson<String>(json['options']),
+      retryCount: serializer.fromJson<int>(json['retryCount']),
+      activeMs: serializer.fromJson<int>(json['activeMs']),
+      failureKind: serializer.fromJson<String?>(json['failureKind']),
+      failureMessage: serializer.fromJson<String?>(json['failureMessage']),
+      failureDetail: serializer.fromJson<String?>(json['failureDetail']),
+      discardPending: serializer.fromJson<bool>(json['discardPending']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      startedAt: serializer.fromJson<DateTime?>(json['startedAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      finishedAt: serializer.fromJson<DateTime?>(json['finishedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'direction': serializer.toJson<String>(direction),
+      'isDirectory': serializer.toJson<bool>(isDirectory),
+      'localPath': serializer.toJson<String>(localPath),
+      'remotePath': serializer.toJson<String>(remotePath),
+      'status': serializer.toJson<String>(status),
+      'connectionId': serializer.toJson<String?>(connectionId),
+      'sftpConnectionId': serializer.toJson<String?>(sftpConnectionId),
+      'serverLabel': serializer.toJson<String>(serverLabel),
+      'host': serializer.toJson<String>(host),
+      'port': serializer.toJson<int>(port),
+      'username': serializer.toJson<String>(username),
+      'hostKey': serializer.toJson<String?>(hostKey),
+      'position': serializer.toJson<int>(position),
+      'priority': serializer.toJson<int>(priority),
+      'totalBytes': serializer.toJson<int>(totalBytes),
+      'transferredBytes': serializer.toJson<int>(transferredBytes),
+      'filesTotal': serializer.toJson<int>(filesTotal),
+      'filesDone': serializer.toJson<int>(filesDone),
+      'planned': serializer.toJson<bool>(planned),
+      'options': serializer.toJson<String>(options),
+      'retryCount': serializer.toJson<int>(retryCount),
+      'activeMs': serializer.toJson<int>(activeMs),
+      'failureKind': serializer.toJson<String?>(failureKind),
+      'failureMessage': serializer.toJson<String?>(failureMessage),
+      'failureDetail': serializer.toJson<String?>(failureDetail),
+      'discardPending': serializer.toJson<bool>(discardPending),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'startedAt': serializer.toJson<DateTime?>(startedAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'finishedAt': serializer.toJson<DateTime?>(finishedAt),
+    };
+  }
+
+  TransferRow copyWith({
+    String? id,
+    String? direction,
+    bool? isDirectory,
+    String? localPath,
+    String? remotePath,
+    String? status,
+    Value<String?> connectionId = const Value.absent(),
+    Value<String?> sftpConnectionId = const Value.absent(),
+    String? serverLabel,
+    String? host,
+    int? port,
+    String? username,
+    Value<String?> hostKey = const Value.absent(),
+    int? position,
+    int? priority,
+    int? totalBytes,
+    int? transferredBytes,
+    int? filesTotal,
+    int? filesDone,
+    bool? planned,
+    String? options,
+    int? retryCount,
+    int? activeMs,
+    Value<String?> failureKind = const Value.absent(),
+    Value<String?> failureMessage = const Value.absent(),
+    Value<String?> failureDetail = const Value.absent(),
+    bool? discardPending,
+    DateTime? createdAt,
+    Value<DateTime?> startedAt = const Value.absent(),
+    DateTime? updatedAt,
+    Value<DateTime?> finishedAt = const Value.absent(),
+  }) => TransferRow(
+    id: id ?? this.id,
+    direction: direction ?? this.direction,
+    isDirectory: isDirectory ?? this.isDirectory,
+    localPath: localPath ?? this.localPath,
+    remotePath: remotePath ?? this.remotePath,
+    status: status ?? this.status,
+    connectionId: connectionId.present ? connectionId.value : this.connectionId,
+    sftpConnectionId: sftpConnectionId.present ? sftpConnectionId.value : this.sftpConnectionId,
+    serverLabel: serverLabel ?? this.serverLabel,
+    host: host ?? this.host,
+    port: port ?? this.port,
+    username: username ?? this.username,
+    hostKey: hostKey.present ? hostKey.value : this.hostKey,
+    position: position ?? this.position,
+    priority: priority ?? this.priority,
+    totalBytes: totalBytes ?? this.totalBytes,
+    transferredBytes: transferredBytes ?? this.transferredBytes,
+    filesTotal: filesTotal ?? this.filesTotal,
+    filesDone: filesDone ?? this.filesDone,
+    planned: planned ?? this.planned,
+    options: options ?? this.options,
+    retryCount: retryCount ?? this.retryCount,
+    activeMs: activeMs ?? this.activeMs,
+    failureKind: failureKind.present ? failureKind.value : this.failureKind,
+    failureMessage: failureMessage.present ? failureMessage.value : this.failureMessage,
+    failureDetail: failureDetail.present ? failureDetail.value : this.failureDetail,
+    discardPending: discardPending ?? this.discardPending,
+    createdAt: createdAt ?? this.createdAt,
+    startedAt: startedAt.present ? startedAt.value : this.startedAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    finishedAt: finishedAt.present ? finishedAt.value : this.finishedAt,
+  );
+  TransferRow copyWithCompanion(TransfersCompanion data) {
+    return TransferRow(
+      id: data.id.present ? data.id.value : this.id,
+      direction: data.direction.present ? data.direction.value : this.direction,
+      isDirectory: data.isDirectory.present ? data.isDirectory.value : this.isDirectory,
+      localPath: data.localPath.present ? data.localPath.value : this.localPath,
+      remotePath: data.remotePath.present ? data.remotePath.value : this.remotePath,
+      status: data.status.present ? data.status.value : this.status,
+      connectionId: data.connectionId.present ? data.connectionId.value : this.connectionId,
+      sftpConnectionId: data.sftpConnectionId.present ? data.sftpConnectionId.value : this.sftpConnectionId,
+      serverLabel: data.serverLabel.present ? data.serverLabel.value : this.serverLabel,
+      host: data.host.present ? data.host.value : this.host,
+      port: data.port.present ? data.port.value : this.port,
+      username: data.username.present ? data.username.value : this.username,
+      hostKey: data.hostKey.present ? data.hostKey.value : this.hostKey,
+      position: data.position.present ? data.position.value : this.position,
+      priority: data.priority.present ? data.priority.value : this.priority,
+      totalBytes: data.totalBytes.present ? data.totalBytes.value : this.totalBytes,
+      transferredBytes: data.transferredBytes.present ? data.transferredBytes.value : this.transferredBytes,
+      filesTotal: data.filesTotal.present ? data.filesTotal.value : this.filesTotal,
+      filesDone: data.filesDone.present ? data.filesDone.value : this.filesDone,
+      planned: data.planned.present ? data.planned.value : this.planned,
+      options: data.options.present ? data.options.value : this.options,
+      retryCount: data.retryCount.present ? data.retryCount.value : this.retryCount,
+      activeMs: data.activeMs.present ? data.activeMs.value : this.activeMs,
+      failureKind: data.failureKind.present ? data.failureKind.value : this.failureKind,
+      failureMessage: data.failureMessage.present ? data.failureMessage.value : this.failureMessage,
+      failureDetail: data.failureDetail.present ? data.failureDetail.value : this.failureDetail,
+      discardPending: data.discardPending.present ? data.discardPending.value : this.discardPending,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      startedAt: data.startedAt.present ? data.startedAt.value : this.startedAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      finishedAt: data.finishedAt.present ? data.finishedAt.value : this.finishedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TransferRow(')
+          ..write('id: $id, ')
+          ..write('direction: $direction, ')
+          ..write('isDirectory: $isDirectory, ')
+          ..write('localPath: $localPath, ')
+          ..write('remotePath: $remotePath, ')
+          ..write('status: $status, ')
+          ..write('connectionId: $connectionId, ')
+          ..write('sftpConnectionId: $sftpConnectionId, ')
+          ..write('serverLabel: $serverLabel, ')
+          ..write('host: $host, ')
+          ..write('port: $port, ')
+          ..write('username: $username, ')
+          ..write('hostKey: $hostKey, ')
+          ..write('position: $position, ')
+          ..write('priority: $priority, ')
+          ..write('totalBytes: $totalBytes, ')
+          ..write('transferredBytes: $transferredBytes, ')
+          ..write('filesTotal: $filesTotal, ')
+          ..write('filesDone: $filesDone, ')
+          ..write('planned: $planned, ')
+          ..write('options: $options, ')
+          ..write('retryCount: $retryCount, ')
+          ..write('activeMs: $activeMs, ')
+          ..write('failureKind: $failureKind, ')
+          ..write('failureMessage: $failureMessage, ')
+          ..write('failureDetail: $failureDetail, ')
+          ..write('discardPending: $discardPending, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('startedAt: $startedAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('finishedAt: $finishedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    id,
+    direction,
+    isDirectory,
+    localPath,
+    remotePath,
+    status,
+    connectionId,
+    sftpConnectionId,
+    serverLabel,
+    host,
+    port,
+    username,
+    hostKey,
+    position,
+    priority,
+    totalBytes,
+    transferredBytes,
+    filesTotal,
+    filesDone,
+    planned,
+    options,
+    retryCount,
+    activeMs,
+    failureKind,
+    failureMessage,
+    failureDetail,
+    discardPending,
+    createdAt,
+    startedAt,
+    updatedAt,
+    finishedAt,
+  ]);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is TransferRow &&
+          other.id == this.id &&
+          other.direction == this.direction &&
+          other.isDirectory == this.isDirectory &&
+          other.localPath == this.localPath &&
+          other.remotePath == this.remotePath &&
+          other.status == this.status &&
+          other.connectionId == this.connectionId &&
+          other.sftpConnectionId == this.sftpConnectionId &&
+          other.serverLabel == this.serverLabel &&
+          other.host == this.host &&
+          other.port == this.port &&
+          other.username == this.username &&
+          other.hostKey == this.hostKey &&
+          other.position == this.position &&
+          other.priority == this.priority &&
+          other.totalBytes == this.totalBytes &&
+          other.transferredBytes == this.transferredBytes &&
+          other.filesTotal == this.filesTotal &&
+          other.filesDone == this.filesDone &&
+          other.planned == this.planned &&
+          other.options == this.options &&
+          other.retryCount == this.retryCount &&
+          other.activeMs == this.activeMs &&
+          other.failureKind == this.failureKind &&
+          other.failureMessage == this.failureMessage &&
+          other.failureDetail == this.failureDetail &&
+          other.discardPending == this.discardPending &&
+          other.createdAt == this.createdAt &&
+          other.startedAt == this.startedAt &&
+          other.updatedAt == this.updatedAt &&
+          other.finishedAt == this.finishedAt);
+}
+
+class TransfersCompanion extends UpdateCompanion<TransferRow> {
+  final Value<String> id;
+  final Value<String> direction;
+  final Value<bool> isDirectory;
+  final Value<String> localPath;
+  final Value<String> remotePath;
+  final Value<String> status;
+  final Value<String?> connectionId;
+  final Value<String?> sftpConnectionId;
+  final Value<String> serverLabel;
+  final Value<String> host;
+  final Value<int> port;
+  final Value<String> username;
+  final Value<String?> hostKey;
+  final Value<int> position;
+  final Value<int> priority;
+  final Value<int> totalBytes;
+  final Value<int> transferredBytes;
+  final Value<int> filesTotal;
+  final Value<int> filesDone;
+  final Value<bool> planned;
+  final Value<String> options;
+  final Value<int> retryCount;
+  final Value<int> activeMs;
+  final Value<String?> failureKind;
+  final Value<String?> failureMessage;
+  final Value<String?> failureDetail;
+  final Value<bool> discardPending;
+  final Value<DateTime> createdAt;
+  final Value<DateTime?> startedAt;
+  final Value<DateTime> updatedAt;
+  final Value<DateTime?> finishedAt;
+  final Value<int> rowid;
+  const TransfersCompanion({
+    this.id = const Value.absent(),
+    this.direction = const Value.absent(),
+    this.isDirectory = const Value.absent(),
+    this.localPath = const Value.absent(),
+    this.remotePath = const Value.absent(),
+    this.status = const Value.absent(),
+    this.connectionId = const Value.absent(),
+    this.sftpConnectionId = const Value.absent(),
+    this.serverLabel = const Value.absent(),
+    this.host = const Value.absent(),
+    this.port = const Value.absent(),
+    this.username = const Value.absent(),
+    this.hostKey = const Value.absent(),
+    this.position = const Value.absent(),
+    this.priority = const Value.absent(),
+    this.totalBytes = const Value.absent(),
+    this.transferredBytes = const Value.absent(),
+    this.filesTotal = const Value.absent(),
+    this.filesDone = const Value.absent(),
+    this.planned = const Value.absent(),
+    this.options = const Value.absent(),
+    this.retryCount = const Value.absent(),
+    this.activeMs = const Value.absent(),
+    this.failureKind = const Value.absent(),
+    this.failureMessage = const Value.absent(),
+    this.failureDetail = const Value.absent(),
+    this.discardPending = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.startedAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.finishedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  TransfersCompanion.insert({
+    required String id,
+    required String direction,
+    required bool isDirectory,
+    required String localPath,
+    required String remotePath,
+    required String status,
+    this.connectionId = const Value.absent(),
+    this.sftpConnectionId = const Value.absent(),
+    required String serverLabel,
+    required String host,
+    required int port,
+    required String username,
+    this.hostKey = const Value.absent(),
+    required int position,
+    this.priority = const Value.absent(),
+    this.totalBytes = const Value.absent(),
+    this.transferredBytes = const Value.absent(),
+    this.filesTotal = const Value.absent(),
+    this.filesDone = const Value.absent(),
+    this.planned = const Value.absent(),
+    this.options = const Value.absent(),
+    this.retryCount = const Value.absent(),
+    this.activeMs = const Value.absent(),
+    this.failureKind = const Value.absent(),
+    this.failureMessage = const Value.absent(),
+    this.failureDetail = const Value.absent(),
+    this.discardPending = const Value.absent(),
+    required DateTime createdAt,
+    this.startedAt = const Value.absent(),
+    required DateTime updatedAt,
+    this.finishedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       direction = Value(direction),
+       isDirectory = Value(isDirectory),
+       localPath = Value(localPath),
+       remotePath = Value(remotePath),
+       status = Value(status),
+       serverLabel = Value(serverLabel),
+       host = Value(host),
+       port = Value(port),
+       username = Value(username),
+       position = Value(position),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt);
+  static Insertable<TransferRow> custom({
+    Expression<String>? id,
+    Expression<String>? direction,
+    Expression<bool>? isDirectory,
+    Expression<String>? localPath,
+    Expression<String>? remotePath,
+    Expression<String>? status,
+    Expression<String>? connectionId,
+    Expression<String>? sftpConnectionId,
+    Expression<String>? serverLabel,
+    Expression<String>? host,
+    Expression<int>? port,
+    Expression<String>? username,
+    Expression<String>? hostKey,
+    Expression<int>? position,
+    Expression<int>? priority,
+    Expression<int>? totalBytes,
+    Expression<int>? transferredBytes,
+    Expression<int>? filesTotal,
+    Expression<int>? filesDone,
+    Expression<bool>? planned,
+    Expression<String>? options,
+    Expression<int>? retryCount,
+    Expression<int>? activeMs,
+    Expression<String>? failureKind,
+    Expression<String>? failureMessage,
+    Expression<String>? failureDetail,
+    Expression<bool>? discardPending,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? startedAt,
+    Expression<DateTime>? updatedAt,
+    Expression<DateTime>? finishedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (direction != null) 'direction': direction,
+      if (isDirectory != null) 'is_directory': isDirectory,
+      if (localPath != null) 'local_path': localPath,
+      if (remotePath != null) 'remote_path': remotePath,
+      if (status != null) 'status': status,
+      if (connectionId != null) 'connection_id': connectionId,
+      if (sftpConnectionId != null) 'sftp_connection_id': sftpConnectionId,
+      if (serverLabel != null) 'server_label': serverLabel,
+      if (host != null) 'host': host,
+      if (port != null) 'port': port,
+      if (username != null) 'username': username,
+      if (hostKey != null) 'host_key': hostKey,
+      if (position != null) 'position': position,
+      if (priority != null) 'priority': priority,
+      if (totalBytes != null) 'total_bytes': totalBytes,
+      if (transferredBytes != null) 'transferred_bytes': transferredBytes,
+      if (filesTotal != null) 'files_total': filesTotal,
+      if (filesDone != null) 'files_done': filesDone,
+      if (planned != null) 'planned': planned,
+      if (options != null) 'options': options,
+      if (retryCount != null) 'retry_count': retryCount,
+      if (activeMs != null) 'active_ms': activeMs,
+      if (failureKind != null) 'failure_kind': failureKind,
+      if (failureMessage != null) 'failure_message': failureMessage,
+      if (failureDetail != null) 'failure_detail': failureDetail,
+      if (discardPending != null) 'discard_pending': discardPending,
+      if (createdAt != null) 'created_at': createdAt,
+      if (startedAt != null) 'started_at': startedAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (finishedAt != null) 'finished_at': finishedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  TransfersCompanion copyWith({
+    Value<String>? id,
+    Value<String>? direction,
+    Value<bool>? isDirectory,
+    Value<String>? localPath,
+    Value<String>? remotePath,
+    Value<String>? status,
+    Value<String?>? connectionId,
+    Value<String?>? sftpConnectionId,
+    Value<String>? serverLabel,
+    Value<String>? host,
+    Value<int>? port,
+    Value<String>? username,
+    Value<String?>? hostKey,
+    Value<int>? position,
+    Value<int>? priority,
+    Value<int>? totalBytes,
+    Value<int>? transferredBytes,
+    Value<int>? filesTotal,
+    Value<int>? filesDone,
+    Value<bool>? planned,
+    Value<String>? options,
+    Value<int>? retryCount,
+    Value<int>? activeMs,
+    Value<String?>? failureKind,
+    Value<String?>? failureMessage,
+    Value<String?>? failureDetail,
+    Value<bool>? discardPending,
+    Value<DateTime>? createdAt,
+    Value<DateTime?>? startedAt,
+    Value<DateTime>? updatedAt,
+    Value<DateTime?>? finishedAt,
+    Value<int>? rowid,
+  }) {
+    return TransfersCompanion(
+      id: id ?? this.id,
+      direction: direction ?? this.direction,
+      isDirectory: isDirectory ?? this.isDirectory,
+      localPath: localPath ?? this.localPath,
+      remotePath: remotePath ?? this.remotePath,
+      status: status ?? this.status,
+      connectionId: connectionId ?? this.connectionId,
+      sftpConnectionId: sftpConnectionId ?? this.sftpConnectionId,
+      serverLabel: serverLabel ?? this.serverLabel,
+      host: host ?? this.host,
+      port: port ?? this.port,
+      username: username ?? this.username,
+      hostKey: hostKey ?? this.hostKey,
+      position: position ?? this.position,
+      priority: priority ?? this.priority,
+      totalBytes: totalBytes ?? this.totalBytes,
+      transferredBytes: transferredBytes ?? this.transferredBytes,
+      filesTotal: filesTotal ?? this.filesTotal,
+      filesDone: filesDone ?? this.filesDone,
+      planned: planned ?? this.planned,
+      options: options ?? this.options,
+      retryCount: retryCount ?? this.retryCount,
+      activeMs: activeMs ?? this.activeMs,
+      failureKind: failureKind ?? this.failureKind,
+      failureMessage: failureMessage ?? this.failureMessage,
+      failureDetail: failureDetail ?? this.failureDetail,
+      discardPending: discardPending ?? this.discardPending,
+      createdAt: createdAt ?? this.createdAt,
+      startedAt: startedAt ?? this.startedAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      finishedAt: finishedAt ?? this.finishedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (direction.present) {
+      map['direction'] = Variable<String>(direction.value);
+    }
+    if (isDirectory.present) {
+      map['is_directory'] = Variable<bool>(isDirectory.value);
+    }
+    if (localPath.present) {
+      map['local_path'] = Variable<String>(localPath.value);
+    }
+    if (remotePath.present) {
+      map['remote_path'] = Variable<String>(remotePath.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (connectionId.present) {
+      map['connection_id'] = Variable<String>(connectionId.value);
+    }
+    if (sftpConnectionId.present) {
+      map['sftp_connection_id'] = Variable<String>(sftpConnectionId.value);
+    }
+    if (serverLabel.present) {
+      map['server_label'] = Variable<String>(serverLabel.value);
+    }
+    if (host.present) {
+      map['host'] = Variable<String>(host.value);
+    }
+    if (port.present) {
+      map['port'] = Variable<int>(port.value);
+    }
+    if (username.present) {
+      map['username'] = Variable<String>(username.value);
+    }
+    if (hostKey.present) {
+      map['host_key'] = Variable<String>(hostKey.value);
+    }
+    if (position.present) {
+      map['position'] = Variable<int>(position.value);
+    }
+    if (priority.present) {
+      map['priority'] = Variable<int>(priority.value);
+    }
+    if (totalBytes.present) {
+      map['total_bytes'] = Variable<int>(totalBytes.value);
+    }
+    if (transferredBytes.present) {
+      map['transferred_bytes'] = Variable<int>(transferredBytes.value);
+    }
+    if (filesTotal.present) {
+      map['files_total'] = Variable<int>(filesTotal.value);
+    }
+    if (filesDone.present) {
+      map['files_done'] = Variable<int>(filesDone.value);
+    }
+    if (planned.present) {
+      map['planned'] = Variable<bool>(planned.value);
+    }
+    if (options.present) {
+      map['options'] = Variable<String>(options.value);
+    }
+    if (retryCount.present) {
+      map['retry_count'] = Variable<int>(retryCount.value);
+    }
+    if (activeMs.present) {
+      map['active_ms'] = Variable<int>(activeMs.value);
+    }
+    if (failureKind.present) {
+      map['failure_kind'] = Variable<String>(failureKind.value);
+    }
+    if (failureMessage.present) {
+      map['failure_message'] = Variable<String>(failureMessage.value);
+    }
+    if (failureDetail.present) {
+      map['failure_detail'] = Variable<String>(failureDetail.value);
+    }
+    if (discardPending.present) {
+      map['discard_pending'] = Variable<bool>(discardPending.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (startedAt.present) {
+      map['started_at'] = Variable<DateTime>(startedAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (finishedAt.present) {
+      map['finished_at'] = Variable<DateTime>(finishedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TransfersCompanion(')
+          ..write('id: $id, ')
+          ..write('direction: $direction, ')
+          ..write('isDirectory: $isDirectory, ')
+          ..write('localPath: $localPath, ')
+          ..write('remotePath: $remotePath, ')
+          ..write('status: $status, ')
+          ..write('connectionId: $connectionId, ')
+          ..write('sftpConnectionId: $sftpConnectionId, ')
+          ..write('serverLabel: $serverLabel, ')
+          ..write('host: $host, ')
+          ..write('port: $port, ')
+          ..write('username: $username, ')
+          ..write('hostKey: $hostKey, ')
+          ..write('position: $position, ')
+          ..write('priority: $priority, ')
+          ..write('totalBytes: $totalBytes, ')
+          ..write('transferredBytes: $transferredBytes, ')
+          ..write('filesTotal: $filesTotal, ')
+          ..write('filesDone: $filesDone, ')
+          ..write('planned: $planned, ')
+          ..write('options: $options, ')
+          ..write('retryCount: $retryCount, ')
+          ..write('activeMs: $activeMs, ')
+          ..write('failureKind: $failureKind, ')
+          ..write('failureMessage: $failureMessage, ')
+          ..write('failureDetail: $failureDetail, ')
+          ..write('discardPending: $discardPending, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('startedAt: $startedAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('finishedAt: $finishedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $TransferFilesTable extends TransferFiles with TableInfo<$TransferFilesTable, TransferFileRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $TransferFilesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _transferIdMeta = const VerificationMeta('transferId');
+  @override
+  late final GeneratedColumn<String> transferId = GeneratedColumn<String>(
+    'transfer_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('REFERENCES transfers (id) ON DELETE CASCADE'),
+  );
+  static const VerificationMeta _seqMeta = const VerificationMeta('seq');
+  @override
+  late final GeneratedColumn<int> seq = GeneratedColumn<int>(
+    'seq',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _pathMeta = const VerificationMeta('path');
+  @override
+  late final GeneratedColumn<String> path = GeneratedColumn<String>(
+    'path',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _isDirectoryMeta = const VerificationMeta('isDirectory');
+  @override
+  late final GeneratedColumn<bool> isDirectory = GeneratedColumn<bool>(
+    'is_directory',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('CHECK ("is_directory" IN (0, 1))'),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _sizeMeta = const VerificationMeta('size');
+  @override
+  late final GeneratedColumn<int> size = GeneratedColumn<int>(
+    'size',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _modifiedMeta = const VerificationMeta('modified');
+  @override
+  late final GeneratedColumn<int> modified = GeneratedColumn<int>(
+    'modified',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _modeMeta = const VerificationMeta('mode');
+  @override
+  late final GeneratedColumn<int> mode = GeneratedColumn<int>(
+    'mode',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _transferredMeta = const VerificationMeta('transferred');
+  @override
+  late final GeneratedColumn<int> transferred = GeneratedColumn<int>(
+    'transferred',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _syncedMeta = const VerificationMeta('synced');
+  @override
+  late final GeneratedColumn<int> synced = GeneratedColumn<int>(
+    'synced',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _replacesMeta = const VerificationMeta('replaces');
+  @override
+  late final GeneratedColumn<bool> replaces = GeneratedColumn<bool>(
+    'replaces',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('CHECK ("replaces" IN (0, 1))'),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _targetNameMeta = const VerificationMeta('targetName');
+  @override
+  late final GeneratedColumn<String> targetName = GeneratedColumn<String>(
+    'target_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _appendFromMeta = const VerificationMeta('appendFrom');
+  @override
+  late final GeneratedColumn<int> appendFrom = GeneratedColumn<int>(
+    'append_from',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _inPlaceMeta = const VerificationMeta('inPlace');
+  @override
+  late final GeneratedColumn<bool> inPlace = GeneratedColumn<bool>(
+    'in_place',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('CHECK ("in_place" IN (0, 1))'),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _noteMeta = const VerificationMeta('note');
+  @override
+  late final GeneratedColumn<String> note = GeneratedColumn<String>(
+    'note',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    transferId,
+    seq,
+    path,
+    isDirectory,
+    status,
+    size,
+    modified,
+    mode,
+    transferred,
+    synced,
+    replaces,
+    targetName,
+    appendFrom,
+    inPlace,
+    note,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'transfer_files';
+  @override
+  VerificationContext validateIntegrity(Insertable<TransferFileRow> instance, {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('transfer_id')) {
+      context.handle(_transferIdMeta, transferId.isAcceptableOrUnknown(data['transfer_id']!, _transferIdMeta));
+    } else if (isInserting) {
+      context.missing(_transferIdMeta);
+    }
+    if (data.containsKey('seq')) {
+      context.handle(_seqMeta, seq.isAcceptableOrUnknown(data['seq']!, _seqMeta));
+    } else if (isInserting) {
+      context.missing(_seqMeta);
+    }
+    if (data.containsKey('path')) {
+      context.handle(_pathMeta, path.isAcceptableOrUnknown(data['path']!, _pathMeta));
+    } else if (isInserting) {
+      context.missing(_pathMeta);
+    }
+    if (data.containsKey('is_directory')) {
+      context.handle(_isDirectoryMeta, isDirectory.isAcceptableOrUnknown(data['is_directory']!, _isDirectoryMeta));
+    }
+    if (data.containsKey('status')) {
+      context.handle(_statusMeta, status.isAcceptableOrUnknown(data['status']!, _statusMeta));
+    } else if (isInserting) {
+      context.missing(_statusMeta);
+    }
+    if (data.containsKey('size')) {
+      context.handle(_sizeMeta, size.isAcceptableOrUnknown(data['size']!, _sizeMeta));
+    }
+    if (data.containsKey('modified')) {
+      context.handle(_modifiedMeta, modified.isAcceptableOrUnknown(data['modified']!, _modifiedMeta));
+    }
+    if (data.containsKey('mode')) {
+      context.handle(_modeMeta, mode.isAcceptableOrUnknown(data['mode']!, _modeMeta));
+    }
+    if (data.containsKey('transferred')) {
+      context.handle(_transferredMeta, transferred.isAcceptableOrUnknown(data['transferred']!, _transferredMeta));
+    }
+    if (data.containsKey('synced')) {
+      context.handle(_syncedMeta, synced.isAcceptableOrUnknown(data['synced']!, _syncedMeta));
+    }
+    if (data.containsKey('replaces')) {
+      context.handle(_replacesMeta, replaces.isAcceptableOrUnknown(data['replaces']!, _replacesMeta));
+    }
+    if (data.containsKey('target_name')) {
+      context.handle(_targetNameMeta, targetName.isAcceptableOrUnknown(data['target_name']!, _targetNameMeta));
+    }
+    if (data.containsKey('append_from')) {
+      context.handle(_appendFromMeta, appendFrom.isAcceptableOrUnknown(data['append_from']!, _appendFromMeta));
+    }
+    if (data.containsKey('in_place')) {
+      context.handle(_inPlaceMeta, inPlace.isAcceptableOrUnknown(data['in_place']!, _inPlaceMeta));
+    }
+    if (data.containsKey('note')) {
+      context.handle(_noteMeta, note.isAcceptableOrUnknown(data['note']!, _noteMeta));
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {transferId, seq};
+  @override
+  TransferFileRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return TransferFileRow(
+      transferId: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}transfer_id'])!,
+      seq: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}seq'])!,
+      path: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}path'])!,
+      isDirectory: attachedDatabase.typeMapping.read(DriftSqlType.bool, data['${effectivePrefix}is_directory'])!,
+      status: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}status'])!,
+      size: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}size'])!,
+      modified: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}modified']),
+      mode: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}mode']),
+      transferred: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}transferred'])!,
+      synced: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}synced'])!,
+      replaces: attachedDatabase.typeMapping.read(DriftSqlType.bool, data['${effectivePrefix}replaces'])!,
+      targetName: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}target_name']),
+      appendFrom: attachedDatabase.typeMapping.read(DriftSqlType.int, data['${effectivePrefix}append_from']),
+      inPlace: attachedDatabase.typeMapping.read(DriftSqlType.bool, data['${effectivePrefix}in_place'])!,
+      note: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}note']),
+    );
+  }
+
+  @override
+  $TransferFilesTable createAlias(String alias) {
+    return $TransferFilesTable(attachedDatabase, alias);
+  }
+}
+
+class TransferFileRow extends DataClass implements Insertable<TransferFileRow> {
+  final String transferId;
+  final int seq;
+  final String path;
+  final bool isDirectory;
+
+  /// `TransferFileStatus` name.
+  final String status;
+
+  /// The source as it was when copying began; compared before continuing.
+  final int size;
+
+  /// Seconds since the epoch; null when the server does not tell.
+  final int? modified;
+
+  /// The permissions the finished file gets; null leaves the default.
+  final int? mode;
+  final int transferred;
+
+  /// How much was forced to disk: safe even after a power cut.
+  final int synced;
+
+  /// Replacing what is at the destination was agreed to.
+  final bool replaces;
+
+  /// The name used instead of the source's, when both files are kept.
+  final String? targetName;
+
+  /// Set when continuing a file that was at the destination already: its
+  /// length then. It is never made shorter than this.
+  final int? appendFrom;
+
+  /// Written straight into the destination, which cannot be continued.
+  final bool inPlace;
+
+  /// Why it was skipped or failed.
+  final String? note;
+  const TransferFileRow({
+    required this.transferId,
+    required this.seq,
+    required this.path,
+    required this.isDirectory,
+    required this.status,
+    required this.size,
+    this.modified,
+    this.mode,
+    required this.transferred,
+    required this.synced,
+    required this.replaces,
+    this.targetName,
+    this.appendFrom,
+    required this.inPlace,
+    this.note,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['transfer_id'] = Variable<String>(transferId);
+    map['seq'] = Variable<int>(seq);
+    map['path'] = Variable<String>(path);
+    map['is_directory'] = Variable<bool>(isDirectory);
+    map['status'] = Variable<String>(status);
+    map['size'] = Variable<int>(size);
+    if (!nullToAbsent || modified != null) {
+      map['modified'] = Variable<int>(modified);
+    }
+    if (!nullToAbsent || mode != null) {
+      map['mode'] = Variable<int>(mode);
+    }
+    map['transferred'] = Variable<int>(transferred);
+    map['synced'] = Variable<int>(synced);
+    map['replaces'] = Variable<bool>(replaces);
+    if (!nullToAbsent || targetName != null) {
+      map['target_name'] = Variable<String>(targetName);
+    }
+    if (!nullToAbsent || appendFrom != null) {
+      map['append_from'] = Variable<int>(appendFrom);
+    }
+    map['in_place'] = Variable<bool>(inPlace);
+    if (!nullToAbsent || note != null) {
+      map['note'] = Variable<String>(note);
+    }
+    return map;
+  }
+
+  TransferFilesCompanion toCompanion(bool nullToAbsent) {
+    return TransferFilesCompanion(
+      transferId: Value(transferId),
+      seq: Value(seq),
+      path: Value(path),
+      isDirectory: Value(isDirectory),
+      status: Value(status),
+      size: Value(size),
+      modified: modified == null && nullToAbsent ? const Value.absent() : Value(modified),
+      mode: mode == null && nullToAbsent ? const Value.absent() : Value(mode),
+      transferred: Value(transferred),
+      synced: Value(synced),
+      replaces: Value(replaces),
+      targetName: targetName == null && nullToAbsent ? const Value.absent() : Value(targetName),
+      appendFrom: appendFrom == null && nullToAbsent ? const Value.absent() : Value(appendFrom),
+      inPlace: Value(inPlace),
+      note: note == null && nullToAbsent ? const Value.absent() : Value(note),
+    );
+  }
+
+  factory TransferFileRow.fromJson(Map<String, dynamic> json, {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return TransferFileRow(
+      transferId: serializer.fromJson<String>(json['transferId']),
+      seq: serializer.fromJson<int>(json['seq']),
+      path: serializer.fromJson<String>(json['path']),
+      isDirectory: serializer.fromJson<bool>(json['isDirectory']),
+      status: serializer.fromJson<String>(json['status']),
+      size: serializer.fromJson<int>(json['size']),
+      modified: serializer.fromJson<int?>(json['modified']),
+      mode: serializer.fromJson<int?>(json['mode']),
+      transferred: serializer.fromJson<int>(json['transferred']),
+      synced: serializer.fromJson<int>(json['synced']),
+      replaces: serializer.fromJson<bool>(json['replaces']),
+      targetName: serializer.fromJson<String?>(json['targetName']),
+      appendFrom: serializer.fromJson<int?>(json['appendFrom']),
+      inPlace: serializer.fromJson<bool>(json['inPlace']),
+      note: serializer.fromJson<String?>(json['note']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'transferId': serializer.toJson<String>(transferId),
+      'seq': serializer.toJson<int>(seq),
+      'path': serializer.toJson<String>(path),
+      'isDirectory': serializer.toJson<bool>(isDirectory),
+      'status': serializer.toJson<String>(status),
+      'size': serializer.toJson<int>(size),
+      'modified': serializer.toJson<int?>(modified),
+      'mode': serializer.toJson<int?>(mode),
+      'transferred': serializer.toJson<int>(transferred),
+      'synced': serializer.toJson<int>(synced),
+      'replaces': serializer.toJson<bool>(replaces),
+      'targetName': serializer.toJson<String?>(targetName),
+      'appendFrom': serializer.toJson<int?>(appendFrom),
+      'inPlace': serializer.toJson<bool>(inPlace),
+      'note': serializer.toJson<String?>(note),
+    };
+  }
+
+  TransferFileRow copyWith({
+    String? transferId,
+    int? seq,
+    String? path,
+    bool? isDirectory,
+    String? status,
+    int? size,
+    Value<int?> modified = const Value.absent(),
+    Value<int?> mode = const Value.absent(),
+    int? transferred,
+    int? synced,
+    bool? replaces,
+    Value<String?> targetName = const Value.absent(),
+    Value<int?> appendFrom = const Value.absent(),
+    bool? inPlace,
+    Value<String?> note = const Value.absent(),
+  }) => TransferFileRow(
+    transferId: transferId ?? this.transferId,
+    seq: seq ?? this.seq,
+    path: path ?? this.path,
+    isDirectory: isDirectory ?? this.isDirectory,
+    status: status ?? this.status,
+    size: size ?? this.size,
+    modified: modified.present ? modified.value : this.modified,
+    mode: mode.present ? mode.value : this.mode,
+    transferred: transferred ?? this.transferred,
+    synced: synced ?? this.synced,
+    replaces: replaces ?? this.replaces,
+    targetName: targetName.present ? targetName.value : this.targetName,
+    appendFrom: appendFrom.present ? appendFrom.value : this.appendFrom,
+    inPlace: inPlace ?? this.inPlace,
+    note: note.present ? note.value : this.note,
+  );
+  TransferFileRow copyWithCompanion(TransferFilesCompanion data) {
+    return TransferFileRow(
+      transferId: data.transferId.present ? data.transferId.value : this.transferId,
+      seq: data.seq.present ? data.seq.value : this.seq,
+      path: data.path.present ? data.path.value : this.path,
+      isDirectory: data.isDirectory.present ? data.isDirectory.value : this.isDirectory,
+      status: data.status.present ? data.status.value : this.status,
+      size: data.size.present ? data.size.value : this.size,
+      modified: data.modified.present ? data.modified.value : this.modified,
+      mode: data.mode.present ? data.mode.value : this.mode,
+      transferred: data.transferred.present ? data.transferred.value : this.transferred,
+      synced: data.synced.present ? data.synced.value : this.synced,
+      replaces: data.replaces.present ? data.replaces.value : this.replaces,
+      targetName: data.targetName.present ? data.targetName.value : this.targetName,
+      appendFrom: data.appendFrom.present ? data.appendFrom.value : this.appendFrom,
+      inPlace: data.inPlace.present ? data.inPlace.value : this.inPlace,
+      note: data.note.present ? data.note.value : this.note,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TransferFileRow(')
+          ..write('transferId: $transferId, ')
+          ..write('seq: $seq, ')
+          ..write('path: $path, ')
+          ..write('isDirectory: $isDirectory, ')
+          ..write('status: $status, ')
+          ..write('size: $size, ')
+          ..write('modified: $modified, ')
+          ..write('mode: $mode, ')
+          ..write('transferred: $transferred, ')
+          ..write('synced: $synced, ')
+          ..write('replaces: $replaces, ')
+          ..write('targetName: $targetName, ')
+          ..write('appendFrom: $appendFrom, ')
+          ..write('inPlace: $inPlace, ')
+          ..write('note: $note')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    transferId,
+    seq,
+    path,
+    isDirectory,
+    status,
+    size,
+    modified,
+    mode,
+    transferred,
+    synced,
+    replaces,
+    targetName,
+    appendFrom,
+    inPlace,
+    note,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is TransferFileRow &&
+          other.transferId == this.transferId &&
+          other.seq == this.seq &&
+          other.path == this.path &&
+          other.isDirectory == this.isDirectory &&
+          other.status == this.status &&
+          other.size == this.size &&
+          other.modified == this.modified &&
+          other.mode == this.mode &&
+          other.transferred == this.transferred &&
+          other.synced == this.synced &&
+          other.replaces == this.replaces &&
+          other.targetName == this.targetName &&
+          other.appendFrom == this.appendFrom &&
+          other.inPlace == this.inPlace &&
+          other.note == this.note);
+}
+
+class TransferFilesCompanion extends UpdateCompanion<TransferFileRow> {
+  final Value<String> transferId;
+  final Value<int> seq;
+  final Value<String> path;
+  final Value<bool> isDirectory;
+  final Value<String> status;
+  final Value<int> size;
+  final Value<int?> modified;
+  final Value<int?> mode;
+  final Value<int> transferred;
+  final Value<int> synced;
+  final Value<bool> replaces;
+  final Value<String?> targetName;
+  final Value<int?> appendFrom;
+  final Value<bool> inPlace;
+  final Value<String?> note;
+  final Value<int> rowid;
+  const TransferFilesCompanion({
+    this.transferId = const Value.absent(),
+    this.seq = const Value.absent(),
+    this.path = const Value.absent(),
+    this.isDirectory = const Value.absent(),
+    this.status = const Value.absent(),
+    this.size = const Value.absent(),
+    this.modified = const Value.absent(),
+    this.mode = const Value.absent(),
+    this.transferred = const Value.absent(),
+    this.synced = const Value.absent(),
+    this.replaces = const Value.absent(),
+    this.targetName = const Value.absent(),
+    this.appendFrom = const Value.absent(),
+    this.inPlace = const Value.absent(),
+    this.note = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  TransferFilesCompanion.insert({
+    required String transferId,
+    required int seq,
+    required String path,
+    this.isDirectory = const Value.absent(),
+    required String status,
+    this.size = const Value.absent(),
+    this.modified = const Value.absent(),
+    this.mode = const Value.absent(),
+    this.transferred = const Value.absent(),
+    this.synced = const Value.absent(),
+    this.replaces = const Value.absent(),
+    this.targetName = const Value.absent(),
+    this.appendFrom = const Value.absent(),
+    this.inPlace = const Value.absent(),
+    this.note = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : transferId = Value(transferId),
+       seq = Value(seq),
+       path = Value(path),
+       status = Value(status);
+  static Insertable<TransferFileRow> custom({
+    Expression<String>? transferId,
+    Expression<int>? seq,
+    Expression<String>? path,
+    Expression<bool>? isDirectory,
+    Expression<String>? status,
+    Expression<int>? size,
+    Expression<int>? modified,
+    Expression<int>? mode,
+    Expression<int>? transferred,
+    Expression<int>? synced,
+    Expression<bool>? replaces,
+    Expression<String>? targetName,
+    Expression<int>? appendFrom,
+    Expression<bool>? inPlace,
+    Expression<String>? note,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (transferId != null) 'transfer_id': transferId,
+      if (seq != null) 'seq': seq,
+      if (path != null) 'path': path,
+      if (isDirectory != null) 'is_directory': isDirectory,
+      if (status != null) 'status': status,
+      if (size != null) 'size': size,
+      if (modified != null) 'modified': modified,
+      if (mode != null) 'mode': mode,
+      if (transferred != null) 'transferred': transferred,
+      if (synced != null) 'synced': synced,
+      if (replaces != null) 'replaces': replaces,
+      if (targetName != null) 'target_name': targetName,
+      if (appendFrom != null) 'append_from': appendFrom,
+      if (inPlace != null) 'in_place': inPlace,
+      if (note != null) 'note': note,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  TransferFilesCompanion copyWith({
+    Value<String>? transferId,
+    Value<int>? seq,
+    Value<String>? path,
+    Value<bool>? isDirectory,
+    Value<String>? status,
+    Value<int>? size,
+    Value<int?>? modified,
+    Value<int?>? mode,
+    Value<int>? transferred,
+    Value<int>? synced,
+    Value<bool>? replaces,
+    Value<String?>? targetName,
+    Value<int?>? appendFrom,
+    Value<bool>? inPlace,
+    Value<String?>? note,
+    Value<int>? rowid,
+  }) {
+    return TransferFilesCompanion(
+      transferId: transferId ?? this.transferId,
+      seq: seq ?? this.seq,
+      path: path ?? this.path,
+      isDirectory: isDirectory ?? this.isDirectory,
+      status: status ?? this.status,
+      size: size ?? this.size,
+      modified: modified ?? this.modified,
+      mode: mode ?? this.mode,
+      transferred: transferred ?? this.transferred,
+      synced: synced ?? this.synced,
+      replaces: replaces ?? this.replaces,
+      targetName: targetName ?? this.targetName,
+      appendFrom: appendFrom ?? this.appendFrom,
+      inPlace: inPlace ?? this.inPlace,
+      note: note ?? this.note,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (transferId.present) {
+      map['transfer_id'] = Variable<String>(transferId.value);
+    }
+    if (seq.present) {
+      map['seq'] = Variable<int>(seq.value);
+    }
+    if (path.present) {
+      map['path'] = Variable<String>(path.value);
+    }
+    if (isDirectory.present) {
+      map['is_directory'] = Variable<bool>(isDirectory.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (size.present) {
+      map['size'] = Variable<int>(size.value);
+    }
+    if (modified.present) {
+      map['modified'] = Variable<int>(modified.value);
+    }
+    if (mode.present) {
+      map['mode'] = Variable<int>(mode.value);
+    }
+    if (transferred.present) {
+      map['transferred'] = Variable<int>(transferred.value);
+    }
+    if (synced.present) {
+      map['synced'] = Variable<int>(synced.value);
+    }
+    if (replaces.present) {
+      map['replaces'] = Variable<bool>(replaces.value);
+    }
+    if (targetName.present) {
+      map['target_name'] = Variable<String>(targetName.value);
+    }
+    if (appendFrom.present) {
+      map['append_from'] = Variable<int>(appendFrom.value);
+    }
+    if (inPlace.present) {
+      map['in_place'] = Variable<bool>(inPlace.value);
+    }
+    if (note.present) {
+      map['note'] = Variable<String>(note.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TransferFilesCompanion(')
+          ..write('transferId: $transferId, ')
+          ..write('seq: $seq, ')
+          ..write('path: $path, ')
+          ..write('isDirectory: $isDirectory, ')
+          ..write('status: $status, ')
+          ..write('size: $size, ')
+          ..write('modified: $modified, ')
+          ..write('mode: $mode, ')
+          ..write('transferred: $transferred, ')
+          ..write('synced: $synced, ')
+          ..write('replaces: $replaces, ')
+          ..write('targetName: $targetName, ')
+          ..write('appendFrom: $appendFrom, ')
+          ..write('inPlace: $inPlace, ')
+          ..write('note: $note, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -11303,6 +13426,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $SftpConnectionsTable sftpConnections = $SftpConnectionsTable(this);
   late final $ConnectionGroupSettingsTable connectionGroupSettings = $ConnectionGroupSettingsTable(this);
   late final $CommandHistoryTable commandHistory = $CommandHistoryTable(this);
+  late final $TransfersTable transfers = $TransfersTable(this);
+  late final $TransferFilesTable transferFiles = $TransferFilesTable(this);
   late final Index idxGroupsParent = Index(
     'idx_groups_parent',
     'CREATE INDEX idx_groups_parent ON connection_groups (parent_id)',
@@ -11369,6 +13494,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     'idx_command_history_connection',
     'CREATE INDEX idx_command_history_connection ON command_history (connection_id, last_used_at)',
   );
+  late final Index idxTransfersPosition = Index(
+    'idx_transfers_position',
+    'CREATE INDEX idx_transfers_position ON transfers (position)',
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => allSchemaEntities.whereType<TableInfo<Table, Object?>>();
   @override
@@ -11392,6 +13521,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     sftpConnections,
     connectionGroupSettings,
     commandHistory,
+    transfers,
+    transferFiles,
     idxGroupsParent,
     idxConnectionsGroup,
     idxConnectionsFavorite,
@@ -11413,6 +13544,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     idxEndpointsGroup,
     idxSftpConnectionsGroup,
     idxCommandHistoryConnection,
+    idxTransfersPosition,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -11519,6 +13651,18 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     WritePropagation(
       on: TableUpdateQuery.onTableName('connections', limitUpdateKind: UpdateKind.delete),
       result: [TableUpdate('command_history', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName('connections', limitUpdateKind: UpdateKind.delete),
+      result: [TableUpdate('transfers', kind: UpdateKind.update)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName('sftp_connections', limitUpdateKind: UpdateKind.delete),
+      result: [TableUpdate('transfers', kind: UpdateKind.update)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName('transfers', limitUpdateKind: UpdateKind.delete),
+      result: [TableUpdate('transfer_files', kind: UpdateKind.delete)],
     ),
   ]);
 }
@@ -14268,6 +16412,19 @@ final class $$ConnectionsTableReferences extends BaseReferences<_$AppDatabase, $
     final cache = $_typedResult.readTableOrNull(_commandHistoryRefsTable($_db));
     return ProcessedTableManager(manager.$state.copyWith(prefetchedData: cache));
   }
+
+  static MultiTypedResultKey<$TransfersTable, List<TransferRow>> _transfersRefsTable(_$AppDatabase db) =>
+      MultiTypedResultKey.fromTable(db.transfers, aliasName: 'connections__id__transfers__connection_id');
+
+  $$TransfersTableProcessedTableManager get transfersRefs {
+    final manager = $$TransfersTableTableManager(
+      $_db,
+      $_db.transfers,
+    ).filter((f) => f.connectionId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_transfersRefsTable($_db));
+    return ProcessedTableManager(manager.$state.copyWith(prefetchedData: cache));
+  }
 }
 
 class $$ConnectionsTableFilterComposer extends Composer<_$AppDatabase, $ConnectionsTable> {
@@ -14615,6 +16772,24 @@ class $$ConnectionsTableFilterComposer extends Composer<_$AppDatabase, $Connecti
           $$CommandHistoryTableFilterComposer(
             $db: $db,
             $table: $db.commandHistory,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> transfersRefs(Expression<bool> Function($$TransfersTableFilterComposer f) f) {
+    final $$TransfersTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.transfers,
+      getReferencedColumn: (t) => t.connectionId,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$TransfersTableFilterComposer(
+            $db: $db,
+            $table: $db.transfers,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
@@ -15169,6 +17344,24 @@ class $$ConnectionsTableAnnotationComposer extends Composer<_$AppDatabase, $Conn
     );
     return f(composer);
   }
+
+  Expression<T> transfersRefs<T extends Object>(Expression<T> Function($$TransfersTableAnnotationComposer a) f) {
+    final $$TransfersTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.transfers,
+      getReferencedColumn: (t) => t.connectionId,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$TransfersTableAnnotationComposer(
+            $db: $db,
+            $table: $db.transfers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$ConnectionsTableTableManager
@@ -15200,6 +17393,7 @@ class $$ConnectionsTableTableManager
             bool sftpConnectionsRefs,
             bool connectionGroupSettingsRefs,
             bool commandHistoryRefs,
+            bool transfersRefs,
           })
         > {
   $$ConnectionsTableTableManager(_$AppDatabase db, $ConnectionsTable table)
@@ -15373,6 +17567,7 @@ class $$ConnectionsTableTableManager
                 sftpConnectionsRefs = false,
                 connectionGroupSettingsRefs = false,
                 commandHistoryRefs = false,
+                transfersRefs = false,
               }) {
                 return PrefetchHooks(
                   db: db,
@@ -15386,6 +17581,7 @@ class $$ConnectionsTableTableManager
                     if (sftpConnectionsRefs) db.sftpConnections,
                     if (connectionGroupSettingsRefs) db.connectionGroupSettings,
                     if (commandHistoryRefs) db.commandHistory,
+                    if (transfersRefs) db.transfers,
                   ],
                   addJoins:
                       <
@@ -15582,6 +17778,20 @@ class $$ConnectionsTableTableManager
                           referencedColumn: 'connection_id',
                           typedResults: items,
                         ),
+                      if (transfersRefs)
+                        await $_getPrefetchedDataByColumns<
+                          ConnectionRow,
+                          $ConnectionsTable,
+                          TransferRow,
+                          $TransfersTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$ConnectionsTableReferences._transfersRefsTable(db),
+                          managerFromTypedResult: (p0) => $$ConnectionsTableReferences(db, table, p0).transfersRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'connection_id',
+                          typedResults: items,
+                        ),
                     ];
                   },
                 );
@@ -15618,6 +17828,7 @@ typedef $$ConnectionsTableProcessedTableManager =
         bool sftpConnectionsRefs,
         bool connectionGroupSettingsRefs,
         bool commandHistoryRefs,
+        bool transfersRefs,
       })
     >;
 typedef $$KnownHostsTableCreateCompanionBuilder = KnownHostsCompanion Function({
@@ -18995,6 +21206,19 @@ final class $$SftpConnectionsTableReferences
     if (item == null) return manager;
     return ProcessedTableManager(manager.$state.copyWith(prefetchedData: [item]));
   }
+
+  static MultiTypedResultKey<$TransfersTable, List<TransferRow>> _transfersRefsTable(_$AppDatabase db) =>
+      MultiTypedResultKey.fromTable(db.transfers, aliasName: 'sftp_connections__id__transfers__sftp_connection_id');
+
+  $$TransfersTableProcessedTableManager get transfersRefs {
+    final manager = $$TransfersTableTableManager(
+      $_db,
+      $_db.transfers,
+    ).filter((f) => f.sftpConnectionId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_transfersRefsTable($_db));
+    return ProcessedTableManager(manager.$state.copyWith(prefetchedData: cache));
+  }
 }
 
 class $$SftpConnectionsTableFilterComposer extends Composer<_$AppDatabase, $SftpConnectionsTable> {
@@ -19139,6 +21363,24 @@ class $$SftpConnectionsTableFilterComposer extends Composer<_$AppDatabase, $Sftp
           ),
     );
     return composer;
+  }
+
+  Expression<bool> transfersRefs(Expression<bool> Function($$TransfersTableFilterComposer f) f) {
+    final $$TransfersTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.transfers,
+      getReferencedColumn: (t) => t.sftpConnectionId,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$TransfersTableFilterComposer(
+            $db: $db,
+            $table: $db.transfers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
   }
 }
 
@@ -19427,6 +21669,24 @@ class $$SftpConnectionsTableAnnotationComposer extends Composer<_$AppDatabase, $
     );
     return composer;
   }
+
+  Expression<T> transfersRefs<T extends Object>(Expression<T> Function($$TransfersTableAnnotationComposer a) f) {
+    final $$TransfersTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.transfers,
+      getReferencedColumn: (t) => t.sftpConnectionId,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$TransfersTableAnnotationComposer(
+            $db: $db,
+            $table: $db.transfers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$SftpConnectionsTableTableManager
@@ -19442,7 +21702,14 @@ class $$SftpConnectionsTableTableManager
           $$SftpConnectionsTableUpdateCompanionBuilder,
           (SftpConnectionRow, $$SftpConnectionsTableReferences),
           SftpConnectionRow,
-          PrefetchHooks Function({bool groupId, bool credentialId, bool keyId, bool jumpHostId, bool proxyId})
+          PrefetchHooks Function({
+            bool groupId,
+            bool credentialId,
+            bool keyId,
+            bool jumpHostId,
+            bool proxyId,
+            bool transfersRefs,
+          })
         > {
   $$SftpConnectionsTableTableManager(_$AppDatabase db, $SftpConnectionsTable table)
     : super(
@@ -19561,10 +21828,17 @@ class $$SftpConnectionsTableTableManager
               )
               .toList(),
           prefetchHooksCallback:
-              ({groupId = false, credentialId = false, keyId = false, jumpHostId = false, proxyId = false}) {
+              ({
+                groupId = false,
+                credentialId = false,
+                keyId = false,
+                jumpHostId = false,
+                proxyId = false,
+                transfersRefs = false,
+              }) {
                 return PrefetchHooks(
                   db: db,
-                  explicitlyWatchedTables: [],
+                  explicitlyWatchedTables: [if (transfersRefs) db.transfers],
                   addJoins:
                       <
                         T extends TableManagerState<
@@ -19625,7 +21899,22 @@ class $$SftpConnectionsTableTableManager
                         return state;
                       },
                   getPrefetchedDataCallback: (items) async {
-                    return [];
+                    return [
+                      if (transfersRefs)
+                        await $_getPrefetchedDataByColumns<
+                          SftpConnectionRow,
+                          $SftpConnectionsTable,
+                          TransferRow,
+                          $TransfersTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$SftpConnectionsTableReferences._transfersRefsTable(db),
+                          managerFromTypedResult: (p0) => $$SftpConnectionsTableReferences(db, table, p0).transfersRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'sftp_connection_id',
+                          typedResults: items,
+                        ),
+                    ];
                   },
                 );
               },
@@ -19645,7 +21934,14 @@ typedef $$SftpConnectionsTableProcessedTableManager =
       $$SftpConnectionsTableUpdateCompanionBuilder,
       (SftpConnectionRow, $$SftpConnectionsTableReferences),
       SftpConnectionRow,
-      PrefetchHooks Function({bool groupId, bool credentialId, bool keyId, bool jumpHostId, bool proxyId})
+      PrefetchHooks Function({
+        bool groupId,
+        bool credentialId,
+        bool keyId,
+        bool jumpHostId,
+        bool proxyId,
+        bool transfersRefs,
+      })
     >;
 typedef $$ConnectionGroupSettingsTableCreateCompanionBuilder = ConnectionGroupSettingsCompanion Function({
   required String groupId,
@@ -20745,6 +23041,1163 @@ typedef $$CommandHistoryTableProcessedTableManager =
       CommandHistoryRow,
       PrefetchHooks Function({bool connectionId})
     >;
+typedef $$TransfersTableCreateCompanionBuilder = TransfersCompanion Function({
+  required String id,
+  required String direction,
+  required bool isDirectory,
+  required String localPath,
+  required String remotePath,
+  required String status,
+  Value<String?> connectionId,
+  Value<String?> sftpConnectionId,
+  required String serverLabel,
+  required String host,
+  required int port,
+  required String username,
+  Value<String?> hostKey,
+  required int position,
+  Value<int> priority,
+  Value<int> totalBytes,
+  Value<int> transferredBytes,
+  Value<int> filesTotal,
+  Value<int> filesDone,
+  Value<bool> planned,
+  Value<String> options,
+  Value<int> retryCount,
+  Value<int> activeMs,
+  Value<String?> failureKind,
+  Value<String?> failureMessage,
+  Value<String?> failureDetail,
+  Value<bool> discardPending,
+  required DateTime createdAt,
+  Value<DateTime?> startedAt,
+  required DateTime updatedAt,
+  Value<DateTime?> finishedAt,
+  Value<int> rowid,
+});
+typedef $$TransfersTableUpdateCompanionBuilder = TransfersCompanion Function({
+  Value<String> id,
+  Value<String> direction,
+  Value<bool> isDirectory,
+  Value<String> localPath,
+  Value<String> remotePath,
+  Value<String> status,
+  Value<String?> connectionId,
+  Value<String?> sftpConnectionId,
+  Value<String> serverLabel,
+  Value<String> host,
+  Value<int> port,
+  Value<String> username,
+  Value<String?> hostKey,
+  Value<int> position,
+  Value<int> priority,
+  Value<int> totalBytes,
+  Value<int> transferredBytes,
+  Value<int> filesTotal,
+  Value<int> filesDone,
+  Value<bool> planned,
+  Value<String> options,
+  Value<int> retryCount,
+  Value<int> activeMs,
+  Value<String?> failureKind,
+  Value<String?> failureMessage,
+  Value<String?> failureDetail,
+  Value<bool> discardPending,
+  Value<DateTime> createdAt,
+  Value<DateTime?> startedAt,
+  Value<DateTime> updatedAt,
+  Value<DateTime?> finishedAt,
+  Value<int> rowid,
+});
+
+final class $$TransfersTableReferences extends BaseReferences<_$AppDatabase, $TransfersTable, TransferRow> {
+  $$TransfersTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $ConnectionsTable _connectionIdTable(_$AppDatabase db) =>
+      db.connections.createAlias('transfers__connection_id__connections__id');
+
+  $$ConnectionsTableProcessedTableManager? get connectionId {
+    final $_column = $_itemColumn<String>('connection_id');
+    if ($_column == null) return null;
+    final manager = $$ConnectionsTableTableManager($_db, $_db.connections).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_connectionIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(manager.$state.copyWith(prefetchedData: [item]));
+  }
+
+  static $SftpConnectionsTable _sftpConnectionIdTable(_$AppDatabase db) =>
+      db.sftpConnections.createAlias('transfers__sftp_connection_id__sftp_connections__id');
+
+  $$SftpConnectionsTableProcessedTableManager? get sftpConnectionId {
+    final $_column = $_itemColumn<String>('sftp_connection_id');
+    if ($_column == null) return null;
+    final manager = $$SftpConnectionsTableTableManager(
+      $_db,
+      $_db.sftpConnections,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_sftpConnectionIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(manager.$state.copyWith(prefetchedData: [item]));
+  }
+
+  static MultiTypedResultKey<$TransferFilesTable, List<TransferFileRow>> _transferFilesRefsTable(_$AppDatabase db) =>
+      MultiTypedResultKey.fromTable(db.transferFiles, aliasName: 'transfers__id__transfer_files__transfer_id');
+
+  $$TransferFilesTableProcessedTableManager get transferFilesRefs {
+    final manager = $$TransferFilesTableTableManager(
+      $_db,
+      $_db.transferFiles,
+    ).filter((f) => f.transferId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_transferFilesRefsTable($_db));
+    return ProcessedTableManager(manager.$state.copyWith(prefetchedData: cache));
+  }
+}
+
+class $$TransfersTableFilterComposer extends Composer<_$AppDatabase, $TransfersTable> {
+  $$TransfersTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get direction =>
+      $composableBuilder(column: $table.direction, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get isDirectory =>
+      $composableBuilder(column: $table.isDirectory, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get localPath =>
+      $composableBuilder(column: $table.localPath, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get remotePath =>
+      $composableBuilder(column: $table.remotePath, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get serverLabel =>
+      $composableBuilder(column: $table.serverLabel, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get host => $composableBuilder(column: $table.host, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get port => $composableBuilder(column: $table.port, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get username =>
+      $composableBuilder(column: $table.username, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get hostKey =>
+      $composableBuilder(column: $table.hostKey, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get position =>
+      $composableBuilder(column: $table.position, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get priority =>
+      $composableBuilder(column: $table.priority, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get totalBytes =>
+      $composableBuilder(column: $table.totalBytes, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get transferredBytes =>
+      $composableBuilder(column: $table.transferredBytes, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get filesTotal =>
+      $composableBuilder(column: $table.filesTotal, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get filesDone =>
+      $composableBuilder(column: $table.filesDone, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get planned =>
+      $composableBuilder(column: $table.planned, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get options =>
+      $composableBuilder(column: $table.options, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get retryCount =>
+      $composableBuilder(column: $table.retryCount, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get activeMs =>
+      $composableBuilder(column: $table.activeMs, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get failureKind =>
+      $composableBuilder(column: $table.failureKind, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get failureMessage =>
+      $composableBuilder(column: $table.failureMessage, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get failureDetail =>
+      $composableBuilder(column: $table.failureDetail, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get discardPending =>
+      $composableBuilder(column: $table.discardPending, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get startedAt =>
+      $composableBuilder(column: $table.startedAt, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get finishedAt =>
+      $composableBuilder(column: $table.finishedAt, builder: (column) => ColumnFilters(column));
+
+  $$ConnectionsTableFilterComposer get connectionId {
+    final $$ConnectionsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.connectionId,
+      referencedTable: $db.connections,
+      getReferencedColumn: (t) => t.id,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$ConnectionsTableFilterComposer(
+            $db: $db,
+            $table: $db.connections,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$SftpConnectionsTableFilterComposer get sftpConnectionId {
+    final $$SftpConnectionsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sftpConnectionId,
+      referencedTable: $db.sftpConnections,
+      getReferencedColumn: (t) => t.id,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$SftpConnectionsTableFilterComposer(
+            $db: $db,
+            $table: $db.sftpConnections,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  Expression<bool> transferFilesRefs(Expression<bool> Function($$TransferFilesTableFilterComposer f) f) {
+    final $$TransferFilesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.transferFiles,
+      getReferencedColumn: (t) => t.transferId,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$TransferFilesTableFilterComposer(
+            $db: $db,
+            $table: $db.transferFiles,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$TransfersTableOrderingComposer extends Composer<_$AppDatabase, $TransfersTable> {
+  $$TransfersTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get direction =>
+      $composableBuilder(column: $table.direction, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get isDirectory =>
+      $composableBuilder(column: $table.isDirectory, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get localPath =>
+      $composableBuilder(column: $table.localPath, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get remotePath =>
+      $composableBuilder(column: $table.remotePath, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get serverLabel =>
+      $composableBuilder(column: $table.serverLabel, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get host =>
+      $composableBuilder(column: $table.host, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get port =>
+      $composableBuilder(column: $table.port, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get username =>
+      $composableBuilder(column: $table.username, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get hostKey =>
+      $composableBuilder(column: $table.hostKey, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get position =>
+      $composableBuilder(column: $table.position, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get priority =>
+      $composableBuilder(column: $table.priority, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get totalBytes =>
+      $composableBuilder(column: $table.totalBytes, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get transferredBytes =>
+      $composableBuilder(column: $table.transferredBytes, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get filesTotal =>
+      $composableBuilder(column: $table.filesTotal, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get filesDone =>
+      $composableBuilder(column: $table.filesDone, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get planned =>
+      $composableBuilder(column: $table.planned, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get options =>
+      $composableBuilder(column: $table.options, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get retryCount =>
+      $composableBuilder(column: $table.retryCount, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get activeMs =>
+      $composableBuilder(column: $table.activeMs, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get failureKind =>
+      $composableBuilder(column: $table.failureKind, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get failureMessage =>
+      $composableBuilder(column: $table.failureMessage, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get failureDetail =>
+      $composableBuilder(column: $table.failureDetail, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get discardPending =>
+      $composableBuilder(column: $table.discardPending, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get startedAt =>
+      $composableBuilder(column: $table.startedAt, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get finishedAt =>
+      $composableBuilder(column: $table.finishedAt, builder: (column) => ColumnOrderings(column));
+
+  $$ConnectionsTableOrderingComposer get connectionId {
+    final $$ConnectionsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.connectionId,
+      referencedTable: $db.connections,
+      getReferencedColumn: (t) => t.id,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$ConnectionsTableOrderingComposer(
+            $db: $db,
+            $table: $db.connections,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$SftpConnectionsTableOrderingComposer get sftpConnectionId {
+    final $$SftpConnectionsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sftpConnectionId,
+      referencedTable: $db.sftpConnections,
+      getReferencedColumn: (t) => t.id,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$SftpConnectionsTableOrderingComposer(
+            $db: $db,
+            $table: $db.sftpConnections,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$TransfersTableAnnotationComposer extends Composer<_$AppDatabase, $TransfersTable> {
+  $$TransfersTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id => $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get direction => $composableBuilder(column: $table.direction, builder: (column) => column);
+
+  GeneratedColumn<bool> get isDirectory => $composableBuilder(column: $table.isDirectory, builder: (column) => column);
+
+  GeneratedColumn<String> get localPath => $composableBuilder(column: $table.localPath, builder: (column) => column);
+
+  GeneratedColumn<String> get remotePath => $composableBuilder(column: $table.remotePath, builder: (column) => column);
+
+  GeneratedColumn<String> get status => $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<String> get serverLabel =>
+      $composableBuilder(column: $table.serverLabel, builder: (column) => column);
+
+  GeneratedColumn<String> get host => $composableBuilder(column: $table.host, builder: (column) => column);
+
+  GeneratedColumn<int> get port => $composableBuilder(column: $table.port, builder: (column) => column);
+
+  GeneratedColumn<String> get username => $composableBuilder(column: $table.username, builder: (column) => column);
+
+  GeneratedColumn<String> get hostKey => $composableBuilder(column: $table.hostKey, builder: (column) => column);
+
+  GeneratedColumn<int> get position => $composableBuilder(column: $table.position, builder: (column) => column);
+
+  GeneratedColumn<int> get priority => $composableBuilder(column: $table.priority, builder: (column) => column);
+
+  GeneratedColumn<int> get totalBytes => $composableBuilder(column: $table.totalBytes, builder: (column) => column);
+
+  GeneratedColumn<int> get transferredBytes =>
+      $composableBuilder(column: $table.transferredBytes, builder: (column) => column);
+
+  GeneratedColumn<int> get filesTotal => $composableBuilder(column: $table.filesTotal, builder: (column) => column);
+
+  GeneratedColumn<int> get filesDone => $composableBuilder(column: $table.filesDone, builder: (column) => column);
+
+  GeneratedColumn<bool> get planned => $composableBuilder(column: $table.planned, builder: (column) => column);
+
+  GeneratedColumn<String> get options => $composableBuilder(column: $table.options, builder: (column) => column);
+
+  GeneratedColumn<int> get retryCount => $composableBuilder(column: $table.retryCount, builder: (column) => column);
+
+  GeneratedColumn<int> get activeMs => $composableBuilder(column: $table.activeMs, builder: (column) => column);
+
+  GeneratedColumn<String> get failureKind =>
+      $composableBuilder(column: $table.failureKind, builder: (column) => column);
+
+  GeneratedColumn<String> get failureMessage =>
+      $composableBuilder(column: $table.failureMessage, builder: (column) => column);
+
+  GeneratedColumn<String> get failureDetail =>
+      $composableBuilder(column: $table.failureDetail, builder: (column) => column);
+
+  GeneratedColumn<bool> get discardPending =>
+      $composableBuilder(column: $table.discardPending, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt => $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get startedAt => $composableBuilder(column: $table.startedAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt => $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get finishedAt =>
+      $composableBuilder(column: $table.finishedAt, builder: (column) => column);
+
+  $$ConnectionsTableAnnotationComposer get connectionId {
+    final $$ConnectionsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.connectionId,
+      referencedTable: $db.connections,
+      getReferencedColumn: (t) => t.id,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$ConnectionsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.connections,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$SftpConnectionsTableAnnotationComposer get sftpConnectionId {
+    final $$SftpConnectionsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sftpConnectionId,
+      referencedTable: $db.sftpConnections,
+      getReferencedColumn: (t) => t.id,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$SftpConnectionsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.sftpConnections,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  Expression<T> transferFilesRefs<T extends Object>(
+    Expression<T> Function($$TransferFilesTableAnnotationComposer a) f,
+  ) {
+    final $$TransferFilesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.transferFiles,
+      getReferencedColumn: (t) => t.transferId,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$TransferFilesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.transferFiles,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$TransfersTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $TransfersTable,
+          TransferRow,
+          $$TransfersTableFilterComposer,
+          $$TransfersTableOrderingComposer,
+          $$TransfersTableAnnotationComposer,
+          $$TransfersTableCreateCompanionBuilder,
+          $$TransfersTableUpdateCompanionBuilder,
+          (TransferRow, $$TransfersTableReferences),
+          TransferRow,
+          PrefetchHooks Function({bool connectionId, bool sftpConnectionId, bool transferFilesRefs})
+        > {
+  $$TransfersTableTableManager(_$AppDatabase db, $TransfersTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () => $$TransfersTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () => $$TransfersTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () => $$TransfersTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> direction = const Value.absent(),
+                Value<bool> isDirectory = const Value.absent(),
+                Value<String> localPath = const Value.absent(),
+                Value<String> remotePath = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<String?> connectionId = const Value.absent(),
+                Value<String?> sftpConnectionId = const Value.absent(),
+                Value<String> serverLabel = const Value.absent(),
+                Value<String> host = const Value.absent(),
+                Value<int> port = const Value.absent(),
+                Value<String> username = const Value.absent(),
+                Value<String?> hostKey = const Value.absent(),
+                Value<int> position = const Value.absent(),
+                Value<int> priority = const Value.absent(),
+                Value<int> totalBytes = const Value.absent(),
+                Value<int> transferredBytes = const Value.absent(),
+                Value<int> filesTotal = const Value.absent(),
+                Value<int> filesDone = const Value.absent(),
+                Value<bool> planned = const Value.absent(),
+                Value<String> options = const Value.absent(),
+                Value<int> retryCount = const Value.absent(),
+                Value<int> activeMs = const Value.absent(),
+                Value<String?> failureKind = const Value.absent(),
+                Value<String?> failureMessage = const Value.absent(),
+                Value<String?> failureDetail = const Value.absent(),
+                Value<bool> discardPending = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime?> startedAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<DateTime?> finishedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => TransfersCompanion(
+                id: id,
+                direction: direction,
+                isDirectory: isDirectory,
+                localPath: localPath,
+                remotePath: remotePath,
+                status: status,
+                connectionId: connectionId,
+                sftpConnectionId: sftpConnectionId,
+                serverLabel: serverLabel,
+                host: host,
+                port: port,
+                username: username,
+                hostKey: hostKey,
+                position: position,
+                priority: priority,
+                totalBytes: totalBytes,
+                transferredBytes: transferredBytes,
+                filesTotal: filesTotal,
+                filesDone: filesDone,
+                planned: planned,
+                options: options,
+                retryCount: retryCount,
+                activeMs: activeMs,
+                failureKind: failureKind,
+                failureMessage: failureMessage,
+                failureDetail: failureDetail,
+                discardPending: discardPending,
+                createdAt: createdAt,
+                startedAt: startedAt,
+                updatedAt: updatedAt,
+                finishedAt: finishedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String direction,
+                required bool isDirectory,
+                required String localPath,
+                required String remotePath,
+                required String status,
+                Value<String?> connectionId = const Value.absent(),
+                Value<String?> sftpConnectionId = const Value.absent(),
+                required String serverLabel,
+                required String host,
+                required int port,
+                required String username,
+                Value<String?> hostKey = const Value.absent(),
+                required int position,
+                Value<int> priority = const Value.absent(),
+                Value<int> totalBytes = const Value.absent(),
+                Value<int> transferredBytes = const Value.absent(),
+                Value<int> filesTotal = const Value.absent(),
+                Value<int> filesDone = const Value.absent(),
+                Value<bool> planned = const Value.absent(),
+                Value<String> options = const Value.absent(),
+                Value<int> retryCount = const Value.absent(),
+                Value<int> activeMs = const Value.absent(),
+                Value<String?> failureKind = const Value.absent(),
+                Value<String?> failureMessage = const Value.absent(),
+                Value<String?> failureDetail = const Value.absent(),
+                Value<bool> discardPending = const Value.absent(),
+                required DateTime createdAt,
+                Value<DateTime?> startedAt = const Value.absent(),
+                required DateTime updatedAt,
+                Value<DateTime?> finishedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => TransfersCompanion.insert(
+                id: id,
+                direction: direction,
+                isDirectory: isDirectory,
+                localPath: localPath,
+                remotePath: remotePath,
+                status: status,
+                connectionId: connectionId,
+                sftpConnectionId: sftpConnectionId,
+                serverLabel: serverLabel,
+                host: host,
+                port: port,
+                username: username,
+                hostKey: hostKey,
+                position: position,
+                priority: priority,
+                totalBytes: totalBytes,
+                transferredBytes: transferredBytes,
+                filesTotal: filesTotal,
+                filesDone: filesDone,
+                planned: planned,
+                options: options,
+                retryCount: retryCount,
+                activeMs: activeMs,
+                failureKind: failureKind,
+                failureMessage: failureMessage,
+                failureDetail: failureDetail,
+                discardPending: discardPending,
+                createdAt: createdAt,
+                startedAt: startedAt,
+                updatedAt: updatedAt,
+                finishedAt: finishedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable<$TransfersTable, TransferRow>(table), $$TransfersTableReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: ({connectionId = false, sftpConnectionId = false, transferFilesRefs = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [if (transferFilesRefs) db.transferFiles],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (connectionId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.connectionId,
+                        referencedTable: $$TransfersTableReferences._connectionIdTable(db),
+                        referencedColumn: $$TransfersTableReferences._connectionIdTable(db).id,
+                      ) as T;
+                    }
+                    if (sftpConnectionId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.sftpConnectionId,
+                        referencedTable: $$TransfersTableReferences._sftpConnectionIdTable(db),
+                        referencedColumn: $$TransfersTableReferences._sftpConnectionIdTable(db).id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [
+                  if (transferFilesRefs)
+                    await $_getPrefetchedDataByColumns<
+                      TransferRow,
+                      $TransfersTable,
+                      TransferFileRow,
+                      $TransferFilesTable
+                    >(
+                      currentTable: table,
+                      referencedTable: $$TransfersTableReferences._transferFilesRefsTable(db),
+                      managerFromTypedResult: (p0) => $$TransfersTableReferences(db, table, p0).transferFilesRefs,
+                      currentColumn: 'id',
+                      referencedColumn: 'transfer_id',
+                      typedResults: items,
+                    ),
+                ];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$TransfersTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $TransfersTable,
+      TransferRow,
+      $$TransfersTableFilterComposer,
+      $$TransfersTableOrderingComposer,
+      $$TransfersTableAnnotationComposer,
+      $$TransfersTableCreateCompanionBuilder,
+      $$TransfersTableUpdateCompanionBuilder,
+      (TransferRow, $$TransfersTableReferences),
+      TransferRow,
+      PrefetchHooks Function({bool connectionId, bool sftpConnectionId, bool transferFilesRefs})
+    >;
+typedef $$TransferFilesTableCreateCompanionBuilder = TransferFilesCompanion Function({
+  required String transferId,
+  required int seq,
+  required String path,
+  Value<bool> isDirectory,
+  required String status,
+  Value<int> size,
+  Value<int?> modified,
+  Value<int?> mode,
+  Value<int> transferred,
+  Value<int> synced,
+  Value<bool> replaces,
+  Value<String?> targetName,
+  Value<int?> appendFrom,
+  Value<bool> inPlace,
+  Value<String?> note,
+  Value<int> rowid,
+});
+typedef $$TransferFilesTableUpdateCompanionBuilder = TransferFilesCompanion Function({
+  Value<String> transferId,
+  Value<int> seq,
+  Value<String> path,
+  Value<bool> isDirectory,
+  Value<String> status,
+  Value<int> size,
+  Value<int?> modified,
+  Value<int?> mode,
+  Value<int> transferred,
+  Value<int> synced,
+  Value<bool> replaces,
+  Value<String?> targetName,
+  Value<int?> appendFrom,
+  Value<bool> inPlace,
+  Value<String?> note,
+  Value<int> rowid,
+});
+
+final class $$TransferFilesTableReferences extends BaseReferences<_$AppDatabase, $TransferFilesTable, TransferFileRow> {
+  $$TransferFilesTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $TransfersTable _transferIdTable(_$AppDatabase db) =>
+      db.transfers.createAlias('transfer_files__transfer_id__transfers__id');
+
+  $$TransfersTableProcessedTableManager get transferId {
+    final $_column = $_itemColumn<String>('transfer_id')!;
+
+    final manager = $$TransfersTableTableManager($_db, $_db.transfers).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_transferIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(manager.$state.copyWith(prefetchedData: [item]));
+  }
+}
+
+class $$TransferFilesTableFilterComposer extends Composer<_$AppDatabase, $TransferFilesTable> {
+  $$TransferFilesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get seq => $composableBuilder(column: $table.seq, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get path => $composableBuilder(column: $table.path, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get isDirectory =>
+      $composableBuilder(column: $table.isDirectory, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get size => $composableBuilder(column: $table.size, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get modified =>
+      $composableBuilder(column: $table.modified, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get mode => $composableBuilder(column: $table.mode, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get transferred =>
+      $composableBuilder(column: $table.transferred, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get synced =>
+      $composableBuilder(column: $table.synced, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get replaces =>
+      $composableBuilder(column: $table.replaces, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get targetName =>
+      $composableBuilder(column: $table.targetName, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get appendFrom =>
+      $composableBuilder(column: $table.appendFrom, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get inPlace =>
+      $composableBuilder(column: $table.inPlace, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get note => $composableBuilder(column: $table.note, builder: (column) => ColumnFilters(column));
+
+  $$TransfersTableFilterComposer get transferId {
+    final $$TransfersTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.transferId,
+      referencedTable: $db.transfers,
+      getReferencedColumn: (t) => t.id,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$TransfersTableFilterComposer(
+            $db: $db,
+            $table: $db.transfers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$TransferFilesTableOrderingComposer extends Composer<_$AppDatabase, $TransferFilesTable> {
+  $$TransferFilesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get seq => $composableBuilder(column: $table.seq, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get path =>
+      $composableBuilder(column: $table.path, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get isDirectory =>
+      $composableBuilder(column: $table.isDirectory, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get size =>
+      $composableBuilder(column: $table.size, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get modified =>
+      $composableBuilder(column: $table.modified, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get mode =>
+      $composableBuilder(column: $table.mode, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get transferred =>
+      $composableBuilder(column: $table.transferred, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get synced =>
+      $composableBuilder(column: $table.synced, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get replaces =>
+      $composableBuilder(column: $table.replaces, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get targetName =>
+      $composableBuilder(column: $table.targetName, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get appendFrom =>
+      $composableBuilder(column: $table.appendFrom, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get inPlace =>
+      $composableBuilder(column: $table.inPlace, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get note =>
+      $composableBuilder(column: $table.note, builder: (column) => ColumnOrderings(column));
+
+  $$TransfersTableOrderingComposer get transferId {
+    final $$TransfersTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.transferId,
+      referencedTable: $db.transfers,
+      getReferencedColumn: (t) => t.id,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$TransfersTableOrderingComposer(
+            $db: $db,
+            $table: $db.transfers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$TransferFilesTableAnnotationComposer extends Composer<_$AppDatabase, $TransferFilesTable> {
+  $$TransferFilesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get seq => $composableBuilder(column: $table.seq, builder: (column) => column);
+
+  GeneratedColumn<String> get path => $composableBuilder(column: $table.path, builder: (column) => column);
+
+  GeneratedColumn<bool> get isDirectory => $composableBuilder(column: $table.isDirectory, builder: (column) => column);
+
+  GeneratedColumn<String> get status => $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<int> get size => $composableBuilder(column: $table.size, builder: (column) => column);
+
+  GeneratedColumn<int> get modified => $composableBuilder(column: $table.modified, builder: (column) => column);
+
+  GeneratedColumn<int> get mode => $composableBuilder(column: $table.mode, builder: (column) => column);
+
+  GeneratedColumn<int> get transferred => $composableBuilder(column: $table.transferred, builder: (column) => column);
+
+  GeneratedColumn<int> get synced => $composableBuilder(column: $table.synced, builder: (column) => column);
+
+  GeneratedColumn<bool> get replaces => $composableBuilder(column: $table.replaces, builder: (column) => column);
+
+  GeneratedColumn<String> get targetName => $composableBuilder(column: $table.targetName, builder: (column) => column);
+
+  GeneratedColumn<int> get appendFrom => $composableBuilder(column: $table.appendFrom, builder: (column) => column);
+
+  GeneratedColumn<bool> get inPlace => $composableBuilder(column: $table.inPlace, builder: (column) => column);
+
+  GeneratedColumn<String> get note => $composableBuilder(column: $table.note, builder: (column) => column);
+
+  $$TransfersTableAnnotationComposer get transferId {
+    final $$TransfersTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.transferId,
+      referencedTable: $db.transfers,
+      getReferencedColumn: (t) => t.id,
+      builder: (joinBuilder, {$addJoinBuilderToRootComposer, $removeJoinBuilderFromRootComposer}) =>
+          $$TransfersTableAnnotationComposer(
+            $db: $db,
+            $table: $db.transfers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer: $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$TransferFilesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $TransferFilesTable,
+          TransferFileRow,
+          $$TransferFilesTableFilterComposer,
+          $$TransferFilesTableOrderingComposer,
+          $$TransferFilesTableAnnotationComposer,
+          $$TransferFilesTableCreateCompanionBuilder,
+          $$TransferFilesTableUpdateCompanionBuilder,
+          (TransferFileRow, $$TransferFilesTableReferences),
+          TransferFileRow,
+          PrefetchHooks Function({bool transferId})
+        > {
+  $$TransferFilesTableTableManager(_$AppDatabase db, $TransferFilesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () => $$TransferFilesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () => $$TransferFilesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () => $$TransferFilesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> transferId = const Value.absent(),
+                Value<int> seq = const Value.absent(),
+                Value<String> path = const Value.absent(),
+                Value<bool> isDirectory = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<int> size = const Value.absent(),
+                Value<int?> modified = const Value.absent(),
+                Value<int?> mode = const Value.absent(),
+                Value<int> transferred = const Value.absent(),
+                Value<int> synced = const Value.absent(),
+                Value<bool> replaces = const Value.absent(),
+                Value<String?> targetName = const Value.absent(),
+                Value<int?> appendFrom = const Value.absent(),
+                Value<bool> inPlace = const Value.absent(),
+                Value<String?> note = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => TransferFilesCompanion(
+                transferId: transferId,
+                seq: seq,
+                path: path,
+                isDirectory: isDirectory,
+                status: status,
+                size: size,
+                modified: modified,
+                mode: mode,
+                transferred: transferred,
+                synced: synced,
+                replaces: replaces,
+                targetName: targetName,
+                appendFrom: appendFrom,
+                inPlace: inPlace,
+                note: note,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String transferId,
+                required int seq,
+                required String path,
+                Value<bool> isDirectory = const Value.absent(),
+                required String status,
+                Value<int> size = const Value.absent(),
+                Value<int?> modified = const Value.absent(),
+                Value<int?> mode = const Value.absent(),
+                Value<int> transferred = const Value.absent(),
+                Value<int> synced = const Value.absent(),
+                Value<bool> replaces = const Value.absent(),
+                Value<String?> targetName = const Value.absent(),
+                Value<int?> appendFrom = const Value.absent(),
+                Value<bool> inPlace = const Value.absent(),
+                Value<String?> note = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => TransferFilesCompanion.insert(
+                transferId: transferId,
+                seq: seq,
+                path: path,
+                isDirectory: isDirectory,
+                status: status,
+                size: size,
+                modified: modified,
+                mode: mode,
+                transferred: transferred,
+                synced: synced,
+                replaces: replaces,
+                targetName: targetName,
+                appendFrom: appendFrom,
+                inPlace: inPlace,
+                note: note,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$TransferFilesTable, TransferFileRow>(table),
+                  $$TransferFilesTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({transferId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (transferId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.transferId,
+                        referencedTable: $$TransferFilesTableReferences._transferIdTable(db),
+                        referencedColumn: $$TransferFilesTableReferences._transferIdTable(db).id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$TransferFilesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $TransferFilesTable,
+      TransferFileRow,
+      $$TransferFilesTableFilterComposer,
+      $$TransferFilesTableOrderingComposer,
+      $$TransferFilesTableAnnotationComposer,
+      $$TransferFilesTableCreateCompanionBuilder,
+      $$TransferFilesTableUpdateCompanionBuilder,
+      (TransferFileRow, $$TransferFilesTableReferences),
+      TransferFileRow,
+      PrefetchHooks Function({bool transferId})
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -20773,4 +24226,6 @@ class $AppDatabaseManager {
   $$ConnectionGroupSettingsTableTableManager get connectionGroupSettings =>
       $$ConnectionGroupSettingsTableTableManager(_db, _db.connectionGroupSettings);
   $$CommandHistoryTableTableManager get commandHistory => $$CommandHistoryTableTableManager(_db, _db.commandHistory);
+  $$TransfersTableTableManager get transfers => $$TransfersTableTableManager(_db, _db.transfers);
+  $$TransferFilesTableTableManager get transferFiles => $$TransferFilesTableTableManager(_db, _db.transferFiles);
 }

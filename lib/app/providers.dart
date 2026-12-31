@@ -14,6 +14,7 @@ import '../features/activity/activity_recorder.dart';
 import '../features/activity/retention.dart';
 import '../data/database/app_database.dart';
 import '../data/repositories/drift_repositories.dart';
+import '../data/repositories/drift_transfer_repository.dart';
 import '../data/secure/secure_secret_store.dart';
 import '../domain/entities/entities.dart';
 import '../domain/interfaces/repositories.dart';
@@ -24,6 +25,7 @@ import '../features/connections/ssh_config_importer.dart';
 import '../features/credentials/credential_vault.dart';
 import '../features/port_forwarding/forwarding_service.dart';
 import '../features/settings/backup_service.dart';
+import '../features/sftp/transfer_connections.dart';
 import '../features/sftp/transfer_queue.dart';
 import '../features/ssh/connection_manager.dart';
 import '../features/ssh/host_key_verifier.dart';
@@ -33,6 +35,7 @@ import '../features/ssh/ssh_connector.dart';
 import '../features/ssh/proxy_connector.dart';
 import '../features/ssh/saved_password_linker.dart';
 import '../features/ssh/ssh_target.dart';
+import '../features/terminal/workspace_controller.dart' show sshInteractionProvider;
 
 /// Composition root. Infrastructure providers are overridden in
 /// `bootstrap.dart` (real database, OS credential store) and in tests
@@ -465,13 +468,43 @@ final effectiveProfileLoaderProvider = Provider<Future<ConnectionProfile?> Funct
   };
 });
 
+final transferRepositoryProvider = Provider<TransferRepository>(
+  (ref) => DriftTransferRepository(ref.watch(databaseProvider)),
+);
+
+/// How transfers get their connections back after a drop or a restart:
+/// through the saved record, as it is now.
+final transferConnectionsProvider = Provider<TransferConnections>((ref) {
+  final resolver = ref.watch(targetResolverProvider);
+  final connections = ref.watch(connectionRepositoryProvider);
+  final sftpProfiles = ref.watch(sftpProfileRepositoryProvider);
+  return ManagedTransferConnections(
+    manager: ref.watch(connectionManagerProvider),
+    interaction: () => ref.read(sshInteractionProvider),
+    resolve: (server) async {
+      final settings = ref.read(settingsProvider);
+      final id = server.connectionId, sftpId = server.sftpConnectionId;
+      if (id != null) {
+        final profile = await connections.getById(id);
+        return profile == null ? null : resolver.resolve(profile, settings);
+      }
+      if (sftpId == null) return null;
+      final profile = await sftpProfiles.getById(sftpId);
+      return profile == null ? null : resolver.resolveSftp(profile, settings);
+    },
+    executionPolicy: (id) async => (await ref.read(effectiveProfileLoaderProvider)(id))?.executionPolicy,
+  );
+});
+
 final transferQueueProvider = ChangeNotifierProvider<TransferQueue>((ref) {
   final queue = TransferQueue(
     activity: ref.watch(activityRecorderProvider),
-    maxConcurrent: ref.read(settingsProvider).transferConcurrency,
+    repository: ref.watch(transferRepositoryProvider),
+    connections: ref.watch(transferConnectionsProvider),
+    settings: TransferSettings.of(ref.read(settingsProvider)),
   );
-  // Follows the setting without dropping the queue.
-  ref.listen(settingsProvider.select((s) => s.transferConcurrency), (_, n) => queue.maxConcurrent = n);
+  // Follows the settings without dropping the queue.
+  ref.listen(settingsProvider, (_, s) => queue.settings = TransferSettings.of(s));
   return queue;
 });
 

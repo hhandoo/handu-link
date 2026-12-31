@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import '../../core/errors/app_exception.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/utilities/batches.dart';
+import '../ssh/ssh_connection.dart';
 
 final posix = p.posix;
 final _log = Logger('sftp.fs');
@@ -42,12 +43,37 @@ class RemoteEntry {
 
 /// File operations over an [SftpClient] with consistent error mapping.
 class RemoteFs {
-  RemoteFs(this.client);
-  final SftpClient client;
+  RemoteFs(this._client) : _connection = null;
+
+  /// Over [connection], whose file server is started again should it end
+  /// while the connection lives on (an idle limit, or an administrator).
+  RemoteFs.over(SshConnection connection, this._client) : _connection = connection;
+
+  SftpClient _client;
+  final SshConnection? _connection;
+
+  SftpClient get client => _client;
+
+  /// Runs [request], and again on a new channel if the old one turns out to
+  /// have ended. One that is not [repeatable] is not sent twice, as it may
+  /// have been carried out; the next request then works.
+  Future<T> _send<T>(Future<T> Function(SftpClient client) request, {bool repeatable = true}) async {
+    final used = _client;
+    try {
+      return await request(used);
+    } on SftpAbortError {
+      final connection = _connection;
+      if (connection == null || !connection.isConnected || connection.closedByUser) rethrow;
+      connection.forgetSftp(used);
+      _client = await connection.sftp();
+      if (!repeatable) rethrow;
+      return request(_client);
+    }
+  }
 
   Future<String> home() async {
     try {
-      return await client.absolute('.');
+      return await _send((c) => c.absolute('.'));
     } on Object catch (e) {
       throw AppException.from(e, action: 'Resolving home directory');
     }
@@ -55,7 +81,7 @@ class RemoteFs {
 
   Future<String> canonical(String path) async {
     try {
-      return await client.absolute(path);
+      return await _send((c) => c.absolute(path));
     } on Object catch (e) {
       throw AppException.from(e, action: 'Opening $path');
     }
@@ -64,7 +90,7 @@ class RemoteFs {
   Future<List<RemoteEntry>> list(String dir) async {
     try {
       final names = <SftpName>[];
-      for (final n in await client.listdir(dir)) {
+      for (final n in await _send((c) => c.listdir(dir))) {
         if (n.filename == '.' || n.filename == '..') continue;
         // An SFTP file name never contains "/" or NUL. A server that sends
         // one is broken or hostile; the entry is left out rather than joined
@@ -117,7 +143,7 @@ class RemoteFs {
   Future<Map<String, bool>> _linksToFolders(List<String> links) async {
     final dirs = await inBatches(links, (path) async {
       try {
-        return (await client.stat(path)).isDirectory;
+        return (await _send((c) => c.stat(path))).isDirectory;
       } on Object {
         return false; // dangling link
       }
@@ -139,14 +165,14 @@ class RemoteFs {
 
   Future<SftpFileAttrs?> statOrNull(String path) async {
     try {
-      return await client.stat(path);
+      return await _send((c) => c.stat(path));
     } on SftpStatusError catch (e) {
       if (e.code == SftpStatusCode.noSuchFile) return null;
       throw AppException.from(e, action: 'Checking $path');
     }
   }
 
-  Future<void> mkdir(String path) => _wrap('Creating folder $path', () => client.mkdir(path));
+  Future<void> mkdir(String path) => _wrap('Creating folder $path', (c) => c.mkdir(path));
 
   Future<void> mkdirs(String path) async {
     final parts = posix.split(path);
@@ -162,10 +188,10 @@ class RemoteFs {
     }
   }
 
-  Future<void> rename(String from, String to) => _wrap('Renaming', () => client.rename(from, to));
+  Future<void> rename(String from, String to) => _wrap('Renaming', (c) => c.rename(from, to));
 
   Future<void> chmod(String path, int mode) =>
-      _wrap('Changing permissions', () => client.setStat(path, SftpFileAttrs(mode: SftpFileMode.value(mode & 0xFFF))));
+      _wrap('Changing permissions', (c) => c.setStat(path, SftpFileAttrs(mode: SftpFileMode.value(mode & 0xFFF))));
 
   /// Deletes a file, or a folder recursively.
   Future<void> delete(RemoteEntry entry) async {
@@ -173,15 +199,15 @@ class RemoteFs {
       for (final child in await list(entry.path)) {
         await delete(child);
       }
-      await _wrap('Deleting ${entry.path}', () => client.rmdir(entry.path));
+      await _wrap('Deleting ${entry.path}', (c) => c.rmdir(entry.path));
     } else {
-      await _wrap('Deleting ${entry.path}', () => client.remove(entry.path));
+      await _wrap('Deleting ${entry.path}', (c) => c.remove(entry.path));
     }
   }
 
-  Future<T> _wrap<T>(String action, Future<T> Function() body) async {
+  Future<T> _wrap<T>(String action, Future<T> Function(SftpClient client) body) async {
     try {
-      return await body();
+      return await _send(body, repeatable: false);
     } on Object catch (e) {
       throw AppException.from(e, action: action);
     }

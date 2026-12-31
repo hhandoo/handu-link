@@ -49,6 +49,9 @@ void main() {
     // confirmation show those.
     'lib/features/snippets/multi_run/multi_run_service.dart',
     'lib/features/snippets/multi_run/multi_run_dialog.dart',
+    // Reads the SshTarget of an open connection; the policy it asks for comes
+    // from effectiveProfileLoaderProvider (transferConnectionsProvider).
+    'lib/features/sftp/transfer_connections.dart',
     // SFTP records take no group settings.
     'lib/features/sftp/ui/sftp_editor.dart',
   };

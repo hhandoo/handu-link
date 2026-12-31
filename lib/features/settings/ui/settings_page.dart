@@ -33,10 +33,12 @@ import '../app_lock.dart';
 import '../biometric_unlock.dart';
 import '../../terminal/history/ui/history_settings.dart';
 import 'diagnostics_section.dart';
+import 'int_field.dart';
 import 'integrations_section.dart';
 import 'network_section.dart';
 import 'platform_section.dart';
 import 'settings_heading.dart';
+import 'transfer_settings.dart';
 
 enum SettingsSection {
   general('General', LucideIcons.settings),
@@ -217,62 +219,7 @@ _Update _updater(WidgetRef ref) => ref.read(settingsProvider.notifier).update;
 
 Widget _title(String t, [String? sub]) => SettingsHeading(t, description: sub);
 
-/// Integer field that commits on submit or focus loss, clamped.
-class _IntField extends StatefulWidget {
-  const _IntField({
-    required this.value,
-    required this.min,
-    required this.max,
-    required this.onChanged,
-    this.width = 90,
-  });
-  final int value;
-  final int min;
-  final int max;
-  final ValueChanged<int> onChanged;
-  final double width;
-  @override
-  State<_IntField> createState() => _IntFieldState();
-}
-
-class _IntFieldState extends State<_IntField> {
-  late final _c = TextEditingController(text: '${widget.value}');
-  final _focus = FocusNode();
-
-  @override
-  void initState() {
-    super.initState();
-    _focus.addListener(() {
-      if (!_focus.hasFocus) _commit();
-    });
-  }
-
-  @override
-  void didUpdateWidget(_IntField old) {
-    super.didUpdateWidget(old);
-    if (!_focus.hasFocus && old.value != widget.value) _c.text = '${widget.value}';
-  }
-
-  @override
-  void dispose() {
-    _c.dispose();
-    _focus.dispose();
-    super.dispose();
-  }
-
-  void _commit() {
-    final v = int.tryParse(_c.text.trim());
-    final clamped = (v ?? widget.value).clamp(widget.min, widget.max);
-    _c.text = '$clamped';
-    if (clamped != widget.value) widget.onChanged(clamped);
-  }
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: widget.width,
-    child: TextField(controller: _c, focusNode: _focus, onSubmitted: (_) => _commit(), textAlign: TextAlign.right),
-  );
-}
+typedef _IntField = IntField;
 
 class _General extends ConsumerWidget {
   const _General();
@@ -878,7 +825,7 @@ class _SftpSettings extends ConsumerWidget {
             children: [
               SettingRow(
                 title: 'When a file already exists',
-                description: 'Asked, replaced, skipped, or kept beside the new copy under a numbered name.',
+                description: 'Asking shows both files with their sizes and dates.',
                 control: SizedBox(
                   width: 220,
                   child: AppSelect<TransferConflictPolicy>(
@@ -909,23 +856,7 @@ class _SftpSettings extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: Space.md),
-        SectionCard(
-          title: 'Transfers',
-          child: Column(
-            children: [
-              SettingRow(
-                title: 'Transfers at once',
-                description: 'The rest wait in the queue. Folder sizes are only measured when you ask.',
-                control: _IntField(
-                  value: s.transferConcurrency,
-                  min: 1,
-                  max: 8,
-                  onChanged: (v) => update((x) => x.copyWith(transferConcurrency: v)),
-                ),
-              ),
-            ],
-          ),
-        ),
+        const TransferSettingsCards(),
       ],
     );
   }

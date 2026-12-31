@@ -42,6 +42,11 @@ typedef SocketFactory = Future<SSHSocket> Function(String host, int port, Durati
 
 /// Lets the caller abort a connection attempt (e.g. closing the tab).
 class ConnectCancellation {
+  ConnectCancellation({this.onStage});
+
+  /// Hears how far the attempt is.
+  final void Function(SshConnectStage stage)? onStage;
+
   bool _cancelled = false;
   bool _finished = false;
   final _listeners = <void Function()>[];
@@ -69,6 +74,15 @@ class ConnectCancellation {
 
 /// Progress messages for the UI ("Connecting to bastion…").
 typedef ConnectProgress = void Function(String message);
+
+/// How far a connection attempt is, for showing more than "connecting".
+enum SshConnectStage {
+  /// Reaching the server and checking its host key.
+  connecting,
+
+  /// The host key is trusted; signing in.
+  authenticating,
+}
 
 /// Establishes authenticated SSH connections.
 ///
@@ -121,7 +135,7 @@ class SshConnector {
     final ui = _GuardedInteraction(interaction, _PromptGuard(sw.stop, sw.start), cancellation);
     final jumpClients = <SSHClient>[];
     final historyId = _uuid.v4();
-    final session = _SessionSetup();
+    final session = _SessionSetup(cancellation?.onStage);
     final notices = session.notices;
     try {
       for (final hop in target.jumpChain) {
@@ -130,6 +144,7 @@ class SshConnector {
         jumpClients.add(hopClient);
       }
       onProgress?.call('Connecting to ${target.label}…');
+      cancellation?.onStage?.call(SshConnectStage.connecting);
       final client = await _openAuthenticated(
         target,
         ui,
@@ -188,6 +203,7 @@ class SshConnector {
         jumpClients: jumpClients,
         handshakeLatency: sw.elapsed,
         historyId: target.profileId == null ? null : historyId,
+        hostKeyFingerprint: session.hostKey,
         notices: notices.stream,
         setupNotices: session.early.toList(),
         environment: target.envVars.isEmpty ? null : () => environmentFor(target),
@@ -409,6 +425,7 @@ class SshConnector {
           ),
         );
         rejection = why;
+        if (ok) session?.hostKeyAccepted(fingerprint);
         return ok;
       },
       onPasswordRequest: () async {
@@ -1071,6 +1088,18 @@ class SshConnector {
 /// What the final target's session options report: refusals while a shell
 /// is set up, and what was known before any shell opened.
 class _SessionSetup {
+  _SessionSetup([this._onStage]);
+  final void Function(SshConnectStage stage)? _onStage;
+
+  /// Fingerprint of the final target's host key, once accepted.
+  String? hostKey;
+
+  void hostKeyAccepted(String fingerprint) {
+    // Asked again when keys are renewed later; signing in happens once.
+    if (hostKey == null) _onStage?.call(SshConnectStage.authenticating);
+    hostKey = fingerprint;
+  }
+
   // Synchronous, so a refusal reported while a shell is being set up
   // reaches the shell's listener before the shell call returns.
   // ignore: close_sinks, closed by the connector when the client ends or connecting fails

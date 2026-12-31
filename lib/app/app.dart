@@ -57,18 +57,16 @@ class _HanduLinkAppState extends ConsumerState<HanduLinkApp> {
     // The first check waits a minute after start, and runs only when the
     // setting is on (Settings → About → Updates).
     ref.read(updateProvider.notifier).start();
-    _lifecycle = AppLifecycleListener(onExitRequested: _onExitRequested);
+    _lifecycle = AppLifecycleListener(
+      onExitRequested: _onExitRequested,
+      // Android may end an app in the background without another word.
+      onHide: () => unawaited(ref.read(transferQueueProvider).flush()),
+    );
+    unawaited(_restoreTransfers());
     if (widget.restoreWorkspace) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         // Wait for unlock so prompts are not hidden behind the lock screen.
-        if (ref.read(appLockProvider).locked) {
-          final unlocked = Completer<void>();
-          final watch = ref.listenManual(appLockProvider.select((s) => s.locked), (_, locked) {
-            if (!locked && !unlocked.isCompleted) unlocked.complete();
-          });
-          await unlocked.future;
-          watch.close();
-        }
+        await _unlocked();
         if (!mounted) return;
         try {
           final workspace = ref.read(workspaceProvider.notifier);
@@ -93,6 +91,27 @@ class _HanduLinkAppState extends ConsumerState<HanduLinkApp> {
     }
   }
 
+  Future<void> _unlocked() async {
+    if (!ref.read(appLockProvider).locked) return;
+    final unlocked = Completer<void>();
+    final watch = ref.listenManual(appLockProvider.select((s) => s.locked), (_, locked) {
+      if (!locked && !unlocked.isCompleted) unlocked.complete();
+    });
+    await unlocked.future;
+    watch.close();
+  }
+
+  /// Shows the transfers of the last session, and continues those it left
+  /// unfinished when the settings say so: once unlocked, as that signs in to
+  /// servers.
+  Future<void> _restoreTransfers() async {
+    final queue = ref.read(transferQueueProvider);
+    await queue.restore();
+    if (!mounted || !ref.read(settingsProvider).transferResumeAtStart) return;
+    await _unlocked();
+    if (mounted) queue.continueLastSession();
+  }
+
   @override
   void dispose() {
     _lifecycle.dispose();
@@ -109,6 +128,13 @@ class _HanduLinkAppState extends ConsumerState<HanduLinkApp> {
     await AppWindow.hide();
     final manager = ref.read(connectionManagerProvider);
     _log.event('Closing', {'connections': manager.active.length});
+    try {
+      // Before the connections end: transfers note where they are, to go on
+      // from there the next time.
+      await ref.read(transferQueueProvider).shutdown().timeout(const Duration(milliseconds: 400));
+    } on Object catch (e) {
+      _log.warn('Storing transfers did not finish', error: e);
+    }
     try {
       // An Ansible run is stopped too: ansible-playbook would otherwise go on
       // without the app's agent and leave hosts half-changed.

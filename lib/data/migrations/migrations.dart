@@ -19,6 +19,9 @@ import '../database/app_database.dart';
 ///       (none); proxy and agent key for SFTP servers; certificates for SSH
 ///       keys. Adds tables and columns whose defaults keep every existing
 ///       row working as before; no row is rewritten.
+///   5 — file transfers and the files in them, so that an interrupted one
+///       continues after a restart. Adds two tables and an index; no row is
+///       rewritten.
 ///
 /// Rules: steps only add tables, columns and indexes; a version that has
 /// been merged is never edited, a change gets a new version. Before an
@@ -32,7 +35,7 @@ import '../database/app_database.dart';
 class AppMigrations {
   const AppMigrations._();
 
-  static const currentVersion = 4;
+  static const currentVersion = 5;
 
   static Future<void> run(AppDatabase db, Migrator m, int from, int to) async {
     if (from > to) {
@@ -102,6 +105,10 @@ class AppMigrations {
         }
         await m.addColumn(db.sshKeys, db.sshKeys.certificate);
         await m.addColumn(db.sshKeys, db.sshKeys.certificatePath);
+      case 4:
+        await m.createTable(db.transfers);
+        await m.createTable(db.transferFiles);
+        await m.createIndex(db.idxTransfersPosition);
       default:
         throw StateError('No migration path from schema v$version');
     }
