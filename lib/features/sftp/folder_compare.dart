@@ -178,17 +178,26 @@ Future<FolderComparison?> compareFolders({
       );
     }
   }
-  return _Comparer(here, server, ignoreCase: ignoreCase ?? await ignoresCase(localRoot)).compare();
+  return _Comparer(here, server, ignoreCase: ignoreCase ?? await ignoresCase(localRoot, here.entries.keys)).compare();
 }
 
 /// Whether the file system of the folder [dir] takes "A" and "a" for the same
-/// name. Asked of the folder itself where that can differ.
-Future<bool> ignoresCase(String dir) async {
+/// name. Elsewhere than on Windows and macOS that can differ from folder to
+/// folder (a memory card, the shared storage of Android), so one of the
+/// [names] in it is asked for in other letter case; with none to ask for,
+/// [dir] itself is.
+Future<bool> ignoresCase(
+  String dir,
+  Iterable<String> names, {
+  Future<bool> Function(String a, String b) identical = FileSystemEntity.identical,
+}) async {
   if (Platform.isWindows || Platform.isMacOS) return true;
-  final other = dir.toUpperCase() == dir ? dir.toLowerCase() : dir.toUpperCase();
-  if (other == dir) return false;
+  String other(String name) => name.toUpperCase() == name ? name.toLowerCase() : name.toUpperCase();
+  final inside = names.where((n) => !n.contains('/') && other(n) != n).firstOrNull;
+  final (folder, name) = inside == null ? (p.dirname(dir), p.basename(dir)) : (dir, inside);
+  if (other(name) == name) return false;
   try {
-    return await FileSystemEntity.identical(dir, other);
+    return await identical(p.join(folder, name), p.join(folder, other(name)));
   } on FileSystemException {
     return false;
   }
@@ -379,7 +388,7 @@ Future<FolderComparison?> compareContents(
   final different = <String>{};
   var same = 0, failed = 0, refused = 0, next = 0;
   // A server without a tool for it says so each time; a few answers are enough.
-  bool hopeless() => refused >= 3 && same + different.length == 0;
+  bool hopeless() => !connection.isConnected || (refused >= 3 && same + different.length == 0);
 
   Future<void> lane() async {
     while (next < paths.length && !cancellation.isCancelled && !hopeless()) {
@@ -439,6 +448,8 @@ Future<FolderComparison?> compareContents(
           ? null
           : !mayRunCommands
           ? 'running commands on this server is turned off in its connection settings'
+          : !connection.isConnected
+          ? 'the connection was lost'
           : hopeless()
           ? 'the server could not compute checksums'
           : 'the checksum could not be computed on one of the sides',

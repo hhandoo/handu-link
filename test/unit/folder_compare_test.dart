@@ -166,6 +166,21 @@ void main() {
     expect(kinds(await compare()).keys, containsAll(['Docs/a', 'docs/b', 'README', 'readme']));
   }, skip: Platform.isWindows || Platform.isMacOS);
 
+  test('whether letter case counts is asked of what is in the folder, not of the way to it', () async {
+    // A memory card in a folder tree where case does count.
+    Future<bool> card(String a, String b) async {
+      for (final path in [a, b]) {
+        if (p.dirname(path) != '/mnt/card') throw const FileSystemException('Not there');
+      }
+      return a.toLowerCase() == b.toLowerCase();
+    }
+
+    expect(await ignoresCase('/mnt/card', ['12', 'Photos/a', 'Photos'], identical: card), isTrue);
+    write('here', 'Photos/a', 'a');
+    expect(await ignoresCase(p.join(dir.path, 'here'), ['Photos', 'Photos/a']), isFalse);
+    expect(await ignoresCase(p.join(dir.path, 'server'), []), isFalse);
+  }, testOn: 'linux');
+
   test('unfinished transfers, links and disguised names take no part on either side', () async {
     write('here', '.a.bin.0123456789ab-0.handulink-part', 'half');
     write('server', 'photo\u202Egpj.exe', 'x');
