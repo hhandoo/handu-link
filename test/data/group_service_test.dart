@@ -272,6 +272,30 @@ void main() {
     });
   });
 
+  test("a group's default terminal profile wins over its parent's, chosen or after a deletion", () async {
+    for (final id in ['t1', 't2']) {
+      await env.terminalProfiles.upsert(TerminalProfile(id: id, name: id));
+    }
+    await service.save(GroupDefaults(groupId: top, terminalProfileId: 't1'), app);
+    final c = await add('c', group: team, inherits: {InheritableField.terminalProfile});
+    expect((await effective(c.id)).terminalProfileId, 't1');
+
+    await service.save(GroupDefaults(groupId: team, terminalProfileSet: true), app);
+    expect((await env.groupSettings.get(team))!.sets(InheritableField.terminalProfile), isTrue);
+    expect((await effective(c.id)).terminalProfileId, isNull);
+
+    await service.save(GroupDefaults(groupId: team, terminalProfileId: 't2'), app);
+    expect((await effective(c.id)).terminalProfileId, 't2');
+    await env.terminalProfiles.delete('t2');
+    expect((await effective(c.id)).terminalProfileId, isNull, reason: 'the default, not the one of the parent');
+    final copy = GroupDefaults.fromJson((await env.groupSettings.get(team))!.toJson());
+    expect(copy.sets(InheritableField.terminalProfile), isTrue, reason: 'an export keeps it');
+
+    // Left to the parent again.
+    await service.save(GroupDefaults(groupId: team), app);
+    expect((await effective(c.id)).terminalProfileId, 't1');
+  });
+
   group('moving a group', () {
     test('says which connections change, a proxy included', () async {
       final other = const Uuid().v4();

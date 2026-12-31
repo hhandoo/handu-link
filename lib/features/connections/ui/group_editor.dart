@@ -225,6 +225,7 @@ class _GroupEditorState extends ConsumerState<GroupEditor> {
       keepAliveSeconds: on(InheritableField.keepAlive) ? int.parse(_keepAlive.text.trim()) : null,
       compression: on(InheritableField.compression) ? _compression : null,
       terminalProfileId: on(InheritableField.terminalProfile) ? _terminalProfileId : null,
+      terminalProfileSet: on(InheritableField.terminalProfile),
       startupCommand: on(InheritableField.startupCommand) ? _startup.text.trim() : null,
       envVars: on(InheritableField.envVars) ? _envVars.value : null,
       agentForwarding: on(InheritableField.agentForwarding) ? _forwarding : null,
