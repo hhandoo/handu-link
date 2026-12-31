@@ -125,8 +125,11 @@ class _DiagnosticsSectionState extends ConsumerState<DiagnosticsSection> {
   }
 
   Future<void> _setKeep(bool keep) async {
-    await ref.read(settingsProvider.notifier).update((s) => s.copyWith(keepLogFile: keep));
-    await AppLogging.useFile(ref.read(logFileProvider), enabled: keep);
+    final file = ref.read(logFileProvider);
+    // Not saved: the setting is back as it was, and so is the file.
+    final saved = await ref.read(settingsProvider.notifier).update((s) => s.copyWith(keepLogFile: keep));
+    await AppLogging.useFile(file, enabled: saved ? keep : !keep);
+    if (!mounted) return;
     await _readFile();
   }
 
