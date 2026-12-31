@@ -39,12 +39,6 @@ class TerminalViewController extends Notifier<TerminalViewState2> {
   void zoom(double delta, {bool reset = false}) =>
       state = state._with(zoom: reset ? 0 : (state.zoom + delta).clamp(-8, 24));
 
-  void toggleFind(String sessionId) {
-    final open = {...state.findOpen};
-    if (!open.remove(sessionId)) open.add(sessionId);
-    state = state._with(findOpen: open);
-  }
-
   /// Opens Find, or goes back to its field when it is open.
   void openFind(String sessionId) => state = state.findOpen.contains(sessionId)
       ? state._with(findAgain: sessionId)
