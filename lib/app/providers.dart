@@ -12,7 +12,7 @@ import '../features/activity/retention.dart';
 import '../data/database/app_database.dart';
 import '../data/repositories/drift_repositories.dart';
 import '../data/secure/secure_secret_store.dart';
-import '../domain/entities/entities.dart';
+import '../domain/entities/entities.dart' hide TransferDirection, TransferStatus;
 import '../domain/interfaces/repositories.dart';
 import '../domain/interfaces/secret_store.dart';
 import '../domain/services/connection_settings_resolver.dart';

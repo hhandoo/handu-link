@@ -85,6 +85,16 @@ class AppSettings {
     this.sftpPreserveTimestamps = true,
     this.sftpShowHiddenFiles = false,
     this.transferConcurrency = 2,
+    this.transferMaxDownloads = 2,
+    this.transferMaxUploads = 2,
+    this.transferAutoReconnect = true,
+    this.transferReconnectAttempts = 10,
+    this.transferReconnectDelaySeconds = 2,
+    this.transferAutoResume = true,
+    this.transferResumeAtStart = false,
+    this.transferKeepFailed = true,
+    this.transferVerifyChecksum = false,
+    this.transferPreservePermissions = false,
     this.defaultPort = 22,
     this.defaultUsername = '',
     this.connectTimeoutSeconds = 15,
@@ -135,6 +145,11 @@ class AppSettings {
   /// The most servers the monitor watches at once: each costs a poll every
   /// [monitorIntervalSeconds] while the monitor is open.
   static const maxMonitoredServers = 8;
+
+  /// Limits of the transfer settings.
+  static const maxTransfersAtOnce = 8;
+  static const maxTransferReconnectAttempts = 100;
+  static const maxTransferReconnectDelaySeconds = 300;
 
   /// Refresh intervals the monitor offers, in seconds.
   static const monitorIntervals = [2, 5, 10, 30, 60];
@@ -189,6 +204,38 @@ class AppSettings {
 
   /// How many transfers run at once; the rest wait in the queue.
   final int transferConcurrency;
+
+  /// How many downloads, and how many uploads, run at once, within
+  /// [transferConcurrency].
+  final int transferMaxDownloads;
+  final int transferMaxUploads;
+
+  /// After a dropped connection, sign in again with the saved connection and
+  /// go on, trying [transferReconnectAttempts] times: the wait starts at
+  /// [transferReconnectDelaySeconds] and doubles up to a minute.
+  final bool transferAutoReconnect;
+  final int transferReconnectAttempts;
+  final int transferReconnectDelaySeconds;
+
+  /// Continue interrupted transfers once their server is connected again,
+  /// without being told to.
+  final bool transferAutoResume;
+
+  /// Continue the transfers the last session left unfinished when the app
+  /// starts (after it is unlocked).
+  final bool transferResumeAtStart;
+
+  /// Keep failed transfers in the list, to look at and try again. When off,
+  /// one that fails is taken off the list and its partial file deleted.
+  final bool transferKeepFailed;
+
+  /// Compare SHA-256 checksums after copying, where the server can compute
+  /// them. Reads every file a second time.
+  final bool transferVerifyChecksum;
+
+  /// Give copies exactly the permissions of their source.
+  final bool transferPreservePermissions;
+
   final int defaultPort;
   final String defaultUsername;
   final int connectTimeoutSeconds;
@@ -299,6 +346,16 @@ class AppSettings {
     bool? sftpPreserveTimestamps,
     bool? sftpShowHiddenFiles,
     int? transferConcurrency,
+    int? transferMaxDownloads,
+    int? transferMaxUploads,
+    bool? transferAutoReconnect,
+    int? transferReconnectAttempts,
+    int? transferReconnectDelaySeconds,
+    bool? transferAutoResume,
+    bool? transferResumeAtStart,
+    bool? transferKeepFailed,
+    bool? transferVerifyChecksum,
+    bool? transferPreservePermissions,
     int? defaultPort,
     String? defaultUsername,
     int? connectTimeoutSeconds,
@@ -352,6 +409,16 @@ class AppSettings {
     sftpPreserveTimestamps: sftpPreserveTimestamps ?? this.sftpPreserveTimestamps,
     sftpShowHiddenFiles: sftpShowHiddenFiles ?? this.sftpShowHiddenFiles,
     transferConcurrency: transferConcurrency ?? this.transferConcurrency,
+    transferMaxDownloads: transferMaxDownloads ?? this.transferMaxDownloads,
+    transferMaxUploads: transferMaxUploads ?? this.transferMaxUploads,
+    transferAutoReconnect: transferAutoReconnect ?? this.transferAutoReconnect,
+    transferReconnectAttempts: transferReconnectAttempts ?? this.transferReconnectAttempts,
+    transferReconnectDelaySeconds: transferReconnectDelaySeconds ?? this.transferReconnectDelaySeconds,
+    transferAutoResume: transferAutoResume ?? this.transferAutoResume,
+    transferResumeAtStart: transferResumeAtStart ?? this.transferResumeAtStart,
+    transferKeepFailed: transferKeepFailed ?? this.transferKeepFailed,
+    transferVerifyChecksum: transferVerifyChecksum ?? this.transferVerifyChecksum,
+    transferPreservePermissions: transferPreservePermissions ?? this.transferPreservePermissions,
     defaultPort: defaultPort ?? this.defaultPort,
     defaultUsername: defaultUsername ?? this.defaultUsername,
     connectTimeoutSeconds: connectTimeoutSeconds ?? this.connectTimeoutSeconds,
@@ -409,6 +476,16 @@ class AppSettings {
     'sftpPreserveTimestamps': sftpPreserveTimestamps,
     'sftpShowHiddenFiles': sftpShowHiddenFiles,
     'transferConcurrency': transferConcurrency,
+    'transferMaxDownloads': transferMaxDownloads,
+    'transferMaxUploads': transferMaxUploads,
+    'transferAutoReconnect': transferAutoReconnect,
+    'transferReconnectAttempts': transferReconnectAttempts,
+    'transferReconnectDelaySeconds': transferReconnectDelaySeconds,
+    'transferAutoResume': transferAutoResume,
+    'transferResumeAtStart': transferResumeAtStart,
+    'transferKeepFailed': transferKeepFailed,
+    'transferVerifyChecksum': transferVerifyChecksum,
+    'transferPreservePermissions': transferPreservePermissions,
     'defaultPort': defaultPort,
     'defaultUsername': defaultUsername,
     'connectTimeoutSeconds': connectTimeoutSeconds,
@@ -474,7 +551,30 @@ class AppSettings {
       sftpConflictPolicy: _enum(TransferConflictPolicy.values, j['sftpConflictPolicy'], d.sftpConflictPolicy),
       sftpPreserveTimestamps: b('sftpPreserveTimestamps', d.sftpPreserveTimestamps),
       sftpShowHiddenFiles: b('sftpShowHiddenFiles', d.sftpShowHiddenFiles),
-      transferConcurrency: i('transferConcurrency', d.transferConcurrency).clamp(1, 8),
+      transferConcurrency: i('transferConcurrency', d.transferConcurrency).clamp(1, maxTransfersAtOnce),
+      // Older settings have one limit for both: it stays what the user set.
+      transferMaxDownloads: i(
+        'transferMaxDownloads',
+        i('transferConcurrency', d.transferMaxDownloads),
+      ).clamp(1, maxTransfersAtOnce),
+      transferMaxUploads: i(
+        'transferMaxUploads',
+        i('transferConcurrency', d.transferMaxUploads),
+      ).clamp(1, maxTransfersAtOnce),
+      transferAutoReconnect: b('transferAutoReconnect', d.transferAutoReconnect),
+      transferReconnectAttempts: i(
+        'transferReconnectAttempts',
+        d.transferReconnectAttempts,
+      ).clamp(1, maxTransferReconnectAttempts),
+      transferReconnectDelaySeconds: i(
+        'transferReconnectDelaySeconds',
+        d.transferReconnectDelaySeconds,
+      ).clamp(1, maxTransferReconnectDelaySeconds),
+      transferAutoResume: b('transferAutoResume', d.transferAutoResume),
+      transferResumeAtStart: b('transferResumeAtStart', d.transferResumeAtStart),
+      transferKeepFailed: b('transferKeepFailed', d.transferKeepFailed),
+      transferVerifyChecksum: b('transferVerifyChecksum', d.transferVerifyChecksum),
+      transferPreservePermissions: b('transferPreservePermissions', d.transferPreservePermissions),
       defaultPort: i('defaultPort', d.defaultPort).clamp(1, 65535),
       defaultUsername: (j['defaultUsername'] as String?) ?? d.defaultUsername,
       connectTimeoutSeconds: i('connectTimeoutSeconds', d.connectTimeoutSeconds).clamp(1, 600),

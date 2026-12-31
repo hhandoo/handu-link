@@ -31,6 +31,9 @@ part 'app_database.g.dart';
     NetworkProxies,
     ConnectionGroupSettings,
     CommandHistory,
+    // v5
+    Transfers,
+    TransferFiles,
   ],
 )
 class AppDatabase extends _$AppDatabase {

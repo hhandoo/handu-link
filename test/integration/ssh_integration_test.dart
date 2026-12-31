@@ -11,7 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:handu_link/core/errors/app_exception.dart';
 import 'package:handu_link/data/database/app_database.dart';
-import 'package:handu_link/domain/entities/entities.dart';
+import 'package:handu_link/domain/entities/entities.dart' hide TransferDirection, TransferStatus;
 import 'package:handu_link/domain/services/known_hosts.dart';
 import 'package:handu_link/features/port_forwarding/forwarding_service.dart';
 import 'package:handu_link/features/sftp/remote_fs.dart';

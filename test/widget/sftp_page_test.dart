@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:handu_link/app/router.dart';
-import 'package:handu_link/domain/entities/entities.dart';
+import 'package:handu_link/domain/entities/entities.dart' hide TransferDirection, TransferStatus;
 import 'package:handu_link/app/providers.dart';
 import 'package:handu_link/features/sftp/file_source.dart';
 import 'package:handu_link/features/sftp/transfer_queue.dart';

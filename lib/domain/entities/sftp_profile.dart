@@ -6,11 +6,16 @@ import 'connection_profile.dart';
 enum TransferConflictPolicy {
   ask('Ask each time'),
   overwrite('Overwrite'),
+  newer('Overwrite older files'),
   skip('Skip'),
-  rename('Keep both (rename)');
+  rename('Keep both (rename)'),
+  resume('Continue partial files');
 
   const TransferConflictPolicy(this.label);
   final String label;
+
+  /// Replaces files that are there without asking about each.
+  bool get replacesUnasked => this == overwrite || this == newer;
 
   static TransferConflictPolicy parse(String? v) =>
       values.firstWhereOrNull((e) => e.name == v) ?? TransferConflictPolicy.ask;

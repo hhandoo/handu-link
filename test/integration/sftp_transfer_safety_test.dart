@@ -5,7 +5,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:handu_link/domain/entities/entities.dart';
+import 'package:handu_link/domain/entities/entities.dart' hide TransferDirection, TransferStatus;
 import 'package:handu_link/features/sftp/transfer_queue.dart';
 import 'package:handu_link/features/ssh/ssh_connection.dart';
 import 'package:handu_link/features/ssh/ssh_target.dart';

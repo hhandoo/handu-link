@@ -14,7 +14,7 @@ import '../../../core/errors/app_exception.dart';
 import '../../../core/platform/platform_info.dart';
 import '../../../core/security/path_guard.dart';
 import '../../../core/utilities/format.dart';
-import '../../../domain/entities/entities.dart';
+import '../../../domain/entities/entities.dart' hide TransferDirection, TransferStatus;
 import '../../../shared/dialogs/app_dialogs.dart';
 import '../../../shared/widgets/app_select.dart';
 import '../../../shared/layout.dart';

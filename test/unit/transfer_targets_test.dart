@@ -135,4 +135,34 @@ void main() {
     expect((await plan(TransferConflictPolicy.ask))!.targets, hasLength(2));
     expect(await plan(TransferConflictPolicy.ask, confirm: false), isNull);
   });
+
+  test('two items of the same name get two names, whatever the choice', () async {
+    const a = FileEntry(name: 'Report.pdf', path: '/a/Report.pdf', isDirectory: false);
+    for (final policy in TransferConflictPolicy.values) {
+      final plan = await chooseTransferTargets(
+        [report, a],
+        _Folder({'$downloads\\Report (1).pdf'}),
+        downloads,
+        policy: policy,
+        namesFromServer: true,
+        confirmReplace: (_) async => true,
+      );
+      // Windows takes Report.pdf and report.pdf for one file.
+      expect(plan!.targets.map((t) => t.$2), ['report.pdf', 'Report (2).pdf'], reason: policy.name);
+    }
+  });
+
+  test('what depends on each file is left to the transfer', () async {
+    for (final policy in [TransferConflictPolicy.newer, TransferConflictPolicy.resume]) {
+      final plan = await chooseTransferTargets(
+        [report],
+        _Folder({'$downloads\\report.pdf'}),
+        downloads,
+        policy: policy,
+        namesFromServer: true,
+        confirmReplace: (_) async => fail('nothing to ask'),
+      );
+      expect((plan!.targets.single.$2, plan.conflict), ('report.pdf', policy));
+    }
+  });
 }
