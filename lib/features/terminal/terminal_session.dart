@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
@@ -7,6 +8,7 @@ import 'package:xterm2/xterm.dart';
 
 import '../../core/errors/app_exception.dart';
 import '../../core/logging/app_logger.dart';
+import '../../domain/entities/terminal_profile.dart';
 import '../../domain/protocols/reconnect_policy.dart';
 import '../ssh/connection_manager.dart';
 import '../ssh/ssh_connection.dart';
@@ -106,7 +108,16 @@ class TerminalSession extends ChangeNotifier {
     this.autoReconnectAttempts = 0,
     bool Function()? programsCanSetClipboard,
   }) : terminal = SessionTerminal(maxLines: scrollback),
-       controller = TerminalController() {
+       // Without drag and move, a program that asked for the mouse (tmux, vim,
+       // htop) hears presses but never a drag.
+       controller = TerminalController(
+         pointerInputs: const PointerInputs({
+           PointerInput.tap,
+           PointerInput.scroll,
+           PointerInput.drag,
+           PointerInput.move,
+         }),
+       ) {
     title = origin.label;
     // Made now, so it hears the shell's first prompt marks.
     capture = CommandCapture(terminal);
@@ -173,6 +184,15 @@ class TerminalSession extends ChangeNotifier {
   bool _disposed = false;
   bool _userClosed = false;
   int _reconnectAttempt = 0;
+
+  /// Counts connection attempts, so one that was replaced stays silent.
+  int _attempt = 0;
+  Timer? _stableTimer;
+
+  /// How long a connection must last before the retries count from one
+  /// again. Without it a server that accepts and drops at once would be
+  /// retried for ever, every two seconds.
+  static const stableAfter = Duration(seconds: 30);
   Timer? _reconnectTimer;
   Timer? _resizeTimer;
 
@@ -242,6 +262,12 @@ class TerminalSession extends ChangeNotifier {
     _setStatus(TerminalStatus.connecting, 'Connecting to ${origin.address}…');
     terminal.write('\x1b[2m${_stamp()} Connecting to ${origin.address}…\x1b[0m\r\n');
     error = null;
+    final attempt = ++_attempt;
+    // An attempt still going (a question about its password, a slow server)
+    // is given up, not left to finish unseen.
+    _cancellation?.cancel();
+    final cancellation = _cancellation = ConnectCancellation();
+    _stableTimer?.cancel();
     // A second start replaces the backend rather than leaving it open.
     final previous = _backend;
     if (previous != null) {
@@ -255,28 +281,29 @@ class TerminalSession extends ChangeNotifier {
       await backend.open(
         size: () =>
             (terminal.viewWidth > 0 ? terminal.viewWidth : 80, terminal.viewHeight > 0 ? terminal.viewHeight : 24),
-        cancel: _cancellation = ConnectCancellation(),
-        onProgress: (m) => _setStatus(TerminalStatus.connecting, m),
+        cancel: cancellation,
+        onProgress: (m) {
+          if (attempt == _attempt && !_userClosed) _setStatus(TerminalStatus.connecting, m);
+        },
         // The session carries on, as ssh(1) does; the refusal is shown.
         onNotice: (message) => terminal.write('\x1b[33m${_stamp()} $message\x1b[0m\r\n'),
       );
-      // Closed (or reconnected) while opening; closing let go of it.
-      if (_disposed || _userClosed || !identical(_backend, backend)) return;
+      // Closed (or reconnected) while opening: let go of what it opened.
+      if (_disposed || _userClosed || !identical(_backend, backend)) {
+        await backend.close();
+        return;
+      }
       _attach(backend);
-      _reconnectAttempt = 0;
+      _stableTimer = Timer(stableAfter, () => _reconnectAttempt = 0);
       _setStatus(TerminalStatus.connected, null);
       final startup = origin.startupCommand.trim();
       if (startup.isNotEmpty) backend.write('$startup\n');
     } on AppException catch (e) {
-      if (_isCurrent(backend)) _fail(e);
+      if (attempt == _attempt) _fail(e);
     } on Object catch (e) {
-      if (_isCurrent(backend)) _fail(AppException.from(e));
+      if (attempt == _attempt) _fail(AppException.from(e));
     }
   }
-
-  /// Whether a failure of [backend] is still news: it was not replaced by a
-  /// reconnect. A closed session still reports it (as "Cancelled.").
-  bool _isCurrent(TerminalBackend backend) => _backend == null || identical(_backend, backend);
 
   void _attach(TerminalBackend backend) {
     _output = backend.output.listen(terminal.write);
@@ -288,6 +315,8 @@ class TerminalSession extends ChangeNotifier {
     _backend = null;
     await _cancelOutput();
     if (_userClosed) return;
+    _stableTimer?.cancel();
+    _resetScreenModes();
 
     switch (end) {
       case Lost(:final failure):
@@ -299,6 +328,19 @@ class TerminalSession extends ChangeNotifier {
         terminal.write('\r\n\x1b[2m${_stamp()} Session $detail.\x1b[0m\r\n');
         _setStatus(TerminalStatus.exited, 'Session $detail');
     }
+  }
+
+  /// Undoes what the program that was running set up on the screen: vim and
+  /// tmux had no chance to do it when the connection dropped. Without this
+  /// the next shell starts on the alternate screen, gets mouse reports as
+  /// text and arrow keys in the wrong form. The scrollback stays.
+  void _resetScreenModes() {
+    // Ends a sequence that was cut off half way, then leaves the alternate
+    // screen; a soft reset covers neither.
+    terminal.write('\x1b\\');
+    if (terminal.isUsingAltBuffer) terminal.write('\x1b[?1049l');
+    terminal.softReset();
+    releaseSticky();
   }
 
   void _scheduleReconnect() {
@@ -343,9 +385,16 @@ class TerminalSession extends ChangeNotifier {
 
   /// Manual reconnect from the UI: keeps the scrollback.
   Future<void> reconnect() async {
+    if (_disposed) return;
     _reconnectAttempt = 0;
     _userClosed = false;
+    final attempt = ++_attempt;
+    _cancelReconnect();
+    _cancellation?.cancel();
     await _closeShell();
+    // Closed, or reconnected again, while the old shell was ending.
+    if (_disposed || _userClosed || attempt != _attempt) return;
+    _resetScreenModes();
     terminal.write('\r\n');
     await start();
   }
@@ -417,15 +466,61 @@ class TerminalSession extends ChangeNotifier {
     }
   }
 
+  /// Clears the screen and the scrollback but keeps the prompt and what is
+  /// typed after it, moved to the top: the shell does not know the screen
+  /// was cleared and goes on writing where its cursor is. While a
+  /// full-screen program runs only the scrollback behind it is cleared, as
+  /// the program would not redraw its screen.
   void clear() {
-    terminal.buffer.clear();
-    terminal.buffer.setCursor(0, 0);
+    final buffer = terminal.mainBuffer;
+    if (!terminal.isUsingAltBuffer) {
+      var top = buffer.absoluteCursorY;
+      while (top > buffer.scrollBack && buffer.lines[top].isWrapped) {
+        top--;
+      }
+      // A prompt of several lines stays whole when the shell marks it.
+      if (terminal.semanticPromptState.content != TerminalSemanticPromptContent.output) {
+        final prompt = terminal.semanticPromptLineBefore(buffer.absoluteCursorY + 1);
+        if (prompt != null && prompt >= buffer.scrollBack && prompt < top) top = prompt;
+      }
+      final rows = top - buffer.scrollBack;
+      if (rows > 0 && buffer.marginTop == 0 && buffer.marginBottom == buffer.viewHeight - 1) {
+        buffer.scrollUp(rows);
+        buffer.moveCursorY(-rows);
+      }
+    }
+    buffer.clearScrollback();
+    controller.clearSelection();
     terminal.notifyListeners();
     notifyListeners();
   }
 
+  /// Settings of this session alone, instead of its terminal profile.
+  /// Null while it follows the profile. Never saved.
+  TerminalProfile? get profileOverride => _profileOverride;
+  TerminalProfile? _profileOverride;
+
+  set profileOverride(TerminalProfile? profile) {
+    if (_disposed || profile == _profileOverride) return;
+    _profileOverride = profile;
+    notifyListeners();
+  }
+
+  /// How many lines the scrollback keeps. Fewer lines drop the oldest.
+  int get scrollback => terminal.mainBuffer.lines.maxLength;
+
+  set scrollback(int lines) {
+    // The screen itself is part of the same list.
+    final length = math.max(lines, terminal.viewHeight);
+    if (length == scrollback) return;
+    terminal.mainBuffer.lines.maxLength = length;
+    controller.clearSelection();
+    terminal.notifyListeners();
+  }
+
   /// Ends the backend: the shell closes and its connection is let go of.
   Future<void> _closeShell() async {
+    _stableTimer?.cancel();
     final backend = _backend;
     _backend = null;
     await _cancelOutput();
@@ -460,6 +555,7 @@ class TerminalSession extends ChangeNotifier {
     _cancellation?.cancel();
     await _closeShell();
     if (_disposed || !wasLive) return;
+    _resetScreenModes();
     terminal.write('\r\n\x1b[2m${_stamp()} Disconnected.\x1b[0m\r\n');
     _setStatus(TerminalStatus.exited, 'Disconnected');
   }

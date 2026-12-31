@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:xterm2/xterm.dart';
 
 import '../../../core/security/redaction.dart';
+import 'last_output.dart';
 
 /// Works out, from the screen, the command line the user is typing at a
 /// shell prompt, and reports each line when Enter runs it.
@@ -56,6 +58,14 @@ class CommandCapture {
 
   final Duration _echoWait;
   void Function(TerminalSemanticPromptState state)? _previousSemanticPrompt;
+  late final _outputs = LastOutputTracker(terminal);
+
+  /// What the last finished command printed, or null when where it starts
+  /// and ends on the screen is not known for certain.
+  String? get lastOutput {
+    if (!_shellMarks) _finishOutputAtPrompt();
+    return _outputs.text;
+  }
 
   /// True once the shell has sent an OSC 133 mark.
   bool _shellMarks = false;
@@ -115,6 +125,25 @@ class CommandCapture {
     return _readFrom(start);
   }
 
+  /// [currentInput] up to the cursor, with the spaces typed at its end that
+  /// cannot be told from the empty screen after it.
+  String? get inputBeforeCursor {
+    if (!hasPrompt) return null;
+    final start = _validStart();
+    if (start == null) return '';
+    final buffer = terminal.buffer;
+    final cursorY = buffer.absoluteCursorY;
+    final text = StringBuffer();
+    for (var y = start.y; y <= cursorY; y++) {
+      final from = y == start.y ? start.x : 0;
+      final to = y == cursorY ? buffer.cursorX : buffer.viewWidth;
+      final line = buffer.lines[y];
+      text.write(line.getText(from, to));
+      if (y == cursorY) text.write(' ' * math.max(0, to - math.max(from, line.getTrimmedLength(to))));
+    }
+    return text.toString();
+  }
+
   /// Takes what the user typed or pasted, before it is sent. [data] is what
   /// the terminal sends: text, control characters and escape sequences.
   void userInput(String data) {
@@ -123,6 +152,7 @@ class CommandCapture {
       _reset();
       return;
     }
+    if (!_shellMarks) _finishOutputAtPrompt();
     final paste = _bracketedPaste(data);
     if (paste != null) {
       _beginIfAtPrompt();
@@ -170,6 +200,7 @@ class CommandCapture {
     _pending?.cancel();
     _pending = null;
     _clearStart();
+    _outputs.dispose();
     terminal.removeListener(_onScreenChanged);
     if (terminal.onSemanticPrompt == _onSemanticPrompt) terminal.onSemanticPrompt = _previousSemanticPrompt;
   }
@@ -179,7 +210,9 @@ class CommandCapture {
   void _onSemanticPrompt(TerminalSemanticPromptState state) {
     _previousSemanticPrompt?.call(state);
     if (_disposed) return;
+    if (!_shellMarks) _outputs.clear();
     _shellMarks = true;
+    if (!terminal.isUsingAltBuffer) _outputs.onMark(state);
     // Any mark after Enter (normally C, the output) means the shell has
     // taken the line: what the screen shows now is what it ran.
     final line = _pending;
@@ -238,6 +271,9 @@ class CommandCapture {
 
   void _enter() {
     final start = _validStart();
+    if (!_shellMarks && start != null && !_secret && !_hadLineBreak) {
+      _outputs.beginAfter(_logicalLine(start.y).$2, prompt: _promptText ?? '');
+    }
     final line = _PendingLine(
       start: start,
       typed: _typed == null ? null : '${_base ?? ''}$_typed',
@@ -319,6 +355,14 @@ class CommandCapture {
   }
 
   // ---------------------------------------------------------------- helpers
+
+  /// Without shell marks a command has ended when the very prompt it was
+  /// typed at is back, with the cursor right after it.
+  void _finishOutputAtPrompt() {
+    final prompt = _outputs.waitingFor;
+    if (prompt == null || terminal.isUsingAltBuffer || !_atPromptEnd() || _leftOfCursor() != prompt) return;
+    _outputs.endBefore(_logicalLine(terminal.buffer.absoluteCursorY).$1);
+  }
 
   /// [_start] while it still points at the line the input began on.
   ///

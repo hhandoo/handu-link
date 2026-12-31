@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -7,11 +8,36 @@ import 'package:handu_link/core/errors/app_exception.dart';
 import 'package:handu_link/data/database/app_database.dart';
 import 'package:handu_link/data/repositories/drift_repositories.dart';
 import 'package:handu_link/domain/entities/entities.dart';
+import 'package:handu_link/domain/interfaces/repositories.dart';
 import 'package:handu_link/features/credentials/credential_vault.dart';
 import 'package:handu_link/features/terminal/history/command_history_repository.dart';
 import 'package:path/path.dart' as p;
 
 import '../support/test_env.dart';
+
+/// The real store, whose reads wait for [hold] once they have their rows.
+class _HeldStore extends Fake implements CommandHistoryStore {
+  _HeldStore(this._store);
+  final CommandHistoryStore _store;
+  Completer<void>? hold;
+
+  @override
+  Future<List<SealedCommand>> recent(String connectionId, {int limit = 1000}) async {
+    final rows = await _store.recent(connectionId, limit: limit);
+    await hold?.future;
+    return rows;
+  }
+
+  @override
+  Future<void> record(String connectionId, String digest, List<int> sealed, DateTime at) =>
+      _store.record(connectionId, digest, sealed, at);
+  @override
+  Future<int> trimTo(String connectionId, int keep) => _store.trimTo(connectionId, keep);
+  @override
+  Future<int> deleteBefore(DateTime cutoff) => _store.deleteBefore(cutoff);
+  @override
+  Future<int> deleteAll() => _store.deleteAll();
+}
 
 void main() {
   final at = DateTime(2026, 3, 1, 12);
@@ -46,6 +72,26 @@ void main() {
   tearDown(() async {
     await repo.dispose();
     await env.dispose();
+  });
+
+  test('a list read while a command is recorded is not kept as current', () async {
+    final slow = _HeldStore(env.commandHistory);
+    repo = CommandHistoryRepository(
+      store: slow,
+      secrets: env.secrets,
+      settings: () => settings,
+      isLocked: () => locked,
+      clock: () => now,
+    );
+    await repo.record('web', 'one');
+    final hold = slow.hold = Completer<void>();
+    final reading = repo.load('web');
+    await pumpEventQueue();
+    await repo.record('web', 'two');
+    hold.complete();
+    await reading;
+    slow.hold = null;
+    expect((await repo.load('web')).map((e) => e.command), containsAll(['one', 'two']));
   });
 
   group('recording', () {

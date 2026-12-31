@@ -139,7 +139,9 @@ class CompletionController extends ChangeNotifier {
   /// can be added or the line replaced.
   bool get cursorAtEnd {
     final buffer = session.terminal.buffer;
-    return buffer.currentLine.getText(buffer.cursorX).trim().isEmpty;
+    if (buffer.currentLine.getText(buffer.cursorX).trim().isNotEmpty) return false;
+    final next = buffer.absoluteCursorY + 1;
+    return next >= buffer.lines.length || !buffer.lines[next].isWrapped || buffer.lines[next].getText().trim().isEmpty;
   }
 
   /// What Right at the end of the line would add: the rest of the
@@ -147,7 +149,9 @@ class CompletionController extends ChangeNotifier {
   String? get pendingSuffix {
     final c = current;
     if (c == null || !cursorAtEnd) return null;
-    final line = session.capture.currentInput;
+    // Up to the cursor, with a space just typed: `git ` continues with
+    // `status`, not with ` status`.
+    final line = session.capture.inputBeforeCursor;
     if (line == null) return null;
     return c.suffixAfter(line);
   }
@@ -184,13 +188,13 @@ class CompletionController extends ChangeNotifier {
     if (text.isEmpty || text.contains('\n') || text.contains('\t')) return false;
     // The screen may have changed meanwhile (a dialog was open).
     if (blocked != null) return false;
-    final line = session.capture.currentInput ?? '';
+    if (!cursorAtEnd) return false;
+    final line = session.capture.inputBeforeCursor ?? '';
     if (text.startsWith(line)) {
       final rest = text.substring(line.length);
       if (rest.isNotEmpty) _insert(rest);
       return rest.isNotEmpty;
     }
-    if (!cursorAtEnd) return false;
     _insert('${'\x7f' * line.runes.length}$text');
     return true;
   }
