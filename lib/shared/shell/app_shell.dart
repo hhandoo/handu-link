@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart' show LogicalKeyboardKey, SystemNavigator, SystemUiOverlayStyle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,6 +20,8 @@ import '../../features/ansible/ansible_providers.dart';
 import '../../features/connections/ui/connection_editor.dart';
 import '../../features/connections/ui/quick_connect.dart';
 import '../../features/settings/app_lock.dart';
+import '../../features/sftp/ui/transfer_panel.dart';
+import '../../features/sftp/ui/transfer_toasts.dart';
 import '../../features/terminal/session_origin.dart';
 import '../../features/terminal/terminal_session.dart';
 import '../../features/terminal/ui/terminal_key_bar.dart';
@@ -240,9 +243,12 @@ class _AppShellState extends ConsumerState<AppShell> {
               child: _BelowSystemBars(
                 child: ColoredBox(
                   color: theme.colorScheme.background,
-                  child: Layout.isPhone(context)
-                      ? _phone(context, content)
-                      : _desktop(context, content, collapsed: collapsed),
+                  child: TransferToasts(
+                    location: widget.location,
+                    child: Layout.isPhone(context)
+                        ? _phone(context, content)
+                        : _desktop(context, content, collapsed: collapsed),
+                  ),
                 ),
               ),
             ),
@@ -420,6 +426,7 @@ class PhoneTopBar extends ConsumerWidget {
               tooltip: 'Passwords cannot be saved',
               onPressed: () => onNavigate('/settings?section=security'),
             ),
+          const TransferIndicator(iconOnly: true),
           if (!showTabs)
             IconAction(
               icon: LucideIcons.search,
@@ -513,8 +520,10 @@ class PhoneNavBar extends ConsumerWidget {
     Widget destination(AppDestination d, String label, {int badge = 0}) =>
         item(label, d.icon, selected: d == current, badge: badge, onTap: () => onNavigate(d.path));
 
+    final scaler = MediaQuery.textScalerOf(context);
     return Container(
-      height: 56,
+      // Taller with large text, whose count is higher than the icon beside it.
+      height: math.max(56, scaler.scale(TypeScale.chip) * 1.4 + scaler.scale(12) * 1.4 + 8),
       decoration: BoxDecoration(
         color: cs.card,
         border: Border(top: BorderSide(color: cs.border)),
@@ -597,13 +606,13 @@ class Sidebar extends ConsumerWidget {
       AppDestination.knownHosts => hosts.length,
       AppDestination.snippets => snippets.length,
       AppDestination.forwarding => forwards,
-      AppDestination.sftp => transfers,
+      AppDestination.transfers => transfers,
       _ => null,
     };
 
     // Live work: open terminals, forwards and transfers.
     bool live(AppDestination d) =>
-        (d == AppDestination.forwarding || d == AppDestination.sftp || d == AppDestination.terminal) &&
+        (d == AppDestination.forwarding || d == AppDestination.transfers || d == AppDestination.terminal) &&
         (count(d) ?? 0) > 0;
 
     Widget item(AppDestination d) {
@@ -1393,11 +1402,6 @@ class StatusBar extends ConsumerWidget {
     }
     final environment = ref.watch(connectionEnvironmentProvider(profileId));
     final namedEnvironment = environment == EnvironmentTag.production || environment == EnvironmentTag.staging;
-    // What the bar shows, not the queue: a transfer notifies many times a
-    // second, while the rate as shown changes far less often.
-    final (transferCount, transferRate) = ref.watch(
-      transferQueueProvider.select((q) => (q.activeCount, q.activeCount == 0 ? '' : formatRate(q.totalRate))),
-    );
     final forwards = ref.watch(forwardingServiceProvider.select((f) => f.activeCount));
     final connections = ref.watch(activeConnectionsProvider).value?.length ?? 0;
     final storage = ref.watch(secretStoreStatusProvider);
@@ -1499,17 +1503,7 @@ class StatusBar extends ConsumerWidget {
                 Text(connections == 0 ? 'Not connected' : plural(connections, 'active connection'), style: style()),
               ),
             ),
-          if (transferCount > 0)
-            seg(
-              Row(
-                children: [
-                  const Icon(LucideIcons.arrowUpDown, size: 12),
-                  const SizedBox(width: 4),
-                  Text(plural(transferCount, 'transfer'), style: style()),
-                  if (transferRate.isNotEmpty) ...[const SizedBox(width: Space.sm), Text(transferRate, style: style())],
-                ],
-              ),
-            ),
+          const TransferIndicator(),
           if (forwards > 0)
             seg(
               Row(

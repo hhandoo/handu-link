@@ -243,7 +243,7 @@ void main() {
     expect(task.error, contains('changed on the server'));
     expect(File(lab.l('a.bin')).existsSync(), isFalse);
     expect(lab.localPartials.single.lengthSync(), greaterThan(8 * _mb), reason: 'the old part is kept until told');
-    expect(task.canRetry, isTrue);
+    expect(lab.queue.canRetry(task), isTrue);
     lab.queue.retry(task);
     await waitFor(() => task.isActive);
     await expectCompleted(task);
@@ -405,6 +405,39 @@ void main() {
       expect(File(lab.l('tree/two')).readAsStringSync(), 'old');
       expect((task.filesTotal, task.filesDone, task.skippedCount), (2, 2, 1));
     });
+
+    for (final up in [true, false]) {
+      test('in a folder: each ${up ? 'uploaded' : 'downloaded'} file is compared and decided about', () async {
+        final (from, to) = up ? (lab.l, lab.r) : (lab.r, lab.l);
+        for (final n in ['one', 'two', 'three']) {
+          for (final (side, text) in [(from, 'new $n'), (to, 'old')]) {
+            File(side('tree/$n'))
+              ..parent.createSync(recursive: true)
+              ..writeAsStringSync(text);
+          }
+        }
+        File(to('tree/two')).setLastModifiedSync(DateTime(2020, 1, 2, 3, 4, 5));
+        final connection = await lab.app.connect();
+        const options = TransferOptions(conflict: TransferConflictPolicy.ask);
+        final task = up
+            ? lab.upload('tree', connection, dir: true, options: options)
+            : lab.download('tree', connection, dir: true, options: options);
+        await waitFor(() => task.phase == TransferPhase.needsDecision);
+        final files = {for (final f in task.conflicts) f.path: f};
+        expect(files.keys, unorderedEquals(['one', 'two', 'three']));
+        final there = await lab.queue.destinationOf(task, files['two']!);
+        expect((there!.size, there.modified), (3, DateTime(2020, 1, 2, 3, 4, 5)));
+
+        lab.queue.decideConflicts(task, {
+          files['one']!: TransferConflictPolicy.overwrite,
+          files['two']!: TransferConflictPolicy.skip,
+          files['three']!: TransferConflictPolicy.rename,
+        });
+        await expectCompleted(task);
+        String read(String n) => File(to('tree/$n')).readAsStringSync();
+        expect([read('one'), read('two'), read('three'), read('three (1)')], ['new one', 'old', 'old', 'new three']);
+      });
+    }
   });
 
   test('10. a download that does not fit is not begun, and goes on once there is space', () async {
@@ -485,7 +518,7 @@ void main() {
       await lab.queue.cancel(task, keepPartial: true);
       expect(task.status, TransferStatus.cancelled);
       expect(lab.localPartials, hasLength(1));
-      expect(task.canRetry, isTrue);
+      expect(lab.queue.canRetry(task), isTrue);
       final had = lab.localPartials.single.lengthSync();
       lab.relay.reset();
       lab.queue.retry(task);
@@ -557,7 +590,7 @@ void main() {
     await waitFor(() => task.status == TransferStatus.interrupted);
     await lab.queue.cancel(task, keepPartial: true);
     expect(conn.isConnected, isFalse);
-    expect(task.canRetry, isTrue, reason: 'the connection is saved, so it can be opened again');
+    expect(lab.queue.canRetry(task), isTrue, reason: 'the connection is saved, so it can be opened again');
     lab.queue.retry(task);
     await waitFor(() => task.isActive);
     await expectCompleted(task);
@@ -884,6 +917,9 @@ void main() {
       final before = it.relay.accepted;
       await Future<void>.delayed(const Duration(seconds: 2));
       expect(it.relay.accepted, before, reason: 'no more attempts by itself');
+      it.queue.resumeAll();
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(it.relay.accepted, before, reason: 'the other server is looked at by itself, not among many');
       it.queue.resume(task);
       await expectCompleted(task);
       expect(it.app.interaction.hostKeyRequests, hasLength(2), reason: 'the user was asked, and accepted');

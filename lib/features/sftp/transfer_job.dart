@@ -10,6 +10,7 @@ import '../../core/utilities/format.dart';
 import '../../domain/entities/entities.dart';
 import 'remote_fs.dart';
 import 'transfer_checksum.dart';
+import 'transfer_conflict.dart';
 import 'transfer_failure.dart';
 import 'transfer_run.dart';
 import 'transfer_task.dart';
@@ -437,6 +438,9 @@ abstract class TransferJob {
       case TransferConflictPolicy.ask:
         f.status = TransferFileStatus.conflict;
     }
+    if (f.status != TransferFileStatus.conflict) return;
+    final at = modified == null ? null : DateTime.fromMillisecondsSinceEpoch(modified * 1000);
+    task.taken[f.seq] = FileVersion(size: size, modified: at);
   }
 
   /// Compares the SHA-256 of a finished copy, not yet in place, with its

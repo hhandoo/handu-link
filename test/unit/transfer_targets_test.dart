@@ -2,14 +2,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:handu_link/core/security/path_guard.dart';
 import 'package:handu_link/domain/entities/entities.dart';
 import 'package:handu_link/features/sftp/file_source.dart';
+import 'package:handu_link/features/sftp/transfer_conflict.dart';
 import 'package:handu_link/features/sftp/transfer_targets.dart';
 import 'package:path/path.dart' as p;
 
 /// A folder on Windows that records every path it is asked about.
 class _Folder implements FileSource {
-  _Folder(this.existing);
+  _Folder(this.existing, {this.listing = const []});
 
   final Set<String> existing;
+  final List<FileEntry> listing;
   final asked = <String>[];
 
   @override
@@ -22,10 +24,18 @@ class _Folder implements FileSource {
   }
 
   @override
+  Future<List<FileEntry>> list(String path) async => listing;
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 FileEntry _remote(String name) => FileEntry(name: name, path: '/srv/$name', isDirectory: false);
+
+/// What someone does who replaces everything that is there.
+Future<List<TransferConflictPolicy>> _replaceAll(List<TransferConflict> conflicts) async => [
+  for (final _ in conflicts) TransferConflictPolicy.overwrite,
+];
 
 void main() {
   const downloads = r'C:\Users\me\Downloads';
@@ -41,7 +51,7 @@ void main() {
         downloads,
         policy: policy,
         namesFromServer: true,
-        confirmReplace: (_) async => true,
+        resolve: _replaceAll,
       );
       expect(folder.asked.where(PathGuard.isNetworkPath), isEmpty, reason: policy.name);
       expect(folder.asked, everyElement(startsWith('$downloads\\')), reason: policy.name);
@@ -60,7 +70,7 @@ void main() {
       downloads,
       policy: TransferConflictPolicy.rename,
       namesFromServer: true,
-      confirmReplace: (_) async => true,
+      resolve: _replaceAll,
     );
     expect(plan!.targets, [(report, 'report (1).pdf')]);
     expect(folder.asked, ['$downloads\\report.pdf', '$downloads\\report (1).pdf']);
@@ -73,7 +83,7 @@ void main() {
       downloads,
       policy: TransferConflictPolicy.ask,
       namesFromServer: true,
-      confirmReplace: (_) async => true,
+      resolve: _replaceAll,
     );
     expect(plan!.targets, isEmpty);
     expect(plan.refusal!.message, 'Not transferred: 2 names from the server cannot be used on this computer.');
@@ -90,7 +100,7 @@ void main() {
       downloads,
       policy: TransferConflictPolicy.rename,
       namesFromServer: false,
-      confirmReplace: (_) async => true,
+      resolve: _replaceAll,
     );
     expect(plan!.targets, isEmpty);
     expect(plan.refused, hasLength(1));
@@ -106,7 +116,7 @@ void main() {
       share,
       policy: TransferConflictPolicy.rename,
       namesFromServer: true,
-      confirmReplace: (_) async => true,
+      resolve: _replaceAll,
     );
     expect(plan!.refused, isEmpty);
     expect(plan.targets.single.$2, 'x (1).pdf');
@@ -122,9 +132,9 @@ void main() {
       downloads,
       policy: policy,
       namesFromServer: true,
-      confirmReplace: (clashes) async {
-        expect(clashes, [report]);
-        return confirm;
+      resolve: (conflicts) async {
+        expect(conflicts.map((c) => c.name), ['report.pdf']);
+        return confirm ? [TransferConflictPolicy.overwrite] : null;
       },
     );
 
@@ -145,7 +155,7 @@ void main() {
         downloads,
         policy: policy,
         namesFromServer: true,
-        confirmReplace: (_) async => true,
+        resolve: _replaceAll,
       );
       // Windows takes Report.pdf and report.pdf for one file.
       expect(plan!.targets.map((t) => t.$2), ['report.pdf', 'Report (2).pdf'], reason: policy.name);
@@ -160,9 +170,68 @@ void main() {
         downloads,
         policy: policy,
         namesFromServer: true,
-        confirmReplace: (_) async => fail('nothing to ask'),
+        resolve: (_) async => fail('nothing to ask'),
       );
-      expect((plan!.targets.single.$2, plan.conflict), ('report.pdf', policy));
+      expect((plan!.targets.single.$2, plan.conflictFor(report)), ('report.pdf', policy));
     }
+  });
+
+  test('asking shows both files, and each gets what was chosen for it', () async {
+    final old = DateTime(2026, 1, 2), now = DateTime(2026, 3, 4);
+    FileEntry entry(String name, {bool folder = false}) =>
+        FileEntry(name: name, path: '/srv/$name', isDirectory: folder, size: 100, modified: now);
+    final [part, photo, notes, site, mixed, free] = [
+      entry('part.iso'),
+      entry('photo.jpg'),
+      entry('notes.txt'),
+      entry('site', folder: true),
+      entry('mixed'),
+      entry('free.txt'),
+    ];
+    final folder = _Folder(
+      {
+        for (final n in ['part.iso', 'photo.jpg', 'notes.txt', 'site', 'mixed']) '$downloads\\$n',
+      },
+      listing: [
+        FileEntry(name: 'part.iso', path: '', isDirectory: false, size: 40, modified: old),
+        // Windows takes this for the same name.
+        FileEntry(name: 'Photo.JPG', path: '', isDirectory: false, size: 100, modified: old),
+        const FileEntry(name: 'site', path: '', isDirectory: true),
+        const FileEntry(name: 'mixed', path: '', isDirectory: true),
+      ],
+    );
+    late List<TransferConflict> asked;
+    final plan = await chooseTransferTargets(
+      [part, photo, notes, site, mixed, free],
+      folder,
+      downloads,
+      policy: TransferConflictPolicy.ask,
+      namesFromServer: true,
+      resolve: (conflicts) async {
+        asked = conflicts;
+        return [
+          TransferConflictPolicy.resume,
+          TransferConflictPolicy.skip,
+          TransferConflictPolicy.newer,
+          TransferConflictPolicy.ask,
+          TransferConflictPolicy.rename,
+        ];
+      },
+    );
+    expect(asked.map((c) => c.name), ['part.iso', 'photo.jpg', 'notes.txt', 'site', 'mixed']);
+    expect((asked[0].existing!.size, asked[0].existing!.modified, asked[0].canContinue), (40, old, true));
+    expect((asked[1].existing!.size, asked[1].canContinue), (100, false), reason: 'nothing is missing');
+    expect(asked[2].existing, isNull, reason: 'not in the listing: shown as not known');
+    expect(asked[3].choices, contains(TransferConflictPolicy.ask));
+    expect(asked[4].choices, [
+      TransferConflictPolicy.rename,
+      TransferConflictPolicy.skip,
+    ], reason: 'a file cannot replace a folder');
+
+    expect(plan!.targets.map((t) => t.$2), ['part.iso', 'notes.txt', 'site', 'mixed (1)', 'free.txt']);
+    expect(plan.conflictFor(part), TransferConflictPolicy.resume);
+    expect(plan.conflictFor(notes), TransferConflictPolicy.newer);
+    expect(plan.conflictFor(site), TransferConflictPolicy.ask, reason: 'its files are asked about once known');
+    expect(plan.conflictFor(free), TransferConflictPolicy.overwrite);
   });
 }

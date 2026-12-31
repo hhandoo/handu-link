@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import '../../core/utilities/format.dart';
 import '../../domain/entities/entities.dart';
 import '../ssh/ssh_connection.dart';
+import 'transfer_conflict.dart';
 import 'transfer_failure.dart';
 import 'transfer_meter.dart';
 
@@ -193,6 +194,10 @@ class TransferTask {
   /// the transfer goes on.
   final decisions = <int, TransferConflictPolicy>{};
 
+  /// What was found at the destinations of [conflicts], by
+  /// [TransferFile.seq]; not kept over a restart.
+  final taken = <int, FileVersion>{};
+
   /// The folder has been listed completely.
   bool planned = false;
 
@@ -288,11 +293,6 @@ class TransferTask {
     final left = (totalBytes - transferredBytes).clamp(0, totalBytes);
     return Duration(milliseconds: (left / rate * 1000).round());
   }
-
-  /// A failed or cancelled transfer can be tried again while its server is
-  /// connected, or when the saved connection can be opened again.
-  bool get canRetry =>
-      (status == TransferStatus.failed || status == TransferStatus.cancelled) && (isConnected || canReconnect);
 
   /// Whether the server is saved, so that it can be connected to again.
   bool canReconnect = false;

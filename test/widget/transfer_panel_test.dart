@@ -1,134 +1,112 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:handu_link/app/providers.dart';
-import 'package:handu_link/app/theme/app_theme.dart';
-import 'package:handu_link/domain/entities/entities.dart';
+import 'package:handu_link/app/router.dart';
 import 'package:handu_link/features/sftp/transfer_queue.dart';
-import 'package:handu_link/features/sftp/ui/sftp_page.dart';
-import 'package:handu_link/features/ssh/ssh_connection.dart';
-import 'package:handu_link/shared/dialogs/app_dialogs.dart';
+import 'package:handu_link/features/sftp/ui/transfer_panel.dart';
+import 'package:handu_link/features/sftp/ui/transfer_row.dart';
+import 'package:handu_link/shared/widgets/common.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart';
 
+import '../support/app_harness.dart';
+import '../support/fake_transfers.dart';
 import '../support/fonts.dart';
 import '../support/test_env.dart';
 
-/// A connection that is up or down as the test says.
-class _Connection implements SshConnection {
-  _Connection({this.isConnected = true});
-  @override
-  bool isConnected;
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// A queue that shows the tasks it is given and retries by queueing again.
-class _Queue extends TransferQueue {
-  _Queue(this.items);
-  final List<TransferTask> items;
-  @override
-  List<TransferTask> get tasks => List.unmodifiable(items);
-  @override
-  TransferTask? retry(TransferTask task) {
-    task.status = TransferStatus.queued;
-    notifyListeners();
-    return task;
-  }
-}
-
-TransferTask _task(String name, TransferStatus status, {String? error, bool connected = true}) =>
-    TransferTask(
-        id: name,
-        direction: TransferDirection.upload,
-        localPath: '/tmp/$name',
-        remotePath: '/srv/$name',
-        isDirectory: false,
-        connection: _Connection(isConnected: connected),
-      )
-      ..status = status
-      ..error = error;
-
+/// The strip of transfers at the foot of the file browser.
 void main() {
   setUpAll(loadAppFonts);
 
-  Future<TestEnv> pumpPanel(WidgetTester tester, TransferQueue queue) async {
-    final env = TestEnv();
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          databaseProvider.overrideWithValue(env.db),
-          secretStoreProvider.overrideWithValue(env.secrets),
-          transferQueueProvider.overrideWith((ref) => queue),
-        ],
-        child: ShadcnApp(
-          theme: AppTheme.build(const AppSettings(), Brightness.dark),
-          home: const Scaffold(
-            child: Align(alignment: Alignment.bottomCenter, child: TransferPanel()),
-          ),
-        ),
-      ),
+  Future<(TestEnv, FakeTransfers)> open(
+    WidgetTester tester,
+    List<TransferTask> tasks, {
+    Size size = const Size(1280, 860),
+  }) async {
+    final queue = FakeTransfers(tasks);
+    final env = await pumpApp(
+      tester,
+      size: size,
+      location: '/sftp',
+      overrides: [transferQueueProvider.overrideWith((ref) => queue)],
     );
-    await tester.pump();
-    return env;
+    return (env, queue);
   }
 
-  testWidgets('the header counts transfers by outcome, and failed and cancelled are separate filters', (tester) async {
-    tester.view.physicalSize = const Size(1400, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final queue = _Queue([
-      _task('a.txt', TransferStatus.completed),
-      _task('b.txt', TransferStatus.failed, error: 'Permission denied'),
-      _task('c.txt', TransferStatus.cancelled),
-    ]);
-    await pumpPanel(tester, queue);
-    expect(find.text('1 completed'), findsOneWidget);
-    expect(find.text('1 failed'), findsOneWidget);
-    expect(find.text('1 cancelled'), findsOneWidget);
-    expect(find.text('3 finished'), findsNothing);
+  Finder inPanel(Finder f) => find.descendant(of: find.byType(TransferPanel), matching: f);
 
-    await tester.tap(find.text('Failed 1'));
+  testWidgets('one line until it is opened, then what is not done yet', (tester) async {
+    final (env, _) = await open(tester, [
+      fakeTransfer(
+        'a.zip',
+        TransferStatus.running,
+        megabytes: 100,
+        doneMegabytes: 50,
+        rate: 10,
+        phase: TransferPhase.transferring,
+      ),
+      fakeTransfer('b.txt', TransferStatus.failed),
+      fakeTransfer('c.txt', TransferStatus.completed),
+    ]);
+    expect(inPanel(find.text('1 running')), findsOneWidget);
+    expect(inPanel(find.text('10.0 MB/s   5s left')), findsOneWidget);
+    expect(inPanel(find.text('1 failed')), findsOneWidget, reason: 'a failure is not hidden behind what still runs');
+    expect(inPanel(find.byType(TransferRow)), findsNothing);
+    expect(tester.getSize(find.byType(TransferPanel)).height, lessThan(50));
+
+    await tester.tap(inPanel(find.text('1 running')));
     await tester.pump();
-    expect(find.text('b.txt'), findsOneWidget);
-    expect(find.text('c.txt'), findsNothing, reason: 'cancelled transfers have their own filter');
+    expect(inPanel(find.text('a.zip')), findsOneWidget);
+    expect(inPanel(find.text('b.txt')), findsOneWidget);
+    expect(inPanel(find.text('c.txt')), findsNothing, reason: 'done: on the transfers page');
+    expectNoOverflow(tester);
+    await finish(tester, env);
   });
 
-  testWidgets('a filter whose transfers are retried falls back to all of them', (tester) async {
-    tester.view.physicalSize = const Size(1400, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final queue = _Queue([
-      _task('a.txt', TransferStatus.completed),
-      _task('b.txt', TransferStatus.failed, error: 'Permission denied'),
+  testWidgets('results are counted by outcome, and the line leads to the transfers page', (tester) async {
+    final (env, _) = await open(tester, [
+      fakeTransfer('a.txt', TransferStatus.completed),
+      fakeTransfer('c.txt', TransferStatus.cancelled),
     ]);
-    await pumpPanel(tester, queue);
-    await tester.tap(find.text('Failed 1'));
-    await tester.pump();
-    expect(find.text('a.txt'), findsNothing);
-
-    await tester.tap(find.text('Retry failed'));
-    await tester.pump();
-    expect(find.text('a.txt'), findsOneWidget, reason: 'the list shows all transfers again');
-    expect(find.text('b.txt'), findsOneWidget);
-    final all = tester.widget<Toggle>(find.ancestor(of: find.text('All'), matching: find.byType(Toggle)));
-    expect(all.value, isTrue, reason: 'and says so');
+    // Three failures would not be "3 finished".
+    await tester.tap(inPanel(find.text('1 completed, 1 cancelled')));
+    await settle(tester);
+    expect(GoRouter.of(rootNavigatorKey.currentContext!).state.uri.path, '/transfers');
+    await finish(tester, env);
   });
 
-  testWidgets('the full error of a failed transfer can be read, and a lost connection says how to retry', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1400, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    const error = 'Upload failed: permission denied on /var/www/html/assets/images/a-very-long-name.png';
-    final queue = _Queue([_task('b.txt', TransferStatus.failed, error: error, connected: false)]);
-    await pumpPanel(tester, queue);
-    expect(find.text('Reconnect to retry'), findsOneWidget);
-    expect(find.byIcon(LucideIcons.rotateCw), findsNothing);
-
-    await tester.tap(find.byIcon(LucideIcons.info));
+  testWidgets('failed ones can be tried again together, but not without a way to their server', (tester) async {
+    final gone = fakeTransfer('gone.txt', TransferStatus.failed, canReconnect: false);
+    final (env, q) = await open(tester, [fakeTransfer('b.txt', TransferStatus.failed), gone]);
+    await tester.tap(inPanel(find.text('2 failed')));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.descendant(of: find.byType(AppDialog), matching: find.text(error)), findsOneWidget);
-    expect(find.text('Reconnect to the server to retry.'), findsOneWidget);
+    final retry = find.byWidgetPredicate((w) => w is IconAction && w.tooltip == 'Retry');
+    expect(find.descendant(of: find.byType(TransferPanel), matching: retry), findsOneWidget);
+    await tester.tap(inPanel(find.text('Retry failed')));
+    await tester.pump();
+    expect(q.calls, ['retry b.txt']);
+    q.items.removeWhere((t) => t != gone);
+    q.report();
+    await tester.pump();
+    expect(inPanel(find.text('Retry failed')), findsNothing);
+    await finish(tester, env);
+  });
+
+  testWidgets('fits a phone, where it says first that someone is needed', (tester) async {
+    final (env, _) = await open(tester, size: const Size(360, 740), [
+      fakeTransfer(
+        'a.zip',
+        TransferStatus.running,
+        megabytes: 100,
+        doneMegabytes: 50,
+        rate: 10,
+        phase: TransferPhase.transferring,
+      ),
+      fakeTransfer('b', TransferStatus.interrupted, phase: TransferPhase.needsAttention),
+    ]);
+    expect(inPanel(find.text('1 needs you')), findsOneWidget);
+    await tester.tap(inPanel(find.text('1 needs you')));
+    await tester.pump();
+    expectNoOverflow(tester);
+    await finish(tester, env);
   });
 }

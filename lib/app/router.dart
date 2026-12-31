@@ -14,6 +14,7 @@ import '../features/settings/ui/settings_page.dart';
 import '../features/ansible/ui/ansible_page.dart';
 import '../features/sftp/ui/sftp_page.dart';
 import '../features/sftp/ui/sftp_servers_page.dart';
+import '../features/sftp/ui/transfers_page.dart';
 import '../features/snippets/snippets_page.dart';
 import '../shared/shell/app_shell.dart';
 
@@ -31,6 +32,7 @@ enum AppDestination {
   knownHosts('/known-hosts', 'Known hosts', LucideIcons.fingerprint),
   sftp('/sftp', 'File browser', LucideIcons.hardDrive),
   sftpServers('/sftp/servers', 'SFTP connections', LucideIcons.hardDriveUpload),
+  transfers('/transfers', 'Transfers', LucideIcons.arrowUpDown),
   forwarding('/forwarding', 'Port forwarding', LucideIcons.arrowLeftRight),
   snippets('/snippets', 'Snippets', LucideIcons.code),
   ansible('/ansible', 'Ansible', LucideIcons.workflow),
@@ -64,7 +66,7 @@ enum NavSection {
     AppDestination.recent,
     AppDestination.groups,
   ]),
-  sftp('SFTP', [AppDestination.sftpServers, AppDestination.sftp]),
+  sftp('SFTP', [AppDestination.sftpServers, AppDestination.sftp, AppDestination.transfers]),
   network('Network', [AppDestination.forwarding, AppDestination.endpoints]),
   security('Security', [AppDestination.credentials, AppDestination.keys, AppDestination.knownHosts]),
   automation('Automation', [AppDestination.snippets, AppDestination.ansible]),
@@ -120,6 +122,7 @@ GoRouter buildRouter({required String initialLocation}) => GoRouter(
           ),
         ),
         _page('/sftp/servers', (s) => const SftpServersPage()),
+        _page('/transfers', (s) => TransfersPage(section: s.uri.queryParameters['section'])),
         _page('/forwarding', (_) => const ForwardingPage()),
         _page('/snippets', (_) => const SnippetsPage()),
         _page('/ansible', (_) => const AnsiblePage()),

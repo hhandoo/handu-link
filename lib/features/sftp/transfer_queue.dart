@@ -15,10 +15,12 @@ import '../../domain/interfaces/repositories.dart';
 import '../activity/activity_recorder.dart';
 import '../ssh/ssh_connection.dart';
 import 'remote_fs.dart';
+import 'transfer_conflict.dart';
 import 'transfer_connections.dart';
 import 'transfer_download.dart';
 import 'transfer_failure.dart';
 import 'transfer_job.dart';
+import 'transfer_overview.dart';
 import 'transfer_partial.dart';
 import 'transfer_recovery.dart';
 import 'transfer_run.dart';
@@ -126,6 +128,15 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
   int get maxConcurrent => _settings.maxConcurrent;
   set maxConcurrent(int value) => settings = _settings.copyWith(maxConcurrent: value.clamp(1, 8));
 
+  bool _isLoading = false;
+  bool _loadFailed = false;
+
+  /// The transfers of the last session are being loaded.
+  bool get isLoading => _isLoading;
+
+  /// They could not be; see the log.
+  bool get loadFailed => _loadFailed;
+
   int _uploadsCompleted = 0;
   int _downloadsCompleted = 0;
 
@@ -146,8 +157,18 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
   /// Transfers that are not over: waiting, running, paused or interrupted.
   int get unfinishedCount => _tasks.where((t) => !t.isFinished).length;
 
+  /// All of them as sections show them: waiting ones in the order they will
+  /// start, finished ones with the latest first, others as they were added.
+  List<TransferTask> inSection(TransferSection section) {
+    if (section == TransferSection.queued) return waiting;
+    final found = tasks.where((t) => TransferSection.of(t) == section).toList();
+    if (found.isEmpty || !found.first.isFinished) return found.reversed.toList();
+    DateTime end(TransferTask t) => t.finishedAt ?? t.updatedAt;
+    return found..sort((a, b) => end(b).compareTo(end(a)));
+  }
+
   /// Waiting transfers in the order they will start.
-  List<TransferTask> get waiting => _tasks.where((t) => t.status == TransferStatus.queued).toList()..sort(_order);
+  List<TransferTask> get waiting => tasks.where((t) => t.status == TransferStatus.queued).toList()..sort(_order);
 
   static int _order(TransferTask a, TransferTask b) {
     final byPriority = b.priority.value.compareTo(a.priority.value);
@@ -546,7 +567,26 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
     _continue(task);
   }
 
-  void resumeAll() => _tasks.reversed.toList().forEach(resume);
+  /// Resumes all that can be. Not those whose server is no longer the one
+  /// they began on: each of them has to be looked at.
+  void resumeAll() {
+    for (final t in _tasks.reversed.toList()) {
+      final kind = t.failure?.kind;
+      if (kind == TransferFailureKind.hostKey || kind == TransferFailureKind.serverChanged) continue;
+      if (canResume(t)) resume(t);
+    }
+  }
+
+  /// Whether [resume] would do something: [task] is stopped, and there is a
+  /// connection to its server or one can be made.
+  bool canResume(TransferTask task) => task.isStopped && task.phase != TransferPhase.needsDecision && _canConnect(task);
+
+  /// Whether [retry] would do something.
+  bool canRetry(TransferTask task) =>
+      (task.status == TransferStatus.failed || task.status == TransferStatus.cancelled) && _canConnect(task);
+
+  bool _canConnect(TransferTask task) =>
+      task.isConnected || task.canReconnect || connections?.live(task.server) != null;
 
   /// Queues [task] again, over an open connection or a new one.
   void _continue(TransferTask task) {
@@ -577,15 +617,46 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
 
   /// Decides about the files of [task] whose destination is taken: all of
   /// them, or only [file]. The transfer goes on once none is left.
-  void resolveConflicts(TransferTask task, TransferConflictPolicy policy, {TransferFile? file}) {
-    if (task.phase != TransferPhase.needsDecision || policy == TransferConflictPolicy.ask) return;
-    final open = task.conflicts.toList();
-    for (final f in file == null ? open : [file]) {
-      task.decisions[f.seq] = policy;
+  void resolveConflicts(TransferTask task, TransferConflictPolicy policy, {TransferFile? file}) =>
+      decideConflicts(task, {
+        for (final f in file == null ? task.conflicts : [file]) f: policy,
+      });
+
+  /// [resolveConflicts] with a choice for each file.
+  void decideConflicts(TransferTask task, Map<TransferFile, TransferConflictPolicy> choices) {
+    if (task.phase != TransferPhase.needsDecision) return;
+    for (final MapEntry(key: f, value: policy) in choices.entries) {
+      if (policy != TransferConflictPolicy.ask) task.decisions[f.seq] = policy;
     }
+    final open = task.conflicts.toList();
     if (open.any((f) => !task.decisions.containsKey(f.seq))) return notifyListeners();
     task.phase = TransferPhase.none;
     _continue(task);
+  }
+
+  /// What is at the destination of [file], to compare it with what comes:
+  /// now, or without a connection to the server when it was last seen; null
+  /// when that is not known.
+  Future<FileVersion?> destinationOf(TransferTask task, TransferFile file) async {
+    try {
+      if (task.direction == TransferDirection.download) {
+        final st = await FileStat.stat(joinTransferPath(localContext, task.localPath, file.path));
+        return st.type == FileSystemEntityType.notFound ? null : FileVersion(size: st.size, modified: st.modified);
+      }
+      final connection = task.openConnection ?? connections?.live(task.server);
+      if (connection == null) return task.taken[file.seq];
+      final sftp = await connection.transferSftp().timeout(const Duration(seconds: 10));
+      final st = await sftp
+          .stat(joinTransferPath(posix, task.remotePath, file.path))
+          .timeout(const Duration(seconds: 10));
+      final modified = st.modifyTime;
+      return FileVersion(
+        size: st.size,
+        modified: modified == null ? null : DateTime.fromMillisecondsSinceEpoch(modified * 1000),
+      );
+    } on Object {
+      return task.taken[file.seq];
+    }
   }
 
   /// Ends [task] and removes its partial files, or with [keepPartial] leaves
@@ -654,7 +725,7 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
   /// one that was partly copied goes on from there unless that makes no
   /// sense (its source has changed).
   TransferTask? retry(TransferTask task) {
-    if (!task.canRetry) return null;
+    if (!canRetry(task)) return null;
     unawaited(_retry(task, restart: false));
     return task;
   }
@@ -688,6 +759,7 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
         ..filesDone = 0
         ..note = null;
       task.decisions.clear();
+      task.taken.clear();
     } else {
       _resetFailed(task, fresh: fresh);
     }
@@ -820,11 +892,16 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
   /// running then are interrupted now; see [continueLastSession].
   Future<void> restore() async {
     final List<TransferTask> stored;
+    _isLoading = true;
     try {
       stored = await _store.load();
     } on Object catch (e) {
       transferLog.warn('Could not load transfers', error: e);
+      _loadFailed = true;
       return;
+    } finally {
+      _isLoading = false;
+      if (!_disposed) notifyListeners();
     }
     if (_disposed) return;
     for (final t in stored) {
