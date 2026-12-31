@@ -103,6 +103,11 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
   /// Newest first.
   final _tasks = <TransferTask>[];
 
+  /// Those of [_tasks] by [_placeOf]. Whoever picks a whole folder adds tens
+  /// of thousands at once, and each looks for one like itself.
+  final _byPlace = <(String, String), Set<TransferTask>>{};
+  int _lastPosition = 0;
+
   /// Cancelled and off the list, with something left on their server.
   final _toDiscard = <TransferTask>[];
   final _runs = <TransferTask, (TransferRun?, Completer<void>)>{};
@@ -115,6 +120,7 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
   final _holding = <TransferTask, SshConnection>{};
   final _events = StreamController<TransferEvent>.broadcast();
   Timer? _notifyTimer;
+  bool _notifying = false;
   bool _closing = false;
   bool _disposed = false;
   static const _uuid = Uuid();
@@ -216,14 +222,12 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
           preservePermissions: defaults.preservePermissions,
           verifyChecksum: defaults.verifyChecksum,
         );
-    for (final t in _tasks) {
+    for (final t in _byPlace[(localPath, remotePath)] ?? const <TransferTask>{}) {
       // Only an active one: with one that is stopped, the user means to
       // start anew.
       if (join &&
           t.isActive &&
           t.direction == direction &&
-          t.localPath == localPath &&
-          t.remotePath == remotePath &&
           t.isDirectory == isDirectory &&
           _sameServer(t, connection)) {
         return t;
@@ -244,10 +248,12 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
           ..filesLoaded = true;
     task.canReconnect = connections != null && task.server.isSaved;
     _tasks.insert(0, task);
+    _index(task);
     _hold(task, connection);
     _store.add(task);
-    notifyListeners();
-    _pump();
+    _notifySoon();
+    // Those that wait already had their chance.
+    if (_hasRoom(direction)) _pump();
     return task;
   }
 
@@ -296,7 +302,11 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
     return TransferOutcome(task: task, status: task.status, failure: task.failure);
   }
 
-  int _nextPosition() => _tasks.fold(0, (n, t) => max(n, t.position)) + 1;
+  int _nextPosition() => ++_lastPosition;
+
+  static (String, String) _placeOf(TransferTask task) => (task.localPath, task.remotePath);
+
+  void _index(TransferTask task) => (_byPlace[_placeOf(task)] ??= Set.identity()).add(task);
 
   static bool _sameServer(TransferTask task, SshConnection connection) =>
       identical(task.connection, connection) || task.server.isSameServer(TransferTask.serverOf(connection));
@@ -316,13 +326,16 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
 
   // ------------------------------------------------------------ running
 
+  /// Whether the limits let one more transfer run.
+  bool _hasRoom(TransferDirection direction) =>
+      _runs.length < _settings.maxConcurrent &&
+      _runs.keys.where((t) => t.direction == direction).length < _settings.limitFor(direction);
+
   void _pump() {
-    if (_closing || _disposed) return;
+    if (_closing || _disposed || !TransferDirection.values.any(_hasRoom)) return;
     for (final next in waiting) {
       if (_runs.length >= _settings.maxConcurrent) return;
-      if (_runs.containsKey(next)) continue;
-      final alike = _runs.keys.where((t) => t.direction == next.direction).length;
-      if (alike >= _settings.limitFor(next.direction)) continue;
+      if (_runs.containsKey(next) || !_hasRoom(next.direction)) continue;
       // Two transfers never write to one place at the same time.
       if (_runs.keys.any((t) => _overlap(t, next))) continue;
       final connection = next.openConnection ?? connections?.live(next.server);
@@ -897,6 +910,10 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
     if (finished.isEmpty) return;
     final gone = finished.toSet();
     _tasks.removeWhere(gone.contains);
+    for (final t in finished) {
+      final alike = _byPlace[_placeOf(t)]?..remove(t);
+      if (alike?.isEmpty ?? false) _byPlace.remove(_placeOf(t));
+    }
     final done = <TransferTask>[], left = <TransferTask>[];
     for (final t in finished) {
       final clean = keepPartial || (t.status == TransferStatus.completed && !t.discardPending);
@@ -992,7 +1009,10 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
     }
     final known = _tasks.map((t) => t.id).toSet();
     // Newest first, and behind anything added meanwhile.
-    _tasks.addAll(stored.reversed.where((t) => !t.removed && !known.contains(t.id)));
+    final back = stored.reversed.where((t) => !t.removed && !known.contains(t.id)).toList();
+    _tasks.addAll(back);
+    back.forEach(_index);
+    _lastPosition = _tasks.fold(_lastPosition, (n, t) => max(n, t.position));
     notifyListeners();
     _onConnectionsChanged();
   }
@@ -1145,6 +1165,16 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
     // Throttle UI updates to ~10 per second during heavy transfers.
     _notifyTimer ??= Timer(const Duration(milliseconds: 100), () {
       _notifyTimer = null;
+      notifyListeners();
+    });
+  }
+
+  /// Tells of all that is added in one go once.
+  void _notifySoon() {
+    if (_notifying) return;
+    _notifying = true;
+    scheduleMicrotask(() {
+      _notifying = false;
       notifyListeners();
     });
   }
