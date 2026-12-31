@@ -369,6 +369,19 @@ void main() {
     await finish(tester, env);
   });
 
+  testPage('cancelling an upload written straight into its file says what that costs', (tester) async {
+    final task = fakeTransfer('conf', TransferStatus.paused, megabytes: 100, doneMegabytes: 30)
+      ..files = [TransferFile(seq: 0, path: '', status: TransferFileStatus.active, inPlace: true)];
+    final (env, q) = await open(tester, [task]);
+    await tapAction(tester, 'conf', 'Cancel');
+    expect(find.textContaining('stays incomplete when you cancel now'), findsOneWidget);
+    expect(find.text('Keep it'), findsNothing, reason: 'nothing can go on from there');
+    await tester.tap(find.text('Cancel the upload'));
+    await settle(tester);
+    expect(q.calls, ['cancel conf']);
+    await finish(tester, env);
+  });
+
   testPage('a source that changed can be restarted, kept or given up', (tester) async {
     final (env, q) = await open(tester, [
       fakeTransfer(
@@ -618,7 +631,10 @@ void main() {
       remotePath: '/srv/report.pdf.exe',
       isDirectory: false,
       server: const TransferServer(label: 'web-1', host: 'h', port: 22, username: 'u'),
-    )..status = TransferStatus.completed;
+    );
+    t
+      ..status = TransferStatus.completed
+      ..filesLoaded = true;
     final (env, _) = await open(tester, [t]);
     await tester.runAsync(() async {
       await tester.tap(find.byWidgetPredicate((w) => w is IconAction && w.tooltip == 'Open file'));

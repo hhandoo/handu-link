@@ -61,10 +61,27 @@ const _programs = {
   // Windows
   '.exe', '.com', '.scr', '.pif', '.bat', '.cmd', '.ps1', '.psm1', '.vbs', '.vbe', '.js', '.jse', '.wsf', '.wsh',
   '.hta', '.msi', '.msp', '.msc', '.cpl', '.reg', '.lnk', '.url', '.scf', '.inf', '.jar', '.jnlp', '.appref-ms',
-  '.application', '.appx', '.msix', '.gadget',
+  '.application', '.appx', '.msix', '.gadget', '.ws', '.sct', '.shb', '.chm', '.xll', '.diagcab', '.appinstaller',
+  '.settingcontent-ms', '.library-ms', '.search-ms', '.ahk',
+  // Languages whose files many computers run when opened
+  '.py', '.pyw', '.pyz', '.pyzw', '.pl', '.rb', '.php', '.tcl',
   // macOS
   '.app', '.command', '.tool', '.terminal', '.workflow', '.action', '.pkg', '.mpkg', '.scpt', '.applescript',
   '.fileloc', '.inetloc', '.webloc',
   // Linux
-  '.desktop', '.run', '.sh', '.bash', '.appimage', '.deb', '.rpm', '.flatpakref', '.snap',
+  '.desktop',
+  '.run',
+  '.bin',
+  '.out',
+  '.sh',
+  '.bash',
+  '.zsh',
+  '.csh',
+  '.ksh',
+  '.fish',
+  '.appimage',
+  '.deb',
+  '.rpm',
+  '.flatpakref',
+  '.snap',
 };

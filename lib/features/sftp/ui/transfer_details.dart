@@ -22,8 +22,9 @@ class TransferDetails extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = task;
     final cs = Theme.of(context).colorScheme;
-    final here = t.localPath;
-    final there = '${t.server.label}: ${t.remotePath}';
+    final here = t.isUpload ? t.localPath : t.destination;
+    final onServer = t.isUpload ? t.destination : t.remotePath;
+    final there = '${t.server.label}: $onServer';
     final seconds = t.meter.active.inMilliseconds / 1000;
     final left = t.totalBytes - t.transferredBytes;
     final failure = t.failure;
@@ -63,8 +64,8 @@ class TransferDetails extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          _Fact(label: 'Source', value: t.isUpload ? here : there, copy: t.isUpload ? t.localPath : t.remotePath),
-          _Fact(label: 'Destination', value: t.isUpload ? there : here, copy: t.isUpload ? t.remotePath : t.localPath),
+          _Fact(label: 'Source', value: t.isUpload ? here : there, copy: t.isUpload ? here : onServer),
+          _Fact(label: 'Destination', value: t.isUpload ? there : here, copy: t.isUpload ? onServer : here),
           for (final (label, value) in facts) _Fact(label: label, value: value),
           if (detail.isNotEmpty) _Fact(label: 'Technical detail', value: detail, copy: detail),
           if (t.isDirectory) ...[const SizedBox(height: Space.sm), TransferFiles(task: t, queue: queue)],

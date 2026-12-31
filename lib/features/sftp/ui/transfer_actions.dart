@@ -67,7 +67,7 @@ class TransferActions {
     if (queue.canRetry(t)) return retry;
     if (_isLocalCopy && !t.isDirectory) {
       return TransferAction('Open file', LucideIcons.squareArrowOutUpRight, () {
-        unawaited(openLocal(context, t.localPath));
+        unawaited(_withDestination((path) => openLocal(context, path)));
       });
     }
     return null;
@@ -98,6 +98,13 @@ class TransferActions {
   TransferAction get openFolder => TransferAction('Open folder', LucideIcons.folderOpen, () {
     unawaited(openLocal(context, task.isDirectory ? task.localPath : p.dirname(task.localPath)));
   });
+
+  /// Where the copy really is: after a restart that is with the files, which
+  /// are loaded when asked for.
+  Future<void> _withDestination(Future<void> Function(String path) body) async {
+    await queue.loadFiles(task);
+    if (context.mounted) await body(task.destination);
+  }
 
   /// Everything, for the menu of a row.
   List<MenuItem> menu() {
@@ -140,12 +147,20 @@ class TransferActions {
       const MenuDivider(),
       item(
         TransferAction('Copy path on this ${_device()}', LucideIcons.copy, () {
-          unawaited(copyText(context, t.localPath, 'Path copied'));
+          unawaited(
+            t.isUpload
+                ? copyText(context, t.localPath, 'Path copied')
+                : _withDestination((path) => copyText(context, path, 'Path copied')),
+          );
         }),
       ),
       item(
         TransferAction('Copy path on the server', LucideIcons.copy, () {
-          unawaited(copyText(context, t.remotePath, 'Path copied'));
+          unawaited(
+            t.isUpload
+                ? _withDestination((path) => copyText(context, path, 'Path copied'))
+                : copyText(context, t.remotePath, 'Path copied'),
+          );
         }),
       ),
       if (t.isFinished) ...[const MenuDivider(), item(remove)],
@@ -171,6 +186,18 @@ class TransferActions {
     await queue.loadFiles(t);
     final partial = t.partialBytes;
     if (!context.mounted || t.isFinished) return;
+    if (t.writesInPlace && t.transferredBytes > 0) {
+      final ok = await confirmDialog(
+        context,
+        title: 'Cancel ${t.shownName}?',
+        message:
+            'It is written straight into the file on the server, which stays incomplete when you cancel now. '
+            'Its old content cannot be brought back.',
+        confirmLabel: 'Cancel the upload',
+        destructive: true,
+      );
+      return ok ? queue.cancel(t) : null;
+    }
     if (partial <= 0) return queue.cancel(t);
     final keep = await showAppDialog<bool>(
       context,

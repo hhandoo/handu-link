@@ -226,7 +226,15 @@ void main() {
   });
 
   test('a file that would run is told from one that opens, whatever its name pretends', () {
-    for (final name in ['/d/report.pdf.exe', '/d/a.BAT', '/d/x.desktop', '/d/run.command', '/d/a.ps1', '/d/i.msi']) {
+    for (final name in [
+      '/d/report.pdf.exe',
+      '/d/a.BAT',
+      '/d/x.desktop',
+      '/d/run.command',
+      '/d/a.ps1',
+      '/d/i.msi',
+      '/d/setup.py',
+    ]) {
       expect(opensAsProgram(name), isTrue, reason: name);
     }
     for (final name in ['/d/report.pdf', '/d/exe', '/d/photo.jpg', '/d/a.exe.txt']) {

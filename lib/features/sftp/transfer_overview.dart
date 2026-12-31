@@ -151,9 +151,15 @@ extension TransferTexts on TransferTask {
   /// whose files are not loaded yet, all that arrived.
   int get partialBytes {
     if (status == TransferStatus.completed) return 0;
+    // Written straight into the destination: nothing can go on from there.
+    if (writesInPlace) return 0;
     if (!isDirectory || !filesLoaded) return transferredBytes;
     return files.fold(0, (n, f) => f.mayHavePartial ? n + f.transferred : n);
   }
+
+  /// A single file that is written straight into the one at its destination,
+  /// which is incomplete until it is done.
+  bool get writesInPlace => !isDirectory && (files.firstOrNull?.inPlace ?? false);
 
   /// What is going on, in one plain line: "Connection lost at 6.5 GB of
   /// 10 GB. Reconnecting in 5 s (try 2 of 8)."
