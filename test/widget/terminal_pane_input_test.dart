@@ -309,7 +309,11 @@ void main() {
       shell.print('\r\n${[for (var i = 0; i < 200; i++) 'line $i'].join('\r\n')}');
       await app.pump();
       await mark(app);
+      double hint() => tester.getTopLeft(find.byKey(const ValueKey('mark-mode-hint'))).dy;
+      final above = hint();
+      expect(above, lessThan(app.at(a, 0, a.terminal.buffer.absoluteCursorY).dy));
       await app.key(LogicalKeyboardKey.home, ctrl: true);
+      expect(hint(), greaterThan(above), reason: 'the hint makes room for the line being marked');
       expect(app.at(a, 0, 0).dy, greaterThan(0));
       await app.key(_enter);
       expect(app.clipboard, startsWith('漢字x\nline 0\n'));

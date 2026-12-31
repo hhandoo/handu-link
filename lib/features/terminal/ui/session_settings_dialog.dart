@@ -78,7 +78,7 @@ class _SessionSettingsState extends ConsumerState<_SessionSettings> {
     const sizes = (min: 6.0, max: 48.0);
     return AppDialog(
       title: 'Settings of this terminal',
-      subtitle: 'For this tab only, until it is closed. "${s.title}" and its terminal profile do not change.',
+      subtitle: 'Only until it is closed. "${s.title}" and its terminal profile do not change.',
       icon: LucideIcons.settings2,
       width: 520,
       actions: [

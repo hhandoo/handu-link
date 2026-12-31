@@ -379,6 +379,7 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
   }
 
   bool _marking = false;
+  bool _markHintBelow = false;
 
   void _onMarkMode() {
     if (!mounted) return;
@@ -389,7 +390,13 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
       if (_marking) _requestFocus();
     }
     final line = mode.line;
-    if (line != null) revealTerminalLine(_viewKey.currentState, line, center: false);
+    if (line == null) return;
+    revealTerminalLine(_viewKey.currentState, line, center: false);
+    final scroll = _viewKey.currentState?.scrollableState?.position;
+    if (scroll == null || !scroll.hasContentDimensions) return;
+    final y = line * _viewKey.currentState!.renderTerminal.lineHeight - scroll.pixels;
+    final below = y < scroll.viewportDimension / 2;
+    if (below != _markHintBelow) setState(() => _markHintBelow = below);
   }
 
   @override
@@ -800,7 +807,7 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
           Positioned.fill(
             child: CompletionPopup(controller: _completion, viewKey: _viewKey, onAccept: _acceptCompletion),
           ),
-        if (_marking) const MarkModeHint(),
+        if (_marking) MarkModeHint(atBottom: _markHintBelow),
       ],
     );
 

@@ -6,7 +6,10 @@ import '../../../shared/widgets/common.dart';
 /// Shown over a terminal while text is selected with the keyboard: that the
 /// keys do something else now, what they do, and how to leave.
 class MarkModeHint extends StatelessWidget {
-  const MarkModeHint({super.key});
+  const MarkModeHint({super.key, this.atBottom = false});
+
+  /// Away from the end of the selection that moves, so it never hides it.
+  final bool atBottom;
 
   static const _keys = [('↑↓←→', 'Extend'), ('Space', 'Start here'), ('Enter', 'Copy'), ('Esc', 'Leave')];
 
@@ -15,7 +18,7 @@ class MarkModeHint extends StatelessWidget {
     final theme = Theme.of(context);
     return IgnorePointer(
       child: Align(
-        alignment: Alignment.topCenter,
+        alignment: atBottom ? Alignment.bottomCenter : Alignment.topCenter,
         child: Semantics(
           container: true,
           liveRegion: true,
