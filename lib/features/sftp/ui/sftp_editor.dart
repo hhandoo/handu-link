@@ -105,8 +105,9 @@ class _SftpEditorState extends ConsumerState<SftpEditor> {
     if (ka == null || ka < 0 || ka > 3600) _errors['keepAlive'] = '0–3600 seconds (0 disables).';
     if (_auth == AuthMethod.publicKey && _keyId == null) _errors['key'] = 'Select or import a private key.';
     final remote = _remotePath.text.trim();
-    if (remote.isNotEmpty && !remote.startsWith('/') && !remote.startsWith('~')) {
-      _errors['remotePath'] = 'Use an absolute path such as /var/www, or leave empty.';
+    // "~name", another user's home folder, is a shell's idea: SFTP has none.
+    if (remote.isNotEmpty && !remote.startsWith('/') && remote != '~' && !remote.startsWith('~/')) {
+      _errors['remotePath'] = 'Use an absolute path such as /var/www or ~/www, or leave empty.';
     }
     if (PathGuard.isNetworkPath(_localPath.text.trim())) {
       _errors['localPath'] = 'Use a folder on this computer, not a network path.';

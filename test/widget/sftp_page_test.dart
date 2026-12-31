@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:handu_link/app/router.dart';
+import 'package:handu_link/core/errors/app_exception.dart';
 import 'package:handu_link/domain/entities/entities.dart';
 import 'package:handu_link/app/providers.dart';
 import 'package:handu_link/features/sftp/file_source.dart';
@@ -50,7 +51,9 @@ void main() {
       location: '/sftp',
       overrides: [
         sftpSessionProvider.overrideWith(
-          (ref) => SftpSessionState(serverId: 's', server: server(r'\\attacker\share'), label: 'Files'),
+          () => SftpSessionController(
+            SftpSessionState(serverId: 's', server: server(r'\\attacker\share'), label: 'Files'),
+          ),
         ),
       ],
     );
@@ -69,7 +72,7 @@ void main() {
       location: '/sftp',
       overrides: [
         sftpSessionProvider.overrideWith(
-          (ref) => SftpSessionState(serverId: 's', server: server(dir.path), label: 'Files'),
+          () => SftpSessionController(SftpSessionState(serverId: 's', server: server(dir.path), label: 'Files')),
         ),
       ],
     );
@@ -81,7 +84,7 @@ void main() {
     // The session changes (as on disconnecting) but the server stays: the
     // local side is the same source, so the pane keeps its folder.
     final container = ProviderScope.containerOf(tester.element(find.byType(SftpPage)));
-    container.read(sftpSessionProvider.notifier).state = container.read(sftpSessionProvider).disconnected();
+    await container.read(sftpSessionProvider.notifier).disconnect();
     await settleFiles(tester);
     expect(identical(localSource(tester), source), isTrue);
     await finish(tester, env);
@@ -99,7 +102,7 @@ void main() {
       location: '/sftp',
       overrides: [
         sftpSessionProvider.overrideWith(
-          (ref) => SftpSessionState(serverId: 's', server: server(dir.path), label: 'Files'),
+          () => SftpSessionController(SftpSessionState(serverId: 's', server: server(dir.path), label: 'Files')),
         ),
       ],
     );
@@ -108,6 +111,13 @@ void main() {
     FilePaneState local() =>
         tester.state<FilePaneState>(find.byWidgetPredicate((w) => w is FilePane && w.title == 'Local'));
     Future<void> openFolder(String path) async {
+      await tester.tap(
+        find.descendant(
+          of: find.byWidgetPredicate((w) => w is FilePane && w.title == 'Local'),
+          matching: find.byIcon(LucideIcons.pencilLine),
+        ),
+      );
+      await tester.pump();
       final field = find.descendant(
         of: find.byWidgetPredicate((w) => w is FilePane && w.title == 'Local'),
         matching: find.byType(TextField),
@@ -164,7 +174,7 @@ void main() {
       location: '/sftp',
       overrides: [
         sftpSessionProvider.overrideWith(
-          (ref) => SftpSessionState(serverId: 's', server: server(dir.path), label: 'Files'),
+          () => SftpSessionController(SftpSessionState(serverId: 's', server: server(dir.path), label: 'Files')),
         ),
         transferQueueProvider.overrideWith((ref) => queue),
       ],
@@ -208,6 +218,51 @@ void main() {
     await finish(tester, env);
   });
 
+  testApp('opening the server chosen last connects again when it is disconnected', (tester) async {
+    final session = _Session(SftpSessionState(serverId: 's', server: server(''), label: 'Files'));
+    final env = await pumpApp(
+      tester,
+      location: '/connections',
+      overrides: [sftpSessionProvider.overrideWith(() => session)],
+    );
+    rootNavigatorKey.currentContext!.go('/sftp?server=s');
+    await settleFiles(tester);
+    expect(session.opened, ['sftp:s']);
+
+    // From the page itself, to another one.
+    rootNavigatorKey.currentContext!.go('/sftp?server=other');
+    await settleFiles(tester);
+    expect(session.opened, ['sftp:s', 'sftp:other']);
+
+    session.connecting('t');
+    await settleFiles(tester);
+    expect(find.text('Connecting…'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await settleFiles(tester);
+    expect(find.text('Connecting…'), findsNothing);
+    expect(find.text('Reconnect'), findsOneWidget);
+    await finish(tester, env);
+  });
+
+  testApp('a connection lost while another page is open is told on coming back', (tester) async {
+    final session = _Session(SftpSessionState(serverId: 's', server: server(''), label: 'Files'));
+    final env = await pumpApp(
+      tester,
+      location: '/connections',
+      overrides: [sftpSessionProvider.overrideWith(() => session)],
+    );
+    session.failure = (
+      error: AppException(FailureKind.disconnected, 'The server went away.'),
+      title: 'SFTP disconnected',
+    );
+    await settleFiles(tester);
+    expect(find.textContaining('SFTP disconnected'), findsNothing);
+    rootNavigatorKey.currentContext!.go('/sftp');
+    await settleFiles(tester);
+    expect(find.text('SFTP disconnected: The server went away.'), findsOneWidget);
+    await finish(tester, env);
+  });
+
   testApp('the SFTP editor refuses a network path as the local start folder', (tester) async {
     final env = await pumpApp(tester, location: '/sftp/servers');
     Finder inDialog(Finder f) => find.descendant(of: find.byType(AppDialog), matching: f);
@@ -225,6 +280,14 @@ void main() {
     expect(await tester.runAsync(env.sftpProfiles.getAll), isEmpty);
 
     await tester.enterText(local, '/srv/files');
+    // Another user's home folder is a shell's shorthand; SFTP knows none.
+    final remote = find.ancestor(of: find.text('Login folder'), matching: find.byType(TextField));
+    await tester.enterText(remote, '~bob');
+    await settle(tester);
+    await tester.tap(inDialog(find.text('Save')));
+    await settle(tester);
+    expect(find.text('Use an absolute path such as /var/www or ~/www, or leave empty.'), findsOneWidget);
+    await tester.enterText(remote, '~/www');
     await settle(tester);
     await tester.tap(inDialog(find.text('Save')));
     await settle(tester);
@@ -232,6 +295,28 @@ void main() {
     expect((await tester.runAsync(env.sftpProfiles.getAll))!.single.localPath, '/srv/files');
     await finish(tester, env);
   });
+}
+
+/// Notes what the page asks to open, without connecting.
+class _Session extends SftpSessionController {
+  _Session(super.initial);
+  final opened = <String>[];
+  ({AppException error, String title})? failure;
+
+  @override
+  Future<void> open(String choice) async {
+    opened.add(choice);
+    state = SftpSessionState(serverId: choice.substring(5));
+  }
+
+  void connecting(String id) => state = SftpSessionState(serverId: id, connecting: true);
+
+  @override
+  ({AppException error, String title})? takeFailure() {
+    final f = failure;
+    failure = null;
+    return f;
+  }
 }
 
 /// Reports finished transfers without moving any bytes.

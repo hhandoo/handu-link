@@ -3,7 +3,6 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/legacy.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path/path.dart' as p;
 import 'package:shadcn_flutter/shadcn_flutter.dart';
@@ -20,14 +19,14 @@ import '../../../shared/widgets/app_select.dart';
 import '../../../shared/layout.dart';
 import '../../../shared/widgets/common.dart';
 import '../../settings/app_lock.dart';
-import '../../ssh/ssh_connection.dart';
-import '../../terminal/workspace_controller.dart';
 import '../file_source.dart';
-import '../remote_fs.dart';
+import '../sftp_session.dart';
 import '../transfer_queue.dart';
 import '../transfer_targets.dart';
 import 'file_pane.dart';
 import 'sftp_editor.dart';
+
+export '../sftp_session.dart';
 
 class SftpPage extends ConsumerStatefulWidget {
   const SftpPage({super.key, this.initialServerId, this.initialSshProfileId});
@@ -46,43 +45,10 @@ class SftpPage extends ConsumerStatefulWidget {
   static const refreshEvery = Duration(milliseconds: 400);
 }
 
-/// Survives navigation away from the SFTP page so the browser stays
-/// connected while transfers run.
-class SftpSessionState {
-  SftpSessionState({this.serverId, this.sshProfileId, this.server, this.label, this.connection, this.source});
-
-  /// The saved SFTP server on show.
-  final String? serverId;
-
-  /// Or a saved SSH connection browsed without an SFTP record.
-  final String? sshProfileId;
-
-  /// The SFTP server's settings, for start folders and transfer options.
-  final SftpProfile? server;
-  final String? label;
-  final SshConnection? connection;
-  final RemoteFileSource? source;
-
-  /// Identifies what is chosen, for the chooser: `sftp:<id>` or `ssh:<id>`.
-  String? get choice => serverId != null ? 'sftp:$serverId' : (sshProfileId != null ? 'ssh:$sshProfileId' : null);
-
-  SftpSessionState disconnected() =>
-      SftpSessionState(serverId: serverId, sshProfileId: sshProfileId, server: server, label: label);
-}
-
-final sftpSessionProvider = StateProvider<SftpSessionState>((ref) => SftpSessionState());
-
-/// The saved SFTP server that is open and connected, if any.
-final sftpOpenServerProvider = Provider<String?>((ref) {
-  final s = ref.watch(sftpSessionProvider);
-  return (s.connection?.isConnected ?? false) ? s.serverId : null;
-});
-
 class _SftpPageState extends ConsumerState<SftpPage> {
   final _localKey = GlobalKey<FilePaneState>();
   final _remoteKey = GlobalKey<FilePaneState>();
   static const _home = LocalFileSource();
-  bool _connecting = false;
 
   /// Phone only: which side is visible.
   bool _showRemote = true;
@@ -93,7 +59,6 @@ class _SftpPageState extends ConsumerState<SftpPage> {
   bool _localStale = false;
   bool _remoteStale = false;
   Timer? _refreshTimer;
-  StreamSubscription<AppException?>? _closedWatch;
   late final TransferQueue _queue = ref.read(transferQueueProvider);
 
   /// The local side, and the server it was chosen for. Kept while the server
@@ -104,12 +69,16 @@ class _SftpPageState extends ConsumerState<SftpPage> {
   @override
   void initState() {
     super.initState();
-    final initial = _initialChoice(widget);
-    if (initial != null && ref.read(sftpSessionProvider).choice != initial) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _connect(initial));
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _showFailure();
+      _openInitial();
+    });
     _useLocalStart(ref.read(sftpSessionProvider).server);
-    ref.listenManual(sftpSessionProvider, (_, next) => setState(() => _useLocalStart(next.server)));
+    ref.listenManual(sftpSessionProvider, (_, next) {
+      setState(() => _useLocalStart(next.server));
+      _showFailure();
+    });
     // Set now, not on first use: the first notification may be a completion.
     _uploadsSeen = _queue.uploadsCompleted;
     _downloadsSeen = _queue.downloadsCompleted;
@@ -119,10 +88,23 @@ class _SftpPageState extends ConsumerState<SftpPage> {
   @override
   void didUpdateWidget(SftpPage old) {
     super.didUpdateWidget(old);
+    if (_initialChoice(widget) == _initialChoice(old)) return;
+    // Not during the build: connecting changes what the page watches.
+    WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _openInitial() : null);
+  }
+
+  /// Opens what the page was asked to show. Asked of the connection, not of
+  /// what is chosen: the last server stays chosen after it is disconnected.
+  void _openInitial() {
     final choice = _initialChoice(widget);
-    if (choice != null && choice != _initialChoice(old) && choice != ref.read(sftpSessionProvider).choice) {
-      _connect(choice);
-    }
+    if (choice != null && !ref.read(sftpSessionProvider.notifier).isOpen(choice)) _connect(choice);
+  }
+
+  /// Says why a connection was not made or was lost, also when that was
+  /// while another page was open.
+  void _showFailure() {
+    final failure = ref.read(sftpSessionProvider.notifier).takeFailure();
+    if (failure != null) showError(context, failure.error, title: failure.title);
   }
 
   static String? _initialChoice(SftpPage w) => w.initialServerId != null
@@ -151,7 +133,6 @@ class _SftpPageState extends ConsumerState<SftpPage> {
   void dispose() {
     _queue.removeListener(_onQueue);
     _refreshTimer?.cancel();
-    unawaited(_closedWatch?.cancel());
     super.dispose();
   }
 
@@ -187,70 +168,19 @@ class _SftpPageState extends ConsumerState<SftpPage> {
     });
   }
 
-  /// Connects to `sftp:<id>` (a saved SFTP server) or `ssh:<id>` (browsing
-  /// a saved SSH connection). An SFTP server gets a connection of its own;
-  /// an SSH connection shares the one its terminals use.
-  Future<void> _connect(String choice) async {
-    final sep = choice.indexOf(':');
-    if (sep < 0) return;
-    final kind = choice.substring(0, sep);
-    final id = choice.substring(sep + 1);
-    await _disconnect();
-    if (!mounted) return;
-    setState(() => _connecting = true);
-    var state = SftpSessionState();
-    try {
-      final SshConnection conn;
-      if (kind == 'sftp') {
-        final server = await ref.read(sftpProfileRepositoryProvider).getById(id);
-        if (server == null || !mounted) return;
-        state = SftpSessionState(serverId: id, server: server, label: server.name);
-        ref.read(sftpSessionProvider.notifier).state = state;
-        final target = await ref.read(targetResolverProvider).resolveSftp(server, ref.read(settingsProvider));
-        conn = await ref.read(connectionManagerProvider).connect(target, ref.read(sshInteractionProvider));
-        await ref.read(sftpProfileRepositoryProvider).recordConnected(id, DateTime.now());
-      } else {
-        final profile = await ref.read(connectionRepositoryProvider).getById(id);
-        if (profile == null || !mounted) return;
-        state = SftpSessionState(sshProfileId: id, label: profile.name);
-        ref.read(sftpSessionProvider.notifier).state = state;
-        final target = await ref.read(workspaceProvider.notifier).targetFor(profile);
-        conn = await ref.read(connectionManagerProvider).shared(target, ref.read(sshInteractionProvider));
-      }
-      conn.retain();
-      final sftp = await conn.sftp();
-      if (!mounted) {
-        await conn.release();
-        return;
-      }
-      final server = state.server;
-      ref.read(sftpSessionProvider.notifier).state = SftpSessionState(
-        serverId: state.serverId,
-        sshProfileId: state.sshProfileId,
-        server: server,
-        label: state.label,
-        connection: conn,
-        source: RemoteFileSource(RemoteFs(sftp), cacheId: choice, startPath: server?.remotePath ?? ''),
-      );
-      _closedWatch = conn.closed.asStream().listen((err) {
-        if (!mounted) return;
-        ref.read(sftpSessionProvider.notifier).state = ref.read(sftpSessionProvider).disconnected();
-        if (err != null) showError(context, err, title: 'SFTP disconnected');
-      });
-    } on Object catch (e) {
-      if (mounted) showError(context, e, title: 'Could not open SFTP');
-    } finally {
-      if (mounted) setState(() => _connecting = false);
-    }
+  void _connect(String choice) => unawaited(ref.read(sftpSessionProvider.notifier).open(choice));
+
+  void _disconnect() => unawaited(ref.read(sftpSessionProvider.notifier).disconnect());
+
+  Future<void> _openTerminal(String folder) async {
+    await ref.read(sftpSessionProvider.notifier).openTerminal(folder);
+    if (mounted) context.go('/terminal');
   }
 
-  Future<void> _disconnect() async {
-    final s = ref.read(sftpSessionProvider);
-    await _closedWatch?.cancel();
-    _closedWatch = null;
-    ref.read(sftpSessionProvider.notifier).state = s.disconnected();
-    await s.connection?.release();
-  }
+  /// Looking at what is there already can fail (no permission, connection
+  /// lost): said, rather than nothing happening.
+  Future<T?> _transfer<T>(Future<T> Function() start) =>
+      guarded(context, start, errorTitle: 'Could not start the transfer');
 
   /// Applies the server's "file already exists" choice. Returns each entry
   /// with the name to write it under, or null when the user cancels.
@@ -296,14 +226,14 @@ class _SftpPageState extends ConsumerState<SftpPage> {
     final conn = s.connection;
     final dir = _remoteKey.currentState?.currentDir;
     if (conn == null || s.source == null || dir == null) return showInfo(context, 'Connect to a server first.');
-    final list = await _resolveConflicts(entries, s.source!, dir, namesFromServer: false);
+    final list = await _transfer(() => _resolveConflicts(entries, s.source!, dir, namesFromServer: false));
     if (list == null) return;
     final queue = ref.read(transferQueueProvider);
     for (final (e, name) in list) {
       queue.enqueue(
         direction: TransferDirection.upload,
         localPath: e.path,
-        remotePath: posix.join(dir, name),
+        remotePath: p.posix.join(dir, name),
         isDirectory: e.isDirectory,
         connection: conn,
         preserveTimestamps: s.server?.preserveTimestamps ?? ref.read(settingsProvider).sftpPreserveTimestamps,
@@ -318,7 +248,7 @@ class _SftpPageState extends ConsumerState<SftpPage> {
     if (conn == null || dir == null) return;
     // Names come from the server: each is checked before anything here is
     // looked at.
-    final list = await _resolveConflicts(entries, _local, dir, namesFromServer: true);
+    final list = await _transfer(() => _resolveConflicts(entries, _local, dir, namesFromServer: true));
     if (list == null) return;
     final queue = ref.read(transferQueueProvider);
     for (final (e, name) in list) {
@@ -357,7 +287,9 @@ class _SftpPageState extends ConsumerState<SftpPage> {
     final session = ref.watch(sftpSessionProvider);
     final servers = ref.watch(sftpProfilesProvider).value ?? const <SftpProfile>[];
     final sshProfiles = ref.watch(connectionsProvider).value ?? const <ConnectionProfile>[];
-    final connected = session.connection?.isConnected ?? false;
+    final connected = session.isConnected;
+    final connecting = session.connecting;
+    final settings = ref.watch(settingsProvider);
     final localPane = FilePane(
       key: _localKey,
       title: 'Local',
@@ -366,6 +298,9 @@ class _SftpPageState extends ConsumerState<SftpPage> {
       refreshToken: _localRefresh,
       onTransfer: _upload,
       onReceive: _download,
+      initialShowHidden: settings.localShowHiddenFiles,
+      onShowHiddenChanged: (show) =>
+          unawaited(ref.read(settingsProvider.notifier).update((s) => s.copyWith(localShowHiddenFiles: show))),
     );
     final remotePane = FilePane(
       key: _remoteKey,
@@ -377,7 +312,8 @@ class _SftpPageState extends ConsumerState<SftpPage> {
       onTransfer: _download,
       onReceive: _upload,
       onOsDrop: PlatformInfo.isAndroid ? null : _osDrop,
-      initialShowHidden: session.server?.showHiddenFiles ?? ref.watch(settingsProvider).sftpShowHiddenFiles,
+      initialShowHidden: session.server?.showHiddenFiles ?? settings.sftpShowHiddenFiles,
+      onOpenTerminal: _openTerminal,
     );
     // Belongs to a server: an SSH connection browsed here carries its
     // environment's rail, as its terminals do. SFTP servers have none.
@@ -428,7 +364,7 @@ class _SftpPageState extends ConsumerState<SftpPage> {
       tooltip: 'New SFTP connection',
       onPressed: () async {
         final created = await showSftpEditor(context, ref);
-        if (created != null && mounted) unawaited(_connect('sftp:${created.id}'));
+        if (created != null && mounted) _connect('sftp:${created.id}');
       },
     );
 
@@ -442,9 +378,10 @@ class _SftpPageState extends ConsumerState<SftpPage> {
               children: [
                 Expanded(child: chooser),
                 const SizedBox(width: Space.sm),
-                if (_connecting)
-                  const Padding(padding: EdgeInsets.all(Space.sm), child: CircularProgressIndicator(size: 18))
-                else if (connected)
+                if (connecting) ...[
+                  const Padding(padding: EdgeInsets.all(Space.sm), child: CircularProgressIndicator(size: 18)),
+                  IconAction(icon: LucideIcons.x, tooltip: 'Cancel connecting', onPressed: _disconnect),
+                ] else if (connected)
                   IconAction(icon: LucideIcons.unplug, tooltip: 'Disconnect', onPressed: _disconnect)
                 else if (session.choice != null)
                   IconAction(
@@ -481,15 +418,13 @@ class _SftpPageState extends ConsumerState<SftpPage> {
               add,
               manage,
               const SizedBox(width: Space.md),
-              if (_connecting)
-                const Row(
-                  children: [
-                    CircularProgressIndicator(size: 14),
-                    SizedBox(width: Space.sm),
-                    Text('Connecting…', style: TextStyle(fontSize: 14)),
-                  ],
-                )
-              else if (connected) ...[
+              if (connecting) ...[
+                const CircularProgressIndicator(size: 14),
+                const SizedBox(width: Space.sm),
+                const Text('Connecting…', style: TextStyle(fontSize: 14)),
+                const SizedBox(width: Space.md),
+                OutlineButton(size: ButtonSize.small, onPressed: _disconnect, child: const Text('Cancel')),
+              ] else if (connected) ...[
                 const StatusDot(color: StatusColors.online, size: 7, semanticLabel: 'Connected'),
                 const SizedBox(width: Space.sm),
                 Flexible(
