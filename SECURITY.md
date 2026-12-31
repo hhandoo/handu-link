@@ -50,6 +50,8 @@ offers them; otherwise download them from the releases page.
 | Telnet and serial lines | Telnet is unencrypted, and the app says so wherever a Telnet line is shown. No Telnet password is stored and the app never logs in by itself; it never sends your local environment (no NEW-ENVIRON), only the terminal type and window size. A Telnet line set to go through an SSH connection is never opened directly, even after that connection is deleted. Serial ports are opened exclusively, only under `/dev` (or as `COMn` on Windows), and a device that is not a terminal is refused. Neither is ever recorded in command history |
 | Telemetry | None. The app has no analytics, crash reporting or server of its own. The daily update check asks GitHub for the latest release, so GitHub sees your IP address and the time, as with any web request; Settings → About turns it off. [PRIVACY.md](PRIVACY.md) lists what the app stores and what leaves your device |
 
+Diagrams of how the app reaches each service, stores credentials and locks
+itself are in [SECURITY_ARCHITECTURE.md](docs/SECURITY_ARCHITECTURE.md).
 The details are in [ARCHITECTURE.md](docs/ARCHITECTURE.md#security-model) and
 [ARCHITECTURE_EVOLUTION.md](docs/project/ARCHITECTURE_EVOLUTION.md); every network call the
 code makes is listed in [docs/NETWORK_OPERATIONS.md](docs/NETWORK_OPERATIONS.md).

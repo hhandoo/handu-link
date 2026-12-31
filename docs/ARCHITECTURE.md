@@ -118,6 +118,8 @@ SQLite through Drift, in WAL mode. Migrations live in
 
 ## Security model
 
+Diagrams: [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md).
+
 | Risk | What the app does |
 | --- | --- |
 | Secrets on disk | Passwords, private keys, passphrases, proxy passwords, secret environment values, the command history key and the biometric unlock record go only to the OS credential store (on Windows, the plugin's DPAPI-encrypted file, guarded by `SecretFileGuard`). SQLite holds references. A test dumps every table to prove it |

@@ -144,6 +144,23 @@ on a Mac) to reach any server, page or action by typing.
 
 More in [SECURITY.md](SECURITY.md).
 
+How it fits together. There is no server of ours in the picture:
+
+```mermaid
+flowchart LR
+  you([You]) --> lock["App lock"] --> app["handuLINK"]
+  app -->|"passwords and keys"| store[("Credential store<br/>of your system<br/>encrypted")]
+  app -->|"names, hosts, settings<br/>never secrets"| db[("Local database")]
+  app ==>|"SSH<br/>host key always checked"| srv["Your servers<br/>directly, or through<br/>your jump host or proxy"]
+  app -.->|"update check, optional"| gh["GitHub"]
+  classDef secret fill:#0f5132,stroke:#0a3622,color:#ffffff
+  class store secret
+```
+
+[Security architecture](docs/SECURITY_ARCHITECTURE.md) has the full set of
+diagrams: every service the app reaches, how a connection opens, how
+credentials are stored, and what the app lock does and does not protect.
+
 ### Light or dark, desktop or phone
 
 <table>
@@ -230,7 +247,7 @@ lists every network call in the code.
 | Using the app | [User guide](docs/USER_GUIDE.md) · [Installing](docs/INSTALL.md) · [FAQ and troubleshooting](docs/FAQ.md) |
 | Security and privacy | [SECURITY.md](SECURITY.md): the security model, and how to report a vulnerability · [PRIVACY.md](PRIVACY.md): what is stored, what leaves your device |
 | Contributing | [CONTRIBUTING.md](CONTRIBUTING.md) · [DEVELOPMENT.md](docs/DEVELOPMENT.md): setup, tests, database changes |
-| How it's built | [ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md) · [docs/PROTOCOL_ARCHITECTURE.md](docs/PROTOCOL_ARCHITECTURE.md) |
+| How it's built | [ARCHITECTURE.md](docs/ARCHITECTURE.md) · [Security diagrams](docs/SECURITY_ARCHITECTURE.md) · [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md) · [docs/PROTOCOL_ARCHITECTURE.md](docs/PROTOCOL_ARCHITECTURE.md) |
 | Where it's going | [PRODUCT_VISION.md](docs/project/PRODUCT_VISION.md) · [IMPLEMENTATION_ROADMAP.md](docs/project/IMPLEMENTATION_ROADMAP.md) · [FEATURE_MATRIX.md](docs/project/FEATURE_MATRIX.md) · [DEVELOPMENT_STATUS.md](docs/project/DEVELOPMENT_STATUS.md) |
 | Maintainers | [docs/RELEASING.md](docs/RELEASING.md) · [docs/PACKAGING.md](docs/PACKAGING.md) · [docs/BRANDING.md](docs/BRANDING.md) · [docs/COMPLIANCE.md](docs/COMPLIANCE.md) |
 
