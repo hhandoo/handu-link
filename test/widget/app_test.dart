@@ -326,17 +326,17 @@ void main() {
       before: (env) => AppLockVault(env.secrets).setPassphrase('open sesame'),
     );
     expect(find.textContaining('is locked'), findsOneWidget);
-    Future<void> attempt(String pass) async {
+    Future<void> attempt(String pass, bool Function() done) async {
       await tester.enterText(find.byType(TextField).last, pass);
       await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 2)));
+      await waitFor(tester, done);
       await settle(tester);
     }
 
-    await attempt('wrong');
+    await attempt('wrong', () => find.text('Incorrect passphrase.').evaluate().isNotEmpty);
     expect(find.text('Incorrect passphrase.'), findsOneWidget);
     expect(find.textContaining('is locked'), findsOneWidget);
-    await attempt('open sesame');
+    await attempt('open sesame', () => find.textContaining('is locked').evaluate().isEmpty);
     expect(find.textContaining('is locked'), findsNothing);
     await finish(tester, env);
   });

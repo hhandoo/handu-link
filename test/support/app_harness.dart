@@ -277,3 +277,12 @@ void expectNoOverflow(WidgetTester tester, {String? reason}) {
   visit(tester.binding.rootElement!.renderObject!);
   expect(problems, isEmpty, reason: reason);
 }
+
+/// Waits, in real time, until [done]: checking a passphrase takes as long as
+/// the machine needs, much longer when it is busy.
+Future<void> waitFor(WidgetTester tester, bool Function() done) async {
+  for (var i = 0; i < 300 && !done(); i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pump();
+  }
+}

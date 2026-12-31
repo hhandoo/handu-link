@@ -44,7 +44,7 @@ void main() {
     expect(locked, findsOneWidget);
     await tester.enterText(find.byType(TextField).last, passphrase);
     await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 2)));
+    await waitFor(tester, () => locked.evaluate().isEmpty);
     await settle(tester);
     expect(locked, findsNothing);
     return env;
@@ -172,7 +172,7 @@ void main() {
     );
     await tester.enterText(find.byType(TextField).last, passphrase);
     await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 2)));
+    await waitFor(tester, () => locked.evaluate().isEmpty);
     await settle(tester);
     expect(locked, findsNothing);
 
@@ -186,7 +186,7 @@ void main() {
     await settle(tester);
     await tester.enterText(find.byType(TextField).last, passphrase);
     await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 2)));
+    await waitFor(tester, () => !container().read(settingsProvider).appLockEnabled);
     await settle(tester);
     expect(find.textContaining('old passphrase could not be deleted'), findsOneWidget);
     expect(container().read(settingsProvider).appLockEnabled, isFalse);
