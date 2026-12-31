@@ -13,6 +13,7 @@ import '../ssh/ssh_target.dart';
 import '../terminal/workspace_controller.dart';
 import 'file_operations.dart';
 import 'file_source.dart';
+import 'folder_sync.dart';
 import 'remote_fs.dart';
 
 final _log = Logger('sftp.session');
@@ -176,6 +177,7 @@ class SftpSessionController extends Notifier<SftpSessionState> {
     final conn = s.connection;
     if (conn == null) return;
     final source = s.source;
+    if (source != null) ref.read(folderSyncProvider.notifier).leaving(source);
     if (source != null && conn.isConnected) {
       final operations = ref.read(fileOperationsProvider.notifier)..stop(source);
       await operations.idle(source).timeout(const Duration(seconds: 5), onTimeout: () {});
