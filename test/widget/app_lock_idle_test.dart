@@ -127,6 +127,15 @@ void main() {
     await finish(tester, env);
   });
 
+  testApp('a screen reader can choose an accent colour', (tester) async {
+    final env = await pumpApp(tester, location: '/settings?section=appearance', size: const Size(1360, 1400));
+    final other = AccentColor.values.firstWhere((a) => a != const AppSettings().accent);
+    tester.semantics.tap(find.semantics.byLabel('${other.label} accent'));
+    await settle(tester);
+    expect(container().read(settingsProvider).accent, other);
+    await finish(tester, env);
+  });
+
   testApp('a setting that cannot be saved is changed back, with a message', (tester) async {
     final env = await pumpApp(tester);
     await tester.runAsync(() => env.db.customStatement('DROP TABLE app_settings'));

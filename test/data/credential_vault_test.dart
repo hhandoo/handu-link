@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:handu_link/domain/services/ssh_key_codec.dart';
 import 'package:handu_link/domain/entities/entities.dart';
 import 'package:handu_link/features/credentials/credential_vault.dart';
 import 'package:handu_link/features/settings/app_lock.dart';
@@ -89,5 +90,15 @@ void main() {
     await env.vault.forgetPassphrase(key);
     await env.vault.deleteKey('k');
     expect(env.secrets.debugValues, before);
+  });
+
+  test('deleting a key deletes a passphrase its row no longer names', () async {
+    final env = TestEnv();
+    addTearDown(env.dispose);
+    final generated = await SshKeyCodec.generate(KeyAlgorithmChoice.ed25519, comment: 'me');
+    final key = await env.vault.importKey(label: 'k', privatePem: generated.privatePem);
+    await env.secrets.write(CredentialVault.passphraseRef(key.id), 'left over');
+    await env.vault.deleteKey(key.id);
+    expect(env.secrets.debugValues, isEmpty);
   });
 }

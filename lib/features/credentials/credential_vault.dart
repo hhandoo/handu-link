@@ -449,8 +449,11 @@ class CredentialVault {
     final meta = await keys.getById(keyId);
     if (meta == null) return;
     await keys.delete(keyId);
-    if (meta.privateKeyRef != noPrivateKeyRef(meta.id)) await secrets.delete(privateKeyRef(meta.id));
-    if (meta.passphraseRef != null) await secrets.delete(passphraseRef(meta.id));
+    if (meta.privateKeyRef != noPrivateKeyRef(meta.id)) {
+      await secrets.delete(privateKeyRef(meta.id));
+      // Whether or not the row names it: an older import could leave one.
+      await secrets.delete(passphraseRef(meta.id));
+    }
     _log.event('SSH key deleted', {'keyId': keyId});
     await _record('key_deleted', 'Deleted the SSH key "${meta.label}"', details: {'fingerprint': meta.fingerprint});
   }
