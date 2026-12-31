@@ -126,10 +126,34 @@ class _DataTableViewState<T> extends State<DataTableView<T>> {
   void initState() {
     super.initState();
     _focus.addListener(_focusChanged);
+    _setInitialSort();
+  }
+
+  /// Columns come and go with the width: the sort stays with its column, or
+  /// goes back to the first one when that column is no longer shown.
+  @override
+  void didUpdateWidget(DataTableView<T> old) {
+    super.didUpdateWidget(old);
+    final sort = _sort;
+    if (sort == null || identical(old.columns, widget.columns)) return;
+    final label = old.columns[sort].label;
+    final now = widget.columns.indexWhere((c) => c.label == label && c.sortBy != null);
+    if (now < 0) {
+      _setInitialSort();
+    } else {
+      _sort = now;
+    }
+    // The same index can now be another column.
+    if (_sort != sort) _sortedFor = null;
+  }
+
+  void _setInitialSort() {
     final sort = widget.sortColumn;
     if (sort != null && sort >= 0 && sort < widget.columns.length && widget.columns[sort].sortBy != null) {
       _sort = sort;
       _ascending = widget.sortAscending ?? !widget.columns[sort].numeric;
+    } else {
+      _sort = null;
     }
   }
 
@@ -366,26 +390,42 @@ class _DataTableViewState<T> extends State<DataTableView<T>> {
         ),
       ],
     ];
+    void tap() {
+      _select(row);
+      _focus.requestFocus();
+    }
+
     Widget content = _TableRow(
       height: widget.rowHeight,
       padding: _padding,
       selected: selected,
-      onTap: () {
-        _select(row);
-        _focus.requestFocus();
-      },
+      onTap: tap,
       onDoubleTap: widget.onOpen == null ? null : () => widget.onOpen!(row),
       child: Row(children: cells),
     );
     final menu = widget.menu;
     if (menu != null) content = ContextMenu(items: menu(context, row), child: content);
-    return Semantics(
+    return Builder(
       key: ValueKey(key),
-      selected: selected,
-      button: widget.onOpen != null,
-      label: [for (final c in columns) '${c.label}: ${c.text(row)}'].join(', '),
-      excludeSemantics: true,
-      child: content,
+      // A screen reader has no double-click: activating a row opens it, or
+      // selects it where nothing opens. Long-press gives its menu.
+      builder: (context) => Semantics(
+        selected: selected,
+        button: widget.onOpen != null,
+        label: [for (final c in columns) '${c.label}: ${c.text(row)}'].join(', '),
+        excludeSemantics: true,
+        onTap: () {
+          tap();
+          widget.onOpen?.call(row);
+        },
+        onLongPress: menu == null
+            ? null
+            : () => showDropdown<void>(
+                context: context,
+                builder: (_) => DropdownMenu(children: menu(context, row)),
+              ),
+        child: content,
+      ),
     );
   }
 }
@@ -436,6 +476,7 @@ class _HeaderCell extends StatelessWidget {
       button: true,
       label: sorted == null ? '$label, sort' : '$label, sorted ${sorted! ? 'ascending' : 'descending'}',
       excludeSemantics: true,
+      onTap: sort,
       child: Clickable(
         onPressed: sort,
         mouseCursor: const WidgetStatePropertyAll(SystemMouseCursors.click),

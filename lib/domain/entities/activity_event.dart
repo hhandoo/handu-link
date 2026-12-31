@@ -103,6 +103,9 @@ class ActivityFilter {
   final DateTime? to;
   final int limit;
 
+  /// A [limit] that leaves nothing out, for an export.
+  static const everything = 0x7fffffff;
+
   bool get isEmpty =>
       text.trim().isEmpty &&
       categories.isEmpty &&
