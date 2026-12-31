@@ -329,11 +329,17 @@ class SshConnector {
     final prompting = _PromptGuard(watchdog.pause, watchdog.resume);
     final guardedUi = _GuardedInteraction(interaction, prompting);
 
-    // Before the socket opens: what can fail here must not leave one behind,
-    // nor keep the server waiting.
-    final identities = await _identities(target, guardedUi, auth);
-    final trustedTypes = await verifier.trustedKeyTypes(target.host, target.port);
     final socket = CountingSocket(await _openSocket(target, previous, cancellation));
+    final List<SSHIdentity> identities;
+    final Set<String> trustedTypes;
+    try {
+      identities = await _identities(target, guardedUi, auth);
+      trustedTypes = await verifier.trustedKeyTypes(target.host, target.port);
+    } on Object {
+      // No client owns the socket yet: it would stay open.
+      socket.destroy();
+      rethrow;
+    }
 
     HostKeyRejection? rejection;
     var hostKeySeen = false;

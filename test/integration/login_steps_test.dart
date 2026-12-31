@@ -306,7 +306,7 @@ void main() {
     });
   });
 
-  test('no socket is opened when the key cannot be used', () async {
+  test('no socket stays open when the key cannot be used', () async {
     final noKey = SshTarget(
       label: 'server',
       host: '127.0.0.1',
@@ -315,9 +315,16 @@ void main() {
       authMethod: AuthMethod.publicKey,
       keyId: 'gone',
     );
-    await expectLater(signIn(noKey, _Answers()), failure(FailureKind.notFound));
-    await Future<void>.delayed(const Duration(milliseconds: 100));
-    expect(server.connections, 0);
+    late _TrackedSocket socket;
+    final tracked = SshConnector(
+      vault: env.vault,
+      verifier: env.verifier,
+      history: env.history,
+      keys: env.keys,
+      socketFactory: (host, port, _) async => socket = _TrackedSocket(await SSHSocket.connect(host, port)),
+    );
+    await expectLater(tracked.connect(noKey, _Answers()), failure(FailureKind.notFound));
+    expect(socket.destroyed, isTrue);
   });
 
   test('a TCP connection that times out is reported as a timeout', () async {

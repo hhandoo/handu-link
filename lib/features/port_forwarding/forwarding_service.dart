@@ -235,10 +235,11 @@ class ForwardingService extends ChangeNotifier {
     final rule = fwd.rule;
     final server = await ServerSocket.bind(_bindAddress(rule.bindHost), rule.bindPort);
     fwd.boundPort = server.port;
-    final sub = server.listen(
-      (client) => _serve(fwd, client.destroy, () => serve(client)),
-      onError: (Object e) => _log.warn('A forward could not accept a connection', error: e),
-    );
+    final sub = server.listen((client) {
+      // A client may be gone before it is read from: that is its business.
+      client.done.ignore();
+      unawaited(_serve(fwd, client.destroy, () => serve(client)));
+    }, onError: (Object e) => _log.warn('A forward could not accept a connection', error: e));
     fwd._stop = () async {
       await sub.cancel();
       await server.close();
