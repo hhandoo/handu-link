@@ -173,6 +173,11 @@ class DownloadJob extends TransferJob {
     final wasThere = dir.replaces && await Directory(localDir).exists();
     final found = <TransferFile>[], below = <TransferFile>[];
     for (final e in entries) {
+      // Tens of thousands in one go would hold up the whole app.
+      if (found.length % 500 == 499) {
+        await Future<void>.delayed(Duration.zero);
+        run.check();
+      }
       final f = TransferFile(
         seq: task.files.length + found.length,
         path: dir.path.isEmpty ? e.name : '${dir.path}/${e.name}',

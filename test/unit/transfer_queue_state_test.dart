@@ -142,4 +142,13 @@ void main() {
     expect(found(office, office), isNotNull);
     expect(found(at('one'), at('other')), isNotNull, reason: 'one address and key, reached directly');
   });
+
+  test('a large folder is stored whole, also while its list changes', () async {
+    await store('t', TransferStatus.running);
+    final files = [for (var i = 0; i < 2500; i++) TransferFile(seq: i, path: 'f$i')];
+    final storing = repository.addFiles('t', files);
+    files.clear();
+    await storing;
+    expect([for (final f in await repository.files('t')) f.path], [for (var i = 0; i < 2500; i++) 'f$i']);
+  });
 }
