@@ -14,6 +14,8 @@ import 'package:handu_link/core/platform/app_window.dart';
 import 'package:handu_link/core/platform/platform_info.dart';
 import 'package:handu_link/domain/entities/entities.dart';
 import 'package:handu_link/features/settings/app_lock.dart';
+import 'package:handu_link/features/sftp/transfer_queue.dart';
+import 'package:handu_link/features/ssh/ssh_target.dart';
 import 'package:handu_link/features/terminal/connection_loss.dart';
 import 'package:handu_link/features/terminal/terminal_session.dart';
 import 'package:handu_link/features/terminal/ui/terminal_key_bar.dart';
@@ -25,6 +27,7 @@ import 'package:shadcn_flutter/shadcn_flutter.dart' show EditableText, LucideIco
 import 'package:xterm2/xterm.dart' show TerminalCursorType, TerminalKey, TerminalView;
 
 import '../support/app_harness.dart';
+import '../support/fake_transfers.dart';
 import '../support/fonts.dart';
 import '../support/terminal_pane.dart';
 
@@ -230,6 +233,70 @@ void main() {
       await settle(tester);
       await app.tap('Show');
       expect(tester.widget<AppShell>(find.byType(AppShell)).location, '/terminal');
+      await app.close();
+    });
+
+    testApp('is told once for all terminals of a server', (tester) async {
+      final app = await TerminalApp.open(tester, settings: const AppSettings(autoReconnect: false));
+      final lost = <TerminalSession>[];
+      for (var i = 0; i < 2; i++) {
+        lost.add((await app.session('a')).$1);
+      }
+      final connections = app.connector.connections.toList();
+      await app.session('b');
+      for (final c in connections) {
+        c.drop();
+      }
+      await app.pump();
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.text('Connection to a lost'), findsOneWidget);
+      expect(app.container.read(connectionLossProvider), {for (final s in lost) s.id}, reason: 'each tab is marked');
+      await app.close();
+    });
+
+    testApp('that transfers ran on is told by them, and names the terminals', (tester) async {
+      final task = fakeTransfer('big.iso', TransferStatus.running, megabytes: 100, doneMegabytes: 67);
+      final queue = FakeTransfers([task]);
+      final app = await TerminalApp.open(
+        tester,
+        settings: const AppSettings(autoReconnect: false),
+        overrides: [transferQueueProvider.overrideWith((ref) => queue)],
+      );
+      app.workspace.openTarget(const SshTarget(label: 'web-1', host: 'web-1.example.com', username: 'deploy'));
+      await app.pump();
+      final connection = app.connector.last;
+      await app.session('b');
+      connection.drop();
+      await app.pump();
+      task
+        ..status = TransferStatus.interrupted
+        ..phase = TransferPhase.waitingToReconnect;
+      queue.emit(TransferEvent(TransferEventKind.connectionLost, task));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.text('Connection to web-1 lost'), findsNothing);
+      expect(find.text('The connection to web-1 was lost.'), findsOneWidget);
+      expect(find.textContaining('A terminal on it was disconnected too.'), findsOneWidget);
+      await app.close();
+    });
+
+    testApp('is told by the terminal when the transfers have nothing to say', (tester) async {
+      final app = await TerminalApp.open(
+        tester,
+        settings: const AppSettings(autoReconnect: false),
+        overrides: [
+          transferQueueProvider.overrideWith((ref) => FakeTransfers([fakeTransfer('a', TransferStatus.running)])),
+        ],
+      );
+      app.workspace.openTarget(const SshTarget(label: 'web-1', host: 'web-1.example.com', username: 'deploy'));
+      await app.pump();
+      final connection = app.connector.last;
+      await app.session('b');
+      connection.drop();
+      await app.pump();
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Connection to web-1 lost'), findsOneWidget);
       await app.close();
     });
 

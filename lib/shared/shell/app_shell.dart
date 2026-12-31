@@ -20,6 +20,7 @@ import '../../features/ansible/ansible_providers.dart';
 import '../../features/connections/ui/connection_editor.dart';
 import '../../features/connections/ui/quick_connect.dart';
 import '../../features/settings/app_lock.dart';
+import '../../features/sftp/lost_servers.dart';
 import '../../features/sftp/ui/transfer_panel.dart';
 import '../../features/sftp/ui/transfer_toasts.dart';
 import '../../features/terminal/connection_loss.dart';
@@ -102,6 +103,11 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   /// A terminal nobody is looking at lost its connection.
   void _onConnectionLost(TerminalSession s) {
+    if (!mounted) return;
+    ref.read(lostServersProvider).lost(s.origin.address, () => _tellOfLoss(s), terminal: true);
+  }
+
+  void _tellOfLoss(TerminalSession s) {
     if (!mounted) return;
     showWarning(
       context,

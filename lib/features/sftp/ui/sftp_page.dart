@@ -19,6 +19,7 @@ import '../../../shared/layout.dart';
 import '../../../shared/widgets/common.dart';
 import '../../settings/app_lock.dart';
 import '../file_source.dart';
+import '../lost_servers.dart';
 import '../sftp_session.dart';
 import '../transfer_queue.dart';
 import '../transfer_targets.dart';
@@ -105,7 +106,17 @@ class _SftpPageState extends ConsumerState<SftpPage> {
   /// while another page was open.
   void _showFailure() {
     final failure = ref.read(sftpSessionProvider.notifier).takeFailure();
-    if (failure != null) showError(context, failure.error, title: failure.title);
+    if (failure == null) return;
+    void show() {
+      if (mounted) showError(context, failure.error, title: failure.title);
+    }
+
+    final lost = failure.lost;
+    if (lost == null) {
+      show();
+    } else {
+      ref.read(lostServersProvider).lost(lost, show);
+    }
   }
 
   static String? _initialChoice(SftpPage w) => w.initialServerId != null
@@ -304,6 +315,9 @@ class _SftpPageState extends ConsumerState<SftpPage> {
       title: 'Remote',
       titleDetail: session.label,
       source: connected ? session.source : null,
+      whenNotConnected: servers.isEmpty && session.choice == null
+          ? 'Add an SFTP connection above, or choose Browse files on an SSH connection.'
+          : null,
       transferLabel: 'Download',
       refreshToken: _remoteRefresh,
       onTransfer: _download,
@@ -422,18 +436,28 @@ class _SftpPageState extends ConsumerState<SftpPage> {
                 const SizedBox(width: Space.md),
                 OutlineButton(size: ButtonSize.small, onPressed: _disconnect, child: const Text('Cancel')),
               ] else if (connected) ...[
-                const StatusDot(color: StatusColors.online, size: 7, semanticLabel: 'Connected'),
-                const SizedBox(width: Space.sm),
-                Flexible(
-                  child: Text(
-                    session.connection!.target.address,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontFamily: monoFont, fontSize: 12, color: theme.colorScheme.mutedForeground),
+                Expanded(
+                  child: Row(
+                    children: [
+                      const StatusDot(color: StatusColors.online, size: 7, semanticLabel: 'Connected'),
+                      const SizedBox(width: Space.sm),
+                      Flexible(
+                        child: Text(
+                          session.connection!.target.address,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: monoFont,
+                            fontSize: 12,
+                            color: theme.colorScheme.mutedForeground,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: Space.sm),
+                      OutlineButton(size: ButtonSize.small, onPressed: _disconnect, child: const Text('Disconnect')),
+                    ],
                   ),
                 ),
-                const SizedBox(width: Space.sm),
-                OutlineButton(size: ButtonSize.small, onPressed: _disconnect, child: const Text('Disconnect')),
               ] else if (session.choice != null)
                 OutlineButton(
                   size: ButtonSize.small,
@@ -441,16 +465,9 @@ class _SftpPageState extends ConsumerState<SftpPage> {
                   child: const Text('Reconnect'),
                 ),
               const SizedBox(width: Space.lg),
-              Expanded(
-                child: connected
-                    ? const Text(
-                        'Drag files between the panes, or in from your file manager',
-                        textAlign: TextAlign.end,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ).xSmall().muted()
-                    : const SizedBox.shrink(),
-              ),
+              // Only where the address keeps enough room beside it.
+              if (connected && MediaQuery.sizeOf(context).width >= 1200)
+                const Text('Drag files between the panes, or in from your file manager').xSmall().muted(),
             ],
           ),
         ),

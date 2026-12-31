@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart' show SftpClient;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -259,12 +260,50 @@ void main() {
     session.failure = (
       error: AppException(FailureKind.disconnected, 'The server went away.'),
       title: 'SFTP disconnected',
+      lost: 'u@files.example.com',
     );
     await settleFiles(tester);
     expect(find.textContaining('SFTP disconnected'), findsNothing);
     rootNavigatorKey.currentContext!.go('/sftp');
     await settleFiles(tester);
     expect(find.text('SFTP disconnected: The server went away.'), findsOneWidget);
+    await finish(tester, env);
+  });
+
+  testApp('with nothing saved, the page says how to get a server', (tester) async {
+    final env = await pumpApp(tester, location: '/sftp');
+    await settleFiles(tester);
+    expect(find.textContaining('Choose a server above'), findsNothing);
+    expect(find.text('Add an SFTP connection above, or choose Browse files on an SSH connection.'), findsOneWidget);
+    await finish(tester, env);
+  });
+
+  testApp('the size of a selection counts files, and never calls a folder empty', (tester) async {
+    final dir = Directory.systemTemp.createTempSync('sftp-size-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    Directory('${dir.path}/folder').createSync();
+    File('${dir.path}/a.bin').writeAsBytesSync(List.filled(2048, 0));
+    final env = await pumpApp(
+      tester,
+      location: '/sftp',
+      overrides: [
+        sftpSessionProvider.overrideWith(
+          () => SftpSessionController(SftpSessionState(serverId: 's', server: server(dir.path), label: 'Files')),
+        ),
+      ],
+    );
+    await settleFiles(tester);
+    await tester.tap(find.text('folder'));
+    // A second click would have opened it.
+    await tester.pump(const Duration(milliseconds: 400));
+    await settleFiles(tester);
+    expect(find.text('1 selected'), findsOneWidget);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.tap(find.text('a.bin'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await settleFiles(tester);
+    expect(find.text('2 selected, 2.0 KB in files'), findsOneWidget);
     await finish(tester, env);
   });
 
@@ -349,7 +388,7 @@ void main() {
 class _Session extends SftpSessionController {
   _Session(super.initial);
   final opened = <String>[];
-  ({AppException error, String title})? failure;
+  SftpFailure? failure;
 
   @override
   Future<void> open(String choice) async {
@@ -360,7 +399,7 @@ class _Session extends SftpSessionController {
   void connecting(String id) => state = SftpSessionState(serverId: id, connecting: true);
 
   @override
-  ({AppException error, String title})? takeFailure() {
+  SftpFailure? takeFailure() {
     final f = failure;
     failure = null;
     return f;
