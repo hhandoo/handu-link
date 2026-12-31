@@ -189,6 +189,55 @@ void main() {
     expect(env.secrets.debugValues.containsKey(ref), isFalse);
   });
 
+  test('an SFTP server, proxy or snippet with a long name does not stop the import', () async {
+    final name = 'n' * 300;
+    final text = file({
+      'sftpServers': [
+        {
+          'id': 's',
+          'name': name,
+          'host': 'files.example',
+          'username': 'u',
+          'jumpHostId': 'gone',
+          'createdAt': at.toIso8601String(),
+          'updatedAt': at.toIso8601String(),
+        },
+      ],
+      'networkProxies': [
+        {'id': 'p', 'name': name, 'type': 'socks5', 'host': 'proxy.example', 'port': 1080},
+      ],
+      'snippets': [
+        {'id': 'c', 'name': name, 'command': 'uptime'},
+      ],
+    });
+    final s = await backup(env).import(text);
+    expect((await env.sftpProfiles.getAll()).single.name, hasLength(200));
+    expect((await env.proxies.getAll()).single.name, hasLength(200));
+    expect((await env.snippets.getAll()).single.name, hasLength(200));
+    expect(s.warnings.single, contains('its jump host was not imported'));
+  });
+
+  test('replacing a key with itself keeps the passphrase remembered here', () async {
+    final key = await SshKeyCodec.generate(KeyAlgorithmChoice.ed25519, comment: 'k', passphrase: 'key pass');
+    final saved = await env.vault.importKey(label: 'k', privatePem: key.privatePem, passphrase: 'key pass');
+    final ref = CredentialVault.passphraseRef(saved.id);
+    await env.secrets.write(ref, 'key pass');
+    await env.keys.upsert(saved.copyWith(passphraseRef: () => ref));
+    // Exported before the passphrase was remembered: the file has none.
+    final text = file(
+      {
+        'keys': [
+          {'id': saved.id, 'label': 'k', 'publicKey': saved.publicKey, 'fingerprint': saved.fingerprint},
+        ],
+      },
+      secrets: {'key:${saved.id}': key.privatePem},
+    );
+    final b = backup(env);
+    await b.apply(await b.preview(text), replaceExisting: true);
+    expect((await env.keys.getById(saved.id))!.passphraseRef, ref);
+    expect(await env.secrets.read(ref), 'key pass');
+  });
+
   test('a file from before 0.4 imports as it always did', () async {
     // Written by 0.3: no proxies, group settings or new fields.
     final text = file({

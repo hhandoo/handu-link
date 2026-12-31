@@ -936,14 +936,24 @@ class BackupService {
       if (k.fingerprint != info.fingerprint || !_samePublicKey(k.publicKey, info.publicKey)) {
         summary.warnings.add('"${k.label}": the file named another public key; the one from the key itself is used.');
       }
+      final passphraseRef = CredentialVault.passphraseRef(k.id);
+      // The same key again keeps the passphrase remembered for it here: an
+      // export has none when it was not saved at that time.
+      final sameKey =
+          local != null &&
+          local.privateKeyRef == privateRef &&
+          local.passphraseRef == passphraseRef &&
+          (await secrets.read(privateRef))?.trim() == k.pem;
       await writeSecret(privateRef, k.pem);
       String? passRef;
       if (k.passphrase != null) {
-        passRef = CredentialVault.passphraseRef(k.id);
+        passRef = passphraseRef;
         await writeSecret(passRef, k.passphrase!);
+      } else if (sameKey) {
+        passRef = passphraseRef;
       } else if (local != null) {
         // The key saved here is replaced: its passphrase opens nothing now.
-        forgetSecret(CredentialVault.passphraseRef(k.id));
+        forgetSecret(passphraseRef);
       }
       var certificate = k.certificate?.trim();
       if (certificate != null && (certificate.isEmpty || certificate.length > maxCertificateLength)) {
@@ -1029,7 +1039,7 @@ class BackupService {
         if (keep(local != null)) continue;
         final sameTarget =
             local != null && _sameTarget(local.host, local.port, local.username, x.host, x.port, x.username);
-        var fixed = x;
+        var fixed = x.copyWith(name: named(x.name, 'Imported proxy'));
         final cred = x.credentialId;
         if (cred != null &&
             !(allCreds.contains(cred) &&
@@ -1237,7 +1247,7 @@ class BackupService {
     }
     for (final p in file.connections.where((p) => p.jumpHostId != null && written.contains(p.id))) {
       if (!written.contains(p.jumpHostId) && !localConnections.containsKey(p.jumpHostId)) {
-        summary.warnings.add('"${p.name}": its jump host was not in the file, so it connects directly. Choose one.');
+        summary.warnings.add('"${p.name}": its jump host was not imported, so it connects directly. Choose one.');
         continue;
       }
       final current = await connections.getById(p.id);
@@ -1331,7 +1341,7 @@ class BackupService {
       if (keep(localSnippets.contains(s.id))) continue;
       final command = s.command.replaceAll(_controlCharacters, '');
       if (command != s.command) cleaned++;
-      await snippets.upsert(s.copyWith(command: command));
+      await snippets.upsert(s.copyWith(name: named(s.name, 'Imported snippet'), command: command));
       summary.snippets++;
     }
     if (cleaned > 0) {
@@ -1416,7 +1426,7 @@ class BackupService {
         if (keep(local != null)) continue;
         final sameTarget =
             local != null && _sameTarget(local.host, local.port, local.username, e.host, e.port, e.username);
-        var fixed = e;
+        var fixed = e.copyWith(name: named(e.name, e.host.trim()));
         final cred = e.credentialId;
         if (cred != null &&
             !(allCreds.contains(cred) &&
@@ -1433,6 +1443,9 @@ class BackupService {
         if (e.groupId != null && !existingGroups.contains(e.groupId)) fixed = fixed.copyWith(groupId: () => null);
         if (e.jumpHostId != null && await connections.getById(e.jumpHostId!) == null) {
           fixed = fixed.copyWith(jumpHostId: () => null);
+          summary.warnings.add(
+            'SFTP "${e.name}": its jump host was not imported, so it connects directly. Choose one.',
+          );
         }
         // Overwriting local files without asking is the user's own choice,
         // not one a file makes for them.
@@ -1527,7 +1540,7 @@ class BackupService {
       if (d.jumpHostId != null && await connections.getById(d.jumpHostId!) == null) {
         // Set to "none", not left to the parent, as for a deleted jump host.
         fixed = fixed.copyWith(jumpHostId: () => null, proxyJump: () => '');
-        summary.warnings.add('$owner: its jump host was not in the file, so its servers are reached directly.');
+        summary.warnings.add('$owner: its jump host was not imported, so its servers are reached directly.');
       }
       final forwarding = mine?.agentForwarding ?? AgentForwarding.off;
       if (d.agentForwarding != null && d.agentForwarding!.allowsMoreThan(forwarding)) {
