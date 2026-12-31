@@ -167,6 +167,32 @@ void main() {
       expect(sent().substring(before.length), '\x7f\x7fdf -h');
     });
 
+    test('a space typed at the end counts: it is neither doubled nor left behind', () async {
+      await type('git ');
+      await c.open();
+      expect(c.items.map((i) => i.text), contains('git status'));
+      expect(await c.accept(chosen: c.items.firstWhere((i) => i.text == 'git status')), isTrue);
+      expect(sent(), 'git status');
+
+      backend.print('\r\nu@web:~\$ ');
+      await pumpEventQueue();
+      session.terminal.textInput('\x03');
+      await type('xy ');
+      final before = sent();
+      expect(await c.accept(chosen: Completion.snippet(_s('Disk', 'df -h'))), isTrue);
+      expect(sent().substring(before.length), '\x7f\x7f\x7fdf -h');
+    });
+
+    test('nothing is inserted while the cursor is inside the line', () async {
+      await type('git');
+      await c.open();
+      backend.print('\x1b[2D');
+      await pumpEventQueue();
+      final before = sent();
+      expect(await c.accept(chosen: Completion.history(_h('git status'))), isFalse);
+      expect(sent(), before);
+    });
+
     test('nothing is sent until a suggestion is accepted', () async {
       mode = AutocompleteMode.whileTyping;
       await type('git');

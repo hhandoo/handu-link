@@ -301,6 +301,9 @@ class _PosixLink implements SerialLink {
       );
     }
     _fromReader?.close();
+    // Drop what the device never took: closing waits for the output to go
+    // out, up to half a minute when flow control holds it, on this thread.
+    _libc.tcflush(_fd, _libc.tcioflush);
     // Give up exclusive use (TIOCNXCL) before closing: a device whose tty
     // outlives this descriptor (a pty, or one another program also holds)
     // would otherwise refuse every later open by a normal user.

@@ -133,14 +133,26 @@ class TerminalClipboardText {
     return text.isEmpty ? null : text;
   }
 
-  /// The line the cursor is on, without the prompt: everything after the
-  /// last `$ `, `# `, `> ` or `% ` before the cursor. Null when the line is
-  /// empty or no prompt can be found.
-  static String? currentCommand(Terminal terminal) {
+  /// The command on the line the cursor is on, without the prompt:
+  /// [typed], when it is known where the input starts, or else everything
+  /// after the first `$ `, `# `, `> ` or `% `. The first, since a command
+  /// may hold one of its own (`make > log`). A command that wraps is read
+  /// over all its rows. Null when the line is empty or has no prompt.
+  static String? currentCommand(Terminal terminal, {String? typed}) {
+    final known = typed?.trim();
+    if (known != null && known.isNotEmpty) return known;
     final buffer = terminal.buffer;
-    final y = buffer.absoluteCursorY;
-    if (y < 0 || y >= buffer.lines.length) return null;
-    final text = buffer.lines[y].getText().trimRight();
+    final lines = buffer.lines;
+    var y = buffer.absoluteCursorY;
+    if (y < 0 || y >= lines.length) return null;
+    while (y > 0 && lines[y].isWrapped) {
+      y--;
+    }
+    final whole = StringBuffer(lines[y].getText());
+    while (y + 1 < lines.length && lines[y + 1].isWrapped) {
+      whole.write(lines[++y].getText());
+    }
+    final text = whole.toString().trimRight();
     final match = RegExp(r'^.*?[$#>%] (.*)$').firstMatch(text);
     final command = match?.group(1)?.trim();
     return (command == null || command.isEmpty) ? null : command;

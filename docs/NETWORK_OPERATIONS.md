@@ -68,7 +68,7 @@ compares this table with the code.
 | `lib/features/updates/update_service.dart` | `Process.run` | 1 | "Update now" on Linux; elsewhere only if a new download folder is not already private (`mkdtemp` makes it so) | `chmod` on the new AppImage or the download folder, or `pkexec apt-get`/`dnf`/`zypper` installing the downloaded package, which asks for the administrator's password; no network beyond what the package manager does for dependencies |
 | `lib/features/updates/update_ui.dart` | `launchUrl` | 1 | "What's new" or "Download" on an update | Opens the release page in the system browser |
 | `lib/features/settings/ui/settings_page.dart` | `launchUrl` | 1 | Clicking a link on the About page | Opens the project page, issue tracker or releases in the system browser |
-| `lib/features/terminal/ui/terminal_workspace.dart` | `launchUrl` | 1 | "Open link" in a terminal's context menu, shown only when the selection is one web address | Opens the selected address in the system browser |
+| `lib/features/terminal/ui/terminal_link_opening.dart` | `launchUrl` | 1 | "Open link" in a terminal's context menu, or Ctrl/Cmd+click on a web address in the terminal. A link behind other text is shown and confirmed first | Opens the address in the system browser |
 
 ## Monitoring
 

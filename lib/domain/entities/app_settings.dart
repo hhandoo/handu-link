@@ -74,6 +74,7 @@ class AppSettings {
     this.autoReconnect = true,
     this.autoReconnectAttempts = 3,
     this.terminal = const TerminalProfile(id: TerminalProfile.defaultId, name: 'Default'),
+    this.terminalLightThemeId,
     this.bellMode = BellMode.visual,
     this.copyOnSelect = false,
     this.rightClickPaste = false,
@@ -156,6 +157,11 @@ class AppSettings {
 
   /// The default terminal profile.
   final TerminalProfile terminal;
+
+  /// The color scheme of terminals on the default profile while the app is
+  /// in light mode; the profile's own is then the one for dark mode. Null
+  /// uses the profile's in both.
+  final String? terminalLightThemeId;
   final BellMode bellMode;
   final bool copyOnSelect;
 
@@ -290,6 +296,7 @@ class AppSettings {
     bool? autoReconnect,
     int? autoReconnectAttempts,
     TerminalProfile? terminal,
+    String? Function()? terminalLightThemeId,
     BellMode? bellMode,
     bool? copyOnSelect,
     bool? rightClickPaste,
@@ -343,6 +350,7 @@ class AppSettings {
     autoReconnect: autoReconnect ?? this.autoReconnect,
     autoReconnectAttempts: autoReconnectAttempts ?? this.autoReconnectAttempts,
     terminal: terminal ?? this.terminal,
+    terminalLightThemeId: terminalLightThemeId != null ? terminalLightThemeId() : this.terminalLightThemeId,
     bellMode: bellMode ?? this.bellMode,
     copyOnSelect: copyOnSelect ?? this.copyOnSelect,
     rightClickPaste: rightClickPaste ?? this.rightClickPaste,
@@ -398,6 +406,7 @@ class AppSettings {
     'autoReconnect': autoReconnect,
     'autoReconnectAttempts': autoReconnectAttempts,
     'terminal': terminal.toJson(),
+    'terminalLightThemeId': terminalLightThemeId,
     'bellMode': bellMode.name,
     'copyOnSelect': copyOnSelect,
     // A new key: up to 0.2 right-click pasted by default and the old key
@@ -493,6 +502,10 @@ class AppSettings {
       autoReconnect: b('autoReconnect', d.autoReconnect),
       autoReconnectAttempts: i('autoReconnectAttempts', d.autoReconnectAttempts).clamp(0, 20),
       terminal: terminal(),
+      terminalLightThemeId: switch (j['terminalLightThemeId']) {
+        final String id => id,
+        _ => null,
+      },
       bellMode: _enum(BellMode.values, j['bellMode'], d.bellMode),
       copyOnSelect: b('copyOnSelect', d.copyOnSelect),
       rightClickPaste: b('rightClickPasteDirect', d.rightClickPaste),

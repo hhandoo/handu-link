@@ -27,7 +27,12 @@ enum AppCommand {
   toggleFullscreen('Toggle full screen'),
   toggleSidebar('Toggle sidebar'),
   lockApp('Lock application'),
-  openSettings('Open settings');
+  openSettings('Open settings'),
+  markMode('Select text with the keyboard'),
+  copyLastOutput('Copy last command output'),
+  terminalFullScreen('Full-screen terminal'),
+  sessionSettings('Settings of this terminal'),
+  showShortcuts('Keyboard shortcuts');
 
   const AppCommand(this.label);
   final String label;
@@ -48,12 +53,32 @@ enum AppCommand {
     zoomReset,
     clearTerminal,
     reconnect,
+    markMode,
+    copyLastOutput,
+    terminalFullScreen,
+    sessionSettings,
   };
+
+  /// Commands that end, clear or change the focused terminal without
+  /// showing it. While another page is open they do nothing: the terminal
+  /// they would act on is out of sight.
+  static const onlyWhenShown = {closePane, clearTerminal, reconnect, zoomIn, zoomOut, zoomReset};
+
+  /// Commands whose key may be held to run them again and again. For any
+  /// other, holding the key a moment too long must not close a second pane
+  /// or open a row of tabs.
+  static const repeating = {zoomIn, zoomOut, nextTab, previousTab, nextPane, previousPane};
 
   /// Whether running this command now would do something, so the command
   /// palette can leave out the ones that would not. Keyboard shortcuts do
   /// not ask: a key that does nothing is expected, a listed command is not.
-  bool isAvailable({required bool hasTerminal, required bool desktopWindow, required bool sidebarToggles}) {
+  bool isAvailable({
+    required bool hasTerminal,
+    required bool desktopWindow,
+    required bool sidebarToggles,
+    bool terminalShown = true,
+  }) {
+    if (!terminalShown && onlyWhenShown.contains(this)) return false;
     if (terminalCommands.contains(this)) return hasTerminal;
     return switch (this) {
       toggleFullscreen => desktopWindow,
@@ -66,6 +91,12 @@ enum AppCommand {
 /// The key bindings. Terminal-safe on Linux/Windows: anything a shell or
 /// TUI uses (Ctrl+letter, Alt+letter) is left alone and app shortcuts use
 /// Ctrl+Shift. On macOS the Command key is free, so plain Cmd is used.
+///
+/// Ctrl+1 to Ctrl+9 go to a tab, and only while there is a tab of that
+/// number. Alt+digit, which some terminals use, is a count for the next
+/// command in bash and zsh and picks windows in irssi and weechat. The
+/// control characters old terminals send for Ctrl+digit all have a key of
+/// their own (Esc, Ctrl+\\, Ctrl+], Ctrl+^, Ctrl+_).
 class AppKeymap {
   AppKeymap(this.paletteKey);
 
@@ -124,7 +155,39 @@ class AppKeymap {
           ? const SingleActivator(LogicalKeyboardKey.comma, meta: true)
           : const SingleActivator(LogicalKeyboardKey.comma, control: true),
     ],
+    // Cmd+M minimizes a window on macOS.
+    AppCommand.markMode: [_mod(LogicalKeyboardKey.keyM, shift: true)],
+    AppCommand.copyLastOutput: [_mod(LogicalKeyboardKey.keyY, shift: true)],
+    AppCommand.terminalFullScreen: [_mod(LogicalKeyboardKey.enter, shift: true)],
+    AppCommand.sessionSettings: const [],
+    // F1 on its own is for the programs in the terminal.
+    AppCommand.showShortcuts: [PlatformInfo.isMacOS ? _mod(LogicalKeyboardKey.slash) : _mod(LogicalKeyboardKey.f1)],
   };
+
+  static const _digits = [
+    LogicalKeyboardKey.digit1,
+    LogicalKeyboardKey.digit2,
+    LogicalKeyboardKey.digit3,
+    LogicalKeyboardKey.digit4,
+    LogicalKeyboardKey.digit5,
+    LogicalKeyboardKey.digit6,
+    LogicalKeyboardKey.digit7,
+    LogicalKeyboardKey.digit8,
+    LogicalKeyboardKey.digit9,
+  ];
+
+  static String get tabKeysLabel => PlatformInfo.isMacOS ? '⌘1 to ⌘9' : 'Ctrl+1 to Ctrl+9';
+
+  /// The tab [event] asks for, counted from 0, or null. A repeat counts as
+  /// well: it shows the same tab again, where the key would otherwise be
+  /// typed into the terminal the press just went to.
+  static int? tabIndex(KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    for (final (i, digit) in _digits.indexed) {
+      if (_ctrlOrCmd(digit).accepts(event, keyboard)) return i;
+    }
+    return null;
+  }
 
   static SingleActivator _ctrlOrCmd(LogicalKeyboardKey key) =>
       PlatformInfo.isMacOS ? SingleActivator(key, meta: true) : SingleActivator(key, control: true);
@@ -151,6 +214,8 @@ class AppKeymap {
     if (k == LogicalKeyboardKey.bracketLeft) return '[';
     if (k == LogicalKeyboardKey.bracketRight) return ']';
     if (k == LogicalKeyboardKey.comma) return ',';
+    if (k == LogicalKeyboardKey.slash) return '/';
+    if (k == LogicalKeyboardKey.enter) return PlatformInfo.isMacOS ? '↩' : 'Enter';
     return k.keyLabel.toUpperCase();
   }
 
@@ -183,6 +248,9 @@ final keymapProvider = Provider<AppKeymap>(
 class CommandDispatcher {
   void Function(AppCommand command)? handler;
 
+  /// Shows the terminal tab at an index; false when there is none.
+  bool Function(int index)? showTab;
+
   bool run(AppCommand command) {
     final h = handler;
     if (h == null) return false;
@@ -195,7 +263,12 @@ final commandDispatcherProvider = Provider<CommandDispatcher>((ref) => CommandDi
 
 /// Key handler shared by the shell and every terminal view.
 KeyEventResult handleGlobalKey(WidgetRef ref, KeyEvent event, {bool terminalFocused = false}) {
+  final dispatcher = ref.read(commandDispatcherProvider);
   final command = ref.read(keymapProvider).match(event, terminalFocused: terminalFocused);
-  if (command == null) return KeyEventResult.ignored;
-  return ref.read(commandDispatcherProvider).run(command) ? KeyEventResult.handled : KeyEventResult.ignored;
+  if (command == null) {
+    final tab = AppKeymap.tabIndex(event);
+    return tab != null && (dispatcher.showTab?.call(tab) ?? false) ? KeyEventResult.handled : KeyEventResult.ignored;
+  }
+  if (event is KeyRepeatEvent && !AppCommand.repeating.contains(command)) return KeyEventResult.handled;
+  return dispatcher.run(command) ? KeyEventResult.handled : KeyEventResult.ignored;
 }

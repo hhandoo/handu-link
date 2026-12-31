@@ -219,6 +219,9 @@ void showSuccess(BuildContext context, String message) => _toast(context, messag
 
 void showInfo(BuildContext context, String message) => _toast(context, message, LucideIcons.info, null);
 
+/// A button on a toast, which closes it: `Show`.
+typedef ToastAction = ({String label, VoidCallback onPressed});
+
 /// How long a toast stays when nobody points at it. A pointer over it holds
 /// it open; an error is also written to the log (Settings, Diagnostics), so
 /// it can be read again after it has gone.
@@ -243,7 +246,19 @@ void showError(BuildContext context, Object error, {String? title}) {
   _toast(context, message, LucideIcons.circleAlert, e.hint, isError: true);
 }
 
-void _toast(BuildContext context, String message, IconData icon, String? detail, {bool isError = false}) {
+/// Something went wrong that is no error of an action here (a connection
+/// dropped). Stays as long as an error, and can offer a button.
+void showWarning(BuildContext context, String message, {String? hint, ToastAction? action}) =>
+    _toast(context, message, LucideIcons.circleAlert, hint, isError: true, action: action);
+
+void _toast(
+  BuildContext context,
+  String message,
+  IconData icon,
+  String? detail, {
+  bool isError = false,
+  ToastAction? action,
+}) {
   if (!context.mounted) return;
   final held = context.getInheritedWidgetOfExactType<ToastHold>()?.held;
   if (held != null && held.value) {
@@ -251,7 +266,7 @@ void _toast(BuildContext context, String message, IconData icon, String? detail,
     void release() {
       if (held.value) return;
       held.removeListener(release);
-      _toast(context, message, icon, detail, isError: isError);
+      _toast(context, message, icon, detail, isError: isError, action: action);
     }
 
     held.addListener(release);
@@ -295,6 +310,16 @@ void _toast(BuildContext context, String message, IconData icon, String? detail,
                 ),
               ),
               const SizedBox(width: Space.xs),
+              if (action != null)
+                OutlineButton(
+                  size: ButtonSize.small,
+                  density: ButtonDensity.dense,
+                  onPressed: () {
+                    overlay.close();
+                    action.onPressed();
+                  },
+                  child: Text(action.label),
+                ),
               // A real button: reached with Tab, at least 24 px, named.
               IconAction(
                 icon: LucideIcons.x,

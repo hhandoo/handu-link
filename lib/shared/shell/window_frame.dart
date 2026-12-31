@@ -33,15 +33,14 @@ class _Frame extends StatefulWidget {
 
 class _FrameState extends State<_Frame> with WindowListener {
   bool _maximized = false;
+  bool _fullScreen = false;
   bool _focused = true;
 
   @override
   void initState() {
     super.initState();
     windowManager.addListener(this);
-    AppWindow.isMaximized().then((m) {
-      if (mounted) setState(() => _maximized = m);
-    });
+    _refresh();
   }
 
   @override
@@ -52,7 +51,12 @@ class _FrameState extends State<_Frame> with WindowListener {
 
   Future<void> _refresh() async {
     final m = await AppWindow.isMaximized();
-    if (mounted && m != _maximized) setState(() => _maximized = m);
+    final f = await AppWindow.isFullScreen();
+    if (!mounted || (m == _maximized && f == _fullScreen)) return;
+    setState(() {
+      _maximized = m;
+      _fullScreen = f;
+    });
   }
 
   @override
@@ -82,9 +86,14 @@ class _FrameState extends State<_Frame> with WindowListener {
           left: mac ? 0 : null,
           right: mac ? null : 0,
           height: Chrome.topBarHeight,
-          child: mac
-              ? MacWindowButtons(maximized: _maximized, focused: _focused)
-              : WindowButtons(maximized: _maximized),
+          child: ValueListenableBuilder<bool>(
+            valueListenable: AppWindow.contentOnly,
+            builder: (context, hidden, _) => hidden
+                ? const SizedBox.shrink()
+                : mac
+                ? MacWindowButtons(fullScreen: _fullScreen, focused: _focused)
+                : WindowButtons(maximized: _maximized),
+          ),
         ),
       ],
     );
@@ -272,8 +281,11 @@ class _CaptionButtonState extends State<_CaptionButton> {
 /// Close, minimize and full screen as macOS draws them, at the start of the
 /// bar. The symbols show while the pointer is over the group.
 class MacWindowButtons extends StatefulWidget {
-  const MacWindowButtons({super.key, required this.maximized, required this.focused});
-  final bool maximized;
+  const MacWindowButtons({super.key, required this.fullScreen, required this.focused});
+
+  /// Not the same as maximized: the green button enters full screen from a
+  /// maximized window.
+  final bool fullScreen;
   final bool focused;
 
   @override
@@ -317,9 +329,9 @@ class _MacWindowButtonsState extends State<MacWindowButtons> {
             dot('Minimize', const Color(0xFFFEBC2E), LucideIcons.minus, AppWindow.minimize),
             const SizedBox(width: 8),
             dot(
-              widget.maximized ? 'Leave full screen' : 'Full screen',
+              widget.fullScreen ? 'Leave full screen' : 'Full screen',
               const Color(0xFF28C840),
-              widget.maximized ? LucideIcons.minimize2 : LucideIcons.maximize2,
+              widget.fullScreen ? LucideIcons.minimize2 : LucideIcons.maximize2,
               AppWindow.toggleFullScreen,
             ),
           ],

@@ -156,5 +156,13 @@ void main() {
       final empty = Terminal()..write(r'user@host:~$ ');
       expect(TerminalClipboardText.currentCommand(empty), isNull);
     });
+
+    test('the current command keeps its redirections and its wrapped rows', () {
+      final terminal = Terminal()
+        ..resize(20, 5)
+        ..write(r'user@host:~$ make all > build.log && echo done');
+      expect(TerminalClipboardText.currentCommand(terminal), 'make all > build.log && echo done');
+      expect(TerminalClipboardText.currentCommand(terminal, typed: 'known '), 'known');
+    });
   });
 }

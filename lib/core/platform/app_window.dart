@@ -22,6 +22,10 @@ class AppWindow {
   /// (desktop only). Widgets that draw them listen to it.
   static final customFrame = ValueNotifier<bool>(false);
 
+  /// True while the content fills the window and brings its own way out
+  /// (the full-screen terminal): the window buttons are not drawn over it.
+  static final contentOnly = ValueNotifier<bool>(false);
+
   /// Whether this platform has a window whose frame the app can replace.
   static bool get hasDesktopWindow => PlatformInfo.isWindows || PlatformInfo.isLinux || PlatformInfo.isMacOS;
 
@@ -79,10 +83,24 @@ class AppWindow {
 
   static Future<void> toggleFullScreen() async {
     if (!hasDesktopWindow) return;
+    await setFullScreen(!await isFullScreen());
+  }
+
+  static Future<void> setFullScreen(bool on) async {
+    if (!hasDesktopWindow) return;
     try {
-      await windowManager.setFullScreen(!await windowManager.isFullScreen());
+      await windowManager.setFullScreen(on);
     } on Object catch (e) {
       _log.warn('Full screen not supported', error: e);
+    }
+  }
+
+  static Future<bool> isFullScreen() async {
+    if (!hasDesktopWindow) return false;
+    try {
+      return await windowManager.isFullScreen();
+    } on Object {
+      return false;
     }
   }
 
@@ -112,6 +130,7 @@ class AppWindow {
 
   static Future<void> startDragging() => _guard('drag', windowManager.startDragging);
 
+  /// Maximized or full screen: without edges to drag either way.
   static Future<bool> isMaximized() async {
     try {
       return await windowManager.isMaximized() || await windowManager.isFullScreen();

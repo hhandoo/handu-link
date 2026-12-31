@@ -35,6 +35,7 @@ void main() {
     'lib/features/terminal/session_origin.dart',
     'lib/features/terminal/terminal_session.dart',
     'lib/features/terminal/ui/terminal_workspace.dart',
+    'lib/features/terminal/ui/session_settings_dialog.dart',
     'lib/features/terminal/workspace_controller.dart',
     // Given profiles from effectiveProfileLoaderProvider.
     'lib/features/server_monitoring/server_monitor.dart',

@@ -23,7 +23,7 @@ import '../../../data/database/database_opener.dart';
 import '../../../domain/entities/entities.dart';
 import '../../../shared/dialogs/app_dialogs.dart';
 import '../../../shared/files/user_files.dart';
-import '../../../shared/shell/app_shortcuts.dart';
+import '../../../shared/shell/shortcut_list.dart';
 import '../../../shared/widgets/app_select.dart';
 import '../../../shared/layout.dart';
 import '../../../shared/widgets/common.dart';
@@ -610,6 +610,32 @@ class _TerminalSettingsState extends ConsumerState<_TerminalSettings> {
                   ),
                 ),
               ),
+              // Profiles of their own keep one scheme: it is often what tells
+              // their servers apart.
+              if (custom == null) ...[
+                SettingRow(
+                  title: 'Follow light and dark mode',
+                  description: 'Uses the scheme above in dark mode and another one in light mode.',
+                  control: Switch(
+                    value: s.terminalLightThemeId != null,
+                    onChanged: (v) =>
+                        update((x) => x.copyWith(terminalLightThemeId: () => v ? TerminalThemes.defaultLight : null)),
+                  ),
+                ),
+                if (s.terminalLightThemeId != null)
+                  SettingRow(
+                    title: 'Color scheme in light mode',
+                    control: SizedBox(
+                      width: 200,
+                      child: AppSelect<String>(
+                        value: TerminalThemes.byId(s.terminalLightThemeId!).id,
+                        options: TerminalThemes.all.map((e) => e.id).toList(),
+                        label: (id) => TerminalThemes.byId(id).name,
+                        onChanged: (v) => update((x) => x.copyWith(terminalLightThemeId: () => v)),
+                      ),
+                    ),
+                  ),
+              ],
               SettingRow(
                 title: 'Font family',
                 description:
@@ -1521,11 +1547,10 @@ class _Data extends ConsumerWidget {
   }
 }
 
-class _Shortcuts extends ConsumerWidget {
+class _Shortcuts extends StatelessWidget {
   const _Shortcuts();
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final keymap = ref.watch(keymapProvider);
+  Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1533,41 +1558,7 @@ class _Shortcuts extends ConsumerWidget {
           'Keyboard shortcuts',
           PlatformInfo.isMacOS ? null : 'Ctrl+Shift is used so plain Ctrl keys still reach the shell.',
         ),
-        SectionCard(
-          child: Column(
-            children: [
-              for (final c in AppCommand.values)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 5),
-                  child: Row(
-                    children: [
-                      Expanded(child: Text(c.label).small()),
-                      if (keymap.labelFor(c).isEmpty)
-                        const Text('In the command palette').xSmall().muted()
-                      else
-                        KeyHint(keymap.labelFor(c)),
-                    ],
-                  ),
-                ),
-              const Divider(),
-              for (final (label, keys) in [
-                ('Copy (terminal)', PlatformInfo.isMacOS ? '⌘C' : 'Ctrl+Shift+C'),
-                ('Paste (terminal)', PlatformInfo.isMacOS ? '⌘V' : 'Ctrl+Shift+V'),
-                ('Select all (terminal)', PlatformInfo.isMacOS ? '⌘A' : 'Ctrl+Shift+A'),
-                ('Scroll page', 'Shift+PgUp / PgDn'),
-              ])
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 5),
-                  child: Row(
-                    children: [
-                      Expanded(child: Text(label).small()),
-                      KeyHint(keys),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        ),
+        const SectionCard(child: ShortcutList()),
       ],
     );
   }

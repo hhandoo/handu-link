@@ -66,7 +66,7 @@ void main() {
         .openTarget(const SshTarget(label: 'server', host: 'server.example.com', username: 'u'));
     await settle(tester);
     s.terminal.write('\x1b[2J\x1b[Huser@server:~\$ make test');
-    container.read(terminalViewStateProvider.notifier).toggleFind(s.id);
+    container.read(terminalViewStateProvider.notifier).openFind(s.id);
     await settle(tester);
 
     final field = find.descendant(of: find.byType(TerminalPane), matching: find.byType(TextField));

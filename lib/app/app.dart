@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:logging/logging.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart';
 
+import '../core/errors/app_exception.dart';
 import '../core/logging/app_logger.dart';
 import '../core/platform/platform_info.dart';
 import '../domain/entities/app_settings.dart';
@@ -70,8 +71,21 @@ class _HanduLinkAppState extends ConsumerState<HanduLinkApp> {
         }
         if (!mounted) return;
         try {
-          final n = await ref.read(workspaceProvider.notifier).restore();
+          final workspace = ref.read(workspaceProvider.notifier);
+          final n = await workspace.restore();
           if (n > 0) _router.go('/terminal');
+          final context = rootNavigatorKey.currentContext;
+          final lost = workspace.notRestored;
+          if (lost.isNotEmpty && context != null && context.mounted) {
+            showError(
+              context,
+              AppException(
+                FailureKind.notFound,
+                'Could not reopen ${lost.keys.join(', ')}.',
+                hint: lost.values.toSet().join(' '),
+              ),
+            );
+          }
         } on Object catch (e) {
           _log.warn('Workspace restore failed', error: e);
         }
@@ -98,8 +112,12 @@ class _HanduLinkAppState extends ConsumerState<HanduLinkApp> {
     try {
       // An Ansible run is stopped too: ansible-playbook would otherwise go on
       // without the app's agent and leave hosts half-changed.
-      await Future.wait([manager.shutdownAll(), ref.read(ansibleSessionProvider.notifier).shutdown()])
-          .timeout(const Duration(milliseconds: 600));
+      // A tab opened or closed a moment ago may not be saved yet.
+      await Future.wait([
+        manager.shutdownAll(),
+        ref.read(ansibleSessionProvider.notifier).shutdown(),
+        ref.read(workspaceProvider.notifier).flush(),
+      ]).timeout(const Duration(milliseconds: 600));
     } on Object catch (e) {
       _log.warn('Shutting down did not finish', error: e);
     }

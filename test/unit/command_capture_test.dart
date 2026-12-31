@@ -486,4 +486,73 @@ void main() {
       expect(s.recorded, isEmpty, reason: 'too late to trust');
     });
   });
+
+  group('last output', () {
+    const a = '\x1b]133;A\x07';
+    const b = '\x1b]133;B\x07';
+    const c = '\x1b]133;C\x07';
+    const d = '\x1b]133;D;0\x07';
+
+    void marked(_Session s, String command, String output) {
+      s.out('$a$_prompt$b');
+      s.type(command);
+      s.enter();
+      s.out('$c$output$d');
+    }
+
+    test('with shell marks: exactly what the command printed', () {
+      final s = _Session();
+      expect(s.capture.lastOutput, isNull);
+      marked(s, 'ls', 'a.txt\r\nb.txt\r\n');
+      expect(s.capture.lastOutput, 'a.txt\nb.txt');
+      marked(s, 'printf x', 'no newline');
+      expect(s.capture.lastOutput, 'no newline');
+      s.out('$a$_prompt$b');
+      s.type('make');
+      s.enter();
+      s.out('${c}half');
+      expect(s.capture.lastOutput, isNull, reason: 'a command that still runs has no output to take');
+    });
+
+    test('without marks: from Enter to the same prompt', () {
+      final s = _Session(columns: 30);
+      s.run('ls', output: 'a.txt\r\n${'x' * 40}\r\n');
+      expect(s.capture.lastOutput, isNull, reason: 'the prompt is not back yet');
+      s.prompt();
+      expect(s.capture.lastOutput, 'a.txt\n${'x' * 40}');
+      s.type('echo hi there, a longer line than the screen');
+      s.enter();
+      s.out('hi\r\n');
+      s.prompt();
+      expect(s.capture.lastOutput, 'hi');
+    });
+
+    test('nothing when the edges are not certain', () {
+      final other = _Session();
+      other.run('cd /tmp && ls', output: 'x\r\n');
+      other.prompt(r'alice@web:/tmp$ ');
+      expect(other.capture.lastOutput, isNull, reason: 'another prompt');
+
+      final bare = _Session()..prompt(r'$ ');
+      bare.type('ls');
+      bare.enter();
+      bare.out('x\r\n\$ ');
+      expect(bare.capture.lastOutput, isNull, reason: 'maybe the end of a longer prompt');
+
+      final quiet = _Session()..run('true');
+      quiet.prompt();
+      expect(quiet.capture.lastOutput, isNull);
+    });
+
+    test('nothing once the output was cleared or scrolled away', () {
+      final s = _Session();
+      marked(s, 'ls', 'a.txt\r\n');
+      s.out('\x1b[H\x1b[2Jother text\r\nmore\r\n');
+      expect(s.capture.lastOutput, isNull);
+
+      final long = _Session();
+      marked(long, 'seq 3000', [for (var i = 0; i < 3000; i++) '$i\r\n'].join());
+      expect(long.capture.lastOutput, isNull, reason: 'its beginning is gone');
+    });
+  });
 }
