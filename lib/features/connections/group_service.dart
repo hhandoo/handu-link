@@ -151,6 +151,29 @@ class GroupService {
     return null;
   }
 
+  /// The connections that can be the jump host in place of [id]: all but
+  /// those reached through it themselves, group settings applied, which
+  /// would make a loop.
+  Future<List<ConnectionProfile>> jumpHostReplacements(String id, AppSettings app) async {
+    const resolver = ConnectionSettingsResolver();
+    final all = await connections.getAll();
+    final byId = {for (final g in await groups.getAll()) g.id: g};
+    final defaults = {for (final d in await settings.getAll()) d.groupId: d};
+    final jumps = {
+      for (final c in all) c.id: resolver.resolve(c, groups: byId, defaults: defaults, appDefaults: app).jumpHostId,
+    };
+    bool usesIt(ConnectionProfile c) {
+      if (c.id == id || c.jumpHostId == id) return true;
+      final seen = <String>{};
+      for (String? cur = c.id; cur != null && seen.add(cur); cur = jumps[cur]) {
+        if (jumps[cur] == id) return true;
+      }
+      return false;
+    }
+
+    return all.where((c) => !usesIt(c)).toList();
+  }
+
   /// Moves the group [groupId] under [parentId], or to the top level.
   /// Refuses a move into itself, or one that makes a jump loop.
   Future<void> moveGroup(String groupId, String? parentId, AppSettings app) async {

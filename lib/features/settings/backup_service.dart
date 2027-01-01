@@ -227,12 +227,12 @@ class BackupService {
   /// activity history.
   final ActivityRecorder? activity;
 
-  /// Runs an import atomically (Drift's `db.transaction`).
   /// The ProxyJump of a record whose jump host an import could not provide.
   /// No such server can exist (RFC 2606), so it does not connect at all,
   /// rather than directly, which its jump host may be there to prevent.
   static const missingJumpHost = 'jump-host-not-imported.invalid';
 
+  /// Runs an import atomically (Drift's `db.transaction`).
   final Future<ImportSummary> Function(Future<ImportSummary> Function() action) transaction;
 
   final ConnectionRepository connections;

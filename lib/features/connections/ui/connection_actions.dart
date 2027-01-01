@@ -10,6 +10,7 @@ import '../../../core/platform/platform_info.dart';
 import '../../../core/utilities/format.dart';
 import '../../../domain/entities/entities.dart';
 import '../../../shared/dialogs/app_dialogs.dart';
+import '../../../shared/dialogs/delete_route_dialog.dart';
 import '../../../shared/layout.dart';
 import '../../../shared/widgets/common.dart';
 import '../../protocols/ui/reachability_dialog.dart';
@@ -63,27 +64,63 @@ ConnectionProfile duplicateOf(ConnectionProfile p, DateTime now) => p.copyWith(
   favorite: false,
 );
 
+/// Deletes [p] after asking. Like a proxy in use, one that is the jump host
+/// of others goes only after the user picks where they go: through another
+/// connection or, explicitly, directly.
 Future<void> deleteProfile(BuildContext context, WidgetRef ref, ConnectionProfile p) async {
-  final ok = await confirmDialog(
+  const message =
+      'The connection and its port-forwarding rules are removed. Its session history and activity stay, '
+      'without the link; clear them in Settings → Backup & data. '
+      'Saved passwords and keys stay under Credentials and SSH keys.';
+  final found = await guarded(
     context,
-    title: 'Delete "${p.name}"?',
-    message:
-        'The connection and its port-forwarding rules are removed. Its session history and activity stay, '
-        'without the link; clear them in Settings → Backup & data. '
-        'Saved passwords and keys stay under Credentials and SSH keys.',
-    confirmLabel: 'Delete',
-    destructive: true,
+    () async => (
+      usage: await ref.read(connectionRepositoryProvider).jumpHostUsage(p.id),
+      others: await ref.read(groupServiceProvider).jumpHostReplacements(p.id, ref.read(settingsProvider)),
+    ),
   );
-  if (!ok || !context.mounted) return;
+  if (found == null || !context.mounted) return;
+  RouteReplacement? choice;
+  if (found.usage.isEmpty) {
+    final ok = await confirmDialog(
+      context,
+      title: 'Delete "${p.name}"?',
+      message: message,
+      confirmLabel: 'Delete',
+      destructive: true,
+    );
+    if (!ok) return;
+  } else {
+    choice = await showAppDialog<RouteReplacement>(
+      context,
+      (_) => DeleteRouteDialog(
+        title: 'Delete the jump host "${p.name}"?',
+        confirmLabel: 'Delete',
+        usage: found.usage,
+        others: {for (final c in found.others) c.id: '${c.name} (${c.displayAddress})'},
+        directLabel: 'No jump host: connect directly',
+        directHelp: 'They will connect to their servers straight from this computer.',
+        note: message,
+      ),
+    );
+    if (choice == null) return;
+  }
+  if (!context.mounted) return;
   final activity = ref.read(activityRecorderProvider);
   await guarded(context, () async {
-    await ref.read(credentialVaultProvider).deleteConnection(p.id);
+    await ref
+        .read(credentialVaultProvider)
+        .deleteConnection(p.id, reassign: choice == null ? null : (jumpHostId: choice.id));
     await activity.record(
       ActivityCategory.configuration,
       'connection_deleted',
       outcome: ActivityOutcome.success,
       summary: 'Deleted the connection "${p.name}"',
       target: p.displayAddress,
+      details: {
+        if (choice != null) 'moved': found.usage.total,
+        if (choice != null) 'to': choice.id == null ? 'direct' : 'jump host',
+      },
     );
   });
 }
