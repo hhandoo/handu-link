@@ -162,6 +162,13 @@ class TextFileEdit {
   Future<bool> save(FileSource source, Uint8List bytes, {required AskSaveWay ask, EditConflict? replacing}) async {
     final place = _Place.of(source);
     final real = await place.resolve(path);
+    if (real != path && await place.isForeignLink(path)) {
+      throw AppException(
+        FailureKind.storage,
+        'Not saved: ${_name(source, path)} is a link that belongs to another user, in a folder everyone may write to.',
+        hint: 'Save under another name, or open the file the link leads to.',
+      );
+    }
     await _tidy(place);
     final now = await place.stat(real);
     if (now == null) {
@@ -449,6 +456,9 @@ abstract class _Place {
   /// there.
   Future<String> resolve(String path);
 
+  /// Whether [path] is a link that [remoteLinkIsForeign] warns of.
+  Future<bool> isForeignLink(String path) async => false;
+
   /// What is at [path], or null when nothing is.
   Future<EditedFile?> stat(String path, {bool followLinks = true}) async {
     try {
@@ -512,6 +522,18 @@ class _RemotePlace extends _Place {
   // has ended again.
   @override
   Future<String> resolve(String path) => _limited(_fs.canonical(path));
+
+  @override
+  Future<bool> isForeignLink(String path) async {
+    final SftpFileAttrs link;
+    try {
+      link = await _limited(_sftp.stat(path, followLink: false));
+    } on SftpStatusError catch (e) {
+      if (e.code == SftpStatusCode.noSuchFile) return false;
+      rethrow;
+    }
+    return link.isSymbolicLink && await remoteLinkIsForeign(path, link, (path) => _limited(_sftp.stat(path)));
+  }
 
   @override
   Future<EditedFile?> stat(String path, {bool followLinks = true}) =>

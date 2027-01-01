@@ -156,6 +156,31 @@ void main() {
     expect(records, isNotEmpty);
     expect(records.map((r) => '${r.message} ${r.error}'), everyElement(isNot(contains('rhinoceros'))));
 
+    // The saved connection leads somewhere else by the time it is back.
+    final saved = (await env.sftpProfiles.getById('s'))!;
+    await env.sftpProfiles.upsert(saved.copyWith(host: 'localhost'));
+    relay.cut();
+    await until(() => shown('Not connected. Your text is kept here.'), 'word of the second loss');
+    await tester.enterText(body, 'port = 8443\n');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.descendant(of: find.byType(NoticePanel), matching: find.text('Reconnect')));
+    await until(() => shown('Trust & connect'), 'the host key question of the other address');
+    await tester.tap(find.text('Trust & connect'));
+    await until(() => container.read(sftpSessionProvider).isConnected, 'the other server');
+    const question = 'Is this still the right server?';
+    await save();
+    await until(() => shown(question), 'the question');
+    await shot('moved');
+    await tester.tap(find.text('Cancel'));
+    await until(() => !shown(question), 'the question to close');
+    expect(file.readAsStringSync(), contains('port = 443'));
+    expect(tester.widget<TextEditorField>(editor).controller.text, 'port = 8443\n');
+    await save();
+    await until(() => shown(question), 'the question again');
+    await tester.tap(find.text('Use this server'));
+    await until(() => find.widgetWithText(Pill, 'Modified').evaluate().isEmpty, 'the save there');
+    expect(file.readAsStringSync(), 'port = 8443\n');
+
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await until(() => editor.evaluate().isEmpty, 'the editor to close');
 

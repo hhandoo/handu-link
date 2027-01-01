@@ -422,15 +422,9 @@ class UploadJob extends TransferJob {
     }
   }
 
-  /// In a folder everyone may write to, such as /tmp, a link of somebody else
-  /// may be a trap that leads the upload to a file of the user. Linux does
-  /// not follow such a link either, but would not notice here, where the
-  /// path it leads to is used.
+  /// A link of somebody else may lead the upload to a file of the user.
   Future<void> _refuseForeignLink(String target, SftpFileAttrs link) async {
-    final dir = await run.guard(sftp.stat(posix.dirname(target)));
-    if ((dir.mode?.value ?? 0) & 0x2 == 0 || link.userID == null || link.userID == dir.userID) return;
-    // The folder a session begins in is the user's own.
-    if (link.userID == (await run.guard(sftp.stat('.'))).userID) return;
+    if (!await remoteLinkIsForeign(target, link, (path) => run.guard(sftp.stat(path)))) return;
     throw TransferFailure(
       TransferFailureKind.invalid,
       'Not written: "${printable(posix.basename(target))}" on the server is a link that belongs to another user, '

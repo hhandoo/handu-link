@@ -481,6 +481,25 @@ void main() {
       expect(leftovers(), isEmpty);
     });
 
+    test('a link of someone else in a folder all may write to is not saved through', () async {
+      Directory(r('shared')).createSync();
+      Process.runSync('chmod', ['1777', r('shared')]);
+      write('mine.conf', 'old\n');
+      Link(r('shared/a')).createSync(r('mine.conf'));
+      final src = await connect();
+      final edit = await TextFileEdit.open(src, r('shared/a'));
+      expect(Process.runSync('chown', ['-h', '65534', r('shared/a')]).exitCode, 0);
+      await expectLater(
+        edit.save(src, encoded(edit, 'new\n'), ask: unasked),
+        throwsA(isA<AppException>().having((e) => e.message, 'message', contains('belongs to another user'))),
+      );
+      expect(read('mine.conf'), 'old\n');
+      // The user's own is followed there too.
+      Process.runSync('chown', ['-h', '0', r('shared/a')]);
+      expect(await edit.save(src, encoded(edit, 'new\n'), ask: unasked), isTrue);
+      expect(read('mine.conf'), 'new\n');
+    });
+
     test('a file of others is refused and stays as it is', () async {
       Process.runSync('chmod', ['777', dir.path]);
       write('app.conf', 'old\n');

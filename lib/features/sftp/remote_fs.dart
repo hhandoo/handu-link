@@ -220,3 +220,18 @@ class RemoteFs {
     }
   }
 }
+
+/// Whether [link], at [path] on a server, is somebody else's in a folder
+/// everyone may write to, such as /tmp: perhaps a trap that leads a write to
+/// a file of the user. Linux does not follow such a link either, but would
+/// not notice where the path it leads to is used.
+Future<bool> remoteLinkIsForeign(
+  String path,
+  SftpFileAttrs link,
+  Future<SftpFileAttrs> Function(String path) stat,
+) async {
+  final dir = await stat(posix.dirname(path));
+  if ((dir.mode?.value ?? 0) & 0x2 == 0 || link.userID == null || link.userID == dir.userID) return false;
+  // The folder a session begins in is the user's own.
+  return link.userID != (await stat('.')).userID;
+}
