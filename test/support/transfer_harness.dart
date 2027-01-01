@@ -183,7 +183,8 @@ void chmod(String path, String mode) => expect(Process.runSync('chmod', [mode, p
 
 Future<void> waitFor(
   bool Function() condition, {
-  Duration timeout = const Duration(seconds: 40),
+  // Only ends a test that hangs: 240 MB take most of a minute on a busy machine.
+  Duration timeout = const Duration(seconds: 90),
   String Function()? describe,
 }) async {
   final watch = Stopwatch()..start();

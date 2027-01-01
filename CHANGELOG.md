@@ -88,6 +88,8 @@ screenshots, the app does not show them.
 - Settings that cannot be read are reset one by one instead of all together. A
   damaged app lock setting counts as on.
 - A restored database backup does not bring back unfinished transfers.
+- Deleting a connection that others use as their jump host asks where they go
+  instead. Before, they connected directly from then on, without a word.
 
 ### Fixes
 

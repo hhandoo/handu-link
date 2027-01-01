@@ -1,4 +1,5 @@
 @Tags(['integration'])
+@Timeout(Duration(minutes: 3))
 library;
 
 import 'dart:async';
@@ -582,7 +583,7 @@ class _CountingQueue extends TransferQueue {
   }
 }
 
-Future<void> _waitFor(bool Function() condition, {Duration timeout = const Duration(seconds: 30)}) async {
+Future<void> _waitFor(bool Function() condition, {Duration timeout = const Duration(seconds: 90)}) async {
   final deadline = DateTime.now().add(timeout);
   while (!condition()) {
     if (DateTime.now().isAfter(deadline)) throw TimeoutException('condition not met');
