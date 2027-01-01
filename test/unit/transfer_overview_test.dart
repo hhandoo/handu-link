@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:handu_link/core/platform/platform_info.dart';
 import 'package:handu_link/features/sftp/transfer_notices.dart';
 import 'package:handu_link/features/sftp/transfer_overview.dart';
 import 'package:handu_link/features/sftp/transfer_queue.dart';
@@ -240,5 +241,12 @@ void main() {
     for (final name in ['/d/report.pdf', '/d/exe', '/d/photo.jpg', '/d/a.exe.txt']) {
       expect(opensAsProgram(name), isFalse, reason: name);
     }
+    expect(opensAsProgram('/d/install', mode: 0x1ED), isTrue, reason: 'macOS runs it in a terminal');
+    expect(opensAsProgram('/d/install', mode: 0x1A4), isFalse);
+    expect(opensAsProgram('/d/photo.jpg', mode: 0x1FF), isFalse);
+    PlatformInfo.debugIsMacOS = true;
+    addTearDown(() => PlatformInfo.debugIsMacOS = null);
+    expect(opensAsProgram('/d/Photos.app', folder: true), isTrue);
+    expect(opensAsProgram('/d/photos', folder: true, mode: 0x1ED), isFalse, reason: 'every folder has these bits');
   });
 }

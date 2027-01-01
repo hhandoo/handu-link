@@ -69,11 +69,16 @@ class DirectorySizePanel extends StatelessWidget {
               children: [
                 Icon(LucideIcons.sigma, size: 14, color: color),
                 const SizedBox(width: Space.sm),
-                Flexible(child: Text(r.name, maxLines: 1, overflow: TextOverflow.ellipsis).small().semiBold()),
-                const SizedBox(width: Space.sm),
-                Text(total, style: figures.copyWith(fontSize: 14, fontWeight: FontWeight.w500)),
-                if (r.cached) ...[const SizedBox(width: Space.sm), const Pill(label: 'Cached')],
-                const Spacer(),
+                Expanded(
+                  child: Row(
+                    children: [
+                      Flexible(child: Text(r.name, maxLines: 1, overflow: TextOverflow.ellipsis).small().semiBold()),
+                      const SizedBox(width: Space.sm),
+                      Text(total, style: figures.copyWith(fontSize: 14, fontWeight: FontWeight.w500)),
+                      if (r.cached) ...[const SizedBox(width: Space.sm), const Pill(label: 'Cached')],
+                    ],
+                  ),
+                ),
                 if (running)
                   GhostButton(size: ButtonSize.small, onPressed: onCancel, child: const Text('Cancel'))
                 else

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:handu_link/app/theme/app_theme.dart';
 import 'package:handu_link/domain/entities/entities.dart';
+import 'package:handu_link/shared/widgets/common.dart';
 import 'package:handu_link/features/sftp/directory_size.dart';
 import 'package:handu_link/features/sftp/ui/directory_size_panel.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart';
@@ -64,6 +65,9 @@ void main() {
     expect(find.text('2 links not followed'), findsOneWidget);
     expect(find.text('Complete in 3s'), findsOneWidget);
     expect(find.text('Cached'), findsNothing);
+    // The buttons stand at the end of the panel, not somewhere in the middle.
+    final panel = tester.getRect(find.byType(DirectorySizePanel));
+    expect(panel.right - tester.getRect(find.byType(IconAction)).right, lessThan(12));
     await tester.tap(find.text('Recalculate'));
     expect(calls, ['recalculate']);
   });

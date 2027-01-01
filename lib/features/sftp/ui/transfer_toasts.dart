@@ -6,6 +6,7 @@ import 'package:shadcn_flutter/shadcn_flutter.dart';
 
 import '../../../app/providers.dart';
 import '../../../shared/dialogs/app_dialogs.dart';
+import '../lost_servers.dart';
 import '../transfer_notices.dart';
 import '../transfer_queue.dart';
 import 'transfers_page.dart';
@@ -40,10 +41,16 @@ class _TransferToastsState extends ConsumerState<TransferToasts> {
       if (!onPage) showSuccess(context, n.message);
       return;
     }
+    final address = n.lostServer;
+    final terminals = address == null ? 0 : ref.read(lostServersProvider).tellOfTransfers(address);
     showWarning(
       context,
       n.message,
-      hint: n.hint,
+      hint: switch (terminals) {
+        0 => n.hint,
+        1 => '${n.hint} A terminal on it was disconnected too.',
+        _ => '${n.hint} $terminals terminals on it were disconnected too.',
+      },
       action: onPage
           ? null
           : (

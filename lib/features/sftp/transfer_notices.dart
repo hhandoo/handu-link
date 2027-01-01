@@ -9,10 +9,13 @@ enum TransferNoticeTone { success, info, warning }
 
 /// Something to tell the user about transfers, already in words.
 class TransferNotice {
-  const TransferNotice(this.tone, this.message, {this.hint});
+  const TransferNotice(this.tone, this.message, {this.hint, this.lostServer});
   final TransferNoticeTone tone;
   final String message;
   final String? hint;
+
+  /// The address of the server whose loss this tells of.
+  final String? lostServer;
 
   @override
   String toString() => hint == null ? message : '$message $hint';
@@ -119,6 +122,7 @@ class TransferNotices {
           hint: task.isRecovering
               ? 'What has arrived is kept. Transfers continue by themselves once it is back.'
               : 'What has arrived is kept. ${task.failure?.action ?? ''}'.trimRight(),
+          lostServer: task.server.address,
         ),
       );
     }

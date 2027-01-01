@@ -1,6 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:handu_link/app/providers.dart';
 import 'package:handu_link/domain/entities/entities.dart';
@@ -34,6 +35,7 @@ class TerminalApp {
     WidgetTester tester, {
     AppSettings settings = const AppSettings(),
     Size size = const Size(1360, 860),
+    List<Override> overrides = const [],
   }) async {
     final connector = FakeConnector();
     late final TerminalApp app;
@@ -63,7 +65,7 @@ class TerminalApp {
       location: '/terminal',
       settings: settings,
       size: size,
-      overrides: [sshConnectorProvider.overrideWithValue(connector)],
+      overrides: [sshConnectorProvider.overrideWithValue(connector), ...overrides],
     );
     final container = ProviderScope.containerOf(tester.element(find.byType(TerminalWorkspace, skipOffstage: false)));
     return app = TerminalApp._(tester, env, connector, container);

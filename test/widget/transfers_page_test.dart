@@ -675,6 +675,19 @@ void main() {
     await finish(tester, env);
   });
 
+  testPage('the figures of rows stand below each other, whatever buttons a row has', (tester) async {
+    final (env, _) = await open(tester, [
+      _running('running'),
+      fakeTransfer('sent', TransferStatus.completed, megabytes: 2),
+      fakeTransfer('got', TransferStatus.completed, upload: false, megabytes: 2),
+    ]);
+    expect(buttons(tester, 'sent').length, lessThan(buttons(tester, 'got').length));
+    double end(String name) =>
+        tester.getRect(find.descendant(of: row(name), matching: find.byType(PressableRow)).first).right;
+    expect({end('running'), end('sent'), end('got')}, hasLength(1));
+    await finish(tester, env);
+  });
+
   testWidgets('on Android menus and their submenus work, and nothing offers to open files', (tester) async {
     PlatformInfo.debugIsAndroid = true;
     addTearDown(() => PlatformInfo.debugIsAndroid = null);

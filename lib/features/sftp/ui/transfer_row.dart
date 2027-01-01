@@ -13,6 +13,9 @@ import 'transfer_actions.dart';
 import 'transfer_details.dart';
 import 'transfer_progress.dart';
 
+/// The width of two actions and the menu.
+const _threeButtons = 79.0;
+
 /// One transfer: what it is, how far it is, what is going on, and what can
 /// be done about it now.
 class TransferRow extends StatelessWidget {
@@ -187,7 +190,12 @@ class TransferRow extends StatelessWidget {
               ?grip,
               Expanded(child: press),
               const SizedBox(width: Space.xs),
-              ...buttons,
+              // Room for all three also where one is missing, so that the
+              // figures of the rows stand below each other.
+              ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: _threeButtons),
+                child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.end, children: buttons),
+              ),
             ],
           );
     return Padding(

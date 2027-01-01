@@ -320,21 +320,8 @@ class _ProxyEditorState extends ConsumerState<ProxyEditor> {
       final host = _host.text.trim();
       final name = _name.text.trim().isEmpty ? host : _name.text.trim();
       final user = _user.text.trim();
-      var credentialId = _forgetPassword || user.isEmpty ? null : widget.existing?.credentialId;
-      if (_password.text.isNotEmpty) {
-        final credentials = ref.read(credentialsProvider).value ?? const [];
-        final shared = credentials.where((c) => c.id == credentialId).firstOrNull;
-        final saved = await ref
-            .read(credentialVaultProvider)
-            .savePassword(
-              existingId: credentialId,
-              label: shared?.label ?? 'Proxy: $name',
-              username: shared?.username ?? user,
-              password: _password.text,
-            );
-        credentialId = saved.id;
-      }
-      final proxy = NetworkProxy(
+      final credentialId = _forgetPassword || user.isEmpty ? null : widget.existing?.credentialId;
+      NetworkProxy proxyWith(String? credentialId) => NetworkProxy(
         id: widget.existing?.id ?? const Uuid().v4(),
         name: name,
         type: _type,
@@ -346,7 +333,23 @@ class _ProxyEditorState extends ConsumerState<ProxyEditor> {
         createdAt: widget.existing?.createdAt ?? now,
         updatedAt: now,
       );
-      await ref.read(networkProxyRepositoryProvider).upsert(proxy);
+      final repository = ref.read(networkProxyRepositoryProvider);
+      var proxy = proxyWith(credentialId);
+      if (_password.text.isNotEmpty) {
+        final credentials = ref.read(credentialsProvider).value ?? const [];
+        final shared = credentials.where((c) => c.id == credentialId).firstOrNull;
+        await ref
+            .read(credentialVaultProvider)
+            .withPassword(
+              existingId: credentialId,
+              label: shared?.label ?? 'Proxy: $name',
+              username: shared?.username ?? user,
+              password: _password.text,
+              save: (saved) => repository.upsert(proxy = proxyWith(saved.id)),
+            );
+      } else {
+        await repository.upsert(proxy);
+      }
       await ref
           .read(activityRecorderProvider)
           .record(

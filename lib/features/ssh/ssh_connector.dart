@@ -69,7 +69,7 @@ class ConnectCancellation {
   }
 
   /// Calls [l] on [cancel], or right away when that came already.
-  void _onCancel(void Function() l) => _cancelled ? l() : _listeners.add(l);
+  void onCancel(void Function() l) => _cancelled ? l() : _listeners.add(l);
 }
 
 /// Progress messages for the UI ("Connecting to bastion…").
@@ -440,7 +440,7 @@ class SshConnector {
           _log.event('Server banner received', {'host': target.host, 'length': banner.length}),
     );
 
-    cancellation?._onCancel(() => closeClient(client));
+    cancellation?.onCancel(() => closeClient(client));
     watchdog.start(() => closeClient(client));
     try {
       await client.authenticated;
@@ -474,6 +474,10 @@ class SshConnector {
       // Nothing was sent because the saved password could not be read, and
       // the user did not type one: the server rejected nothing.
       if (auth.storeError != null && !auth.passwordOffered && !auth.promptAnswered) throw auth.storeError!;
+      // Closing the dialog is no failed login: the server has refused nothing.
+      if (auth.promptCancelled && !auth.isRetry && !auth.passwordOffered && !auth.promptAnswered) {
+        throw AppException(FailureKind.cancelled, 'Signing in to ${target.label} was cancelled.');
+      }
       // dartssh2 reports any early close as an "auth abort". Without a host
       // key exchange no credential was ever offered, so blaming the username
       // or password would be wrong.
@@ -547,7 +551,7 @@ class SshConnector {
         }, onError: fail)
         .whenComplete(() => timer?.cancel())
         .ignore();
-    cancellation?._onCancel(() => fail(AppException(FailureKind.cancelled, 'Connection cancelled.')));
+    cancellation?.onCancel(() => fail(AppException(FailureKind.cancelled, 'Connection cancelled.')));
     return result.future;
   }
 

@@ -56,6 +56,10 @@ class SftpSessionState {
   );
 }
 
+/// Why the file browser has no connection; [lost] is the address of the
+/// server when it had one.
+typedef SftpFailure = ({AppException error, String title, String? lost});
+
 /// Opens, watches and closes the file browser's connection. It outlives the
 /// page, so leaving the page keeps the connection, and a connection lost
 /// meanwhile is noticed.
@@ -66,7 +70,7 @@ class SftpSessionController extends Notifier<SftpSessionState> {
   /// Counts [open] and [disconnect]: only the latest may change the state.
   int _attempt = 0;
   ConnectCancellation? _connecting;
-  ({AppException error, String title})? _failure;
+  SftpFailure? _failure;
 
   @override
   SftpSessionState build() {
@@ -76,7 +80,7 @@ class SftpSessionController extends Notifier<SftpSessionState> {
 
   /// What went wrong since this was last asked, for the page to show. Kept
   /// until then: the connection can be lost while another page is open.
-  ({AppException error, String title})? takeFailure() {
+  SftpFailure? takeFailure() {
     final f = _failure;
     _failure = null;
     return f;
@@ -119,7 +123,9 @@ class SftpSessionController extends Notifier<SftpSessionState> {
         state = SftpSessionState(sshProfileId: id, label: profile.name, connecting: true);
         final target = await ref.read(workspaceProvider.notifier).targetFor(profile);
         if (outdated()) return;
-        conn = await ref.read(connectionManagerProvider).shared(target, ref.read(sshInteractionProvider));
+        conn = await ref
+            .read(connectionManagerProvider)
+            .shared(target, ref.read(sshInteractionProvider), cancellation: cancel);
       } else {
         server = await ref.read(sftpProfileRepositoryProvider).getById(id);
         if (outdated()) return;
@@ -149,7 +155,7 @@ class SftpSessionController extends Notifier<SftpSessionState> {
       unawaited(conn.closed.then((error) => _onClosed(conn, error)));
     } on Object catch (e) {
       if (outdated()) return;
-      _failure = (error: AppException.from(e), title: 'Could not open SFTP');
+      _failure = (error: AppException.from(e), title: 'Could not open SFTP', lost: null);
       state = state.disconnected();
     } finally {
       if (held != null) unawaited(_release(held));
@@ -168,7 +174,7 @@ class SftpSessionController extends Notifier<SftpSessionState> {
 
   void _onClosed(SshConnection conn, AppException? error) {
     if (!ref.mounted || !identical(state.connection, conn)) return;
-    if (error != null) _failure = (error: error, title: 'SFTP disconnected');
+    if (error != null) _failure = (error: error, title: 'SFTP disconnected', lost: conn.target.address);
     state = state.disconnected();
   }
 

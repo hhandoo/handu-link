@@ -3,7 +3,7 @@ import 'dart:math' as math;
 
 import 'package:dartssh2/dartssh2.dart' show SftpAbortError;
 import 'package:desktop_drop/desktop_drop.dart';
-import 'package:flutter/gestures.dart' show kBackMouseButton, kForwardMouseButton;
+import 'package:flutter/gestures.dart' show kBackMouseButton, kDoubleTapTimeout, kForwardMouseButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart';
@@ -73,6 +73,7 @@ class FilePane extends ConsumerStatefulWidget {
     super.key,
     required this.title,
     this.titleDetail,
+    this.whenNotConnected,
     required this.source,
     required this.onTransfer,
     this.onReceive,
@@ -98,6 +99,9 @@ class FilePane extends ConsumerStatefulWidget {
 
   /// What the side is, when known: the connection's name on the remote side.
   final String? titleDetail;
+
+  /// What to do without a [source], when that is not choosing a server.
+  final String? whenNotConnected;
   final FileSource? source;
 
   /// Sends [entries] to the other pane. [targetDir] is null when invoked
@@ -545,6 +549,25 @@ class FilePaneState extends ConsumerState<FilePane> {
   void _preview(FileEntry e) {
     final src = widget.source;
     if (src != null && _canPreview(e)) unawaited(showFilePreview(context, src, e));
+  }
+
+  (String path, DateTime at)? _clicked;
+
+  /// Two quick clicks open a folder or transfer a file. Told apart here, not
+  /// by a double-tap recogniser: that holds every click back until no second
+  /// one can follow, and misses two that arrive together on a busy machine.
+  void _click(FileEntry e) {
+    final keyboard = HardwareKeyboard.instance;
+    final now = DateTime.now();
+    final first = _clicked;
+    _clicked = null;
+    if (keyboard.isShiftPressed || keyboard.isControlPressed || keyboard.isMetaPressed) return _tap(e);
+    if (first != null && first.$1 == e.path && now.difference(first.$2) < kDoubleTapTimeout) {
+      e.isDirectory ? _open(e) : widget.onTransfer([e]);
+      return;
+    }
+    _clicked = (e.path, now);
+    _tap(e);
   }
 
   void _tap(FileEntry e) {
@@ -1424,14 +1447,24 @@ class FilePaneState extends ConsumerState<FilePane> {
     ),
   );
 
+  /// How many are selected, and how much the files among them take. What
+  /// folders hold is not known here, so with only folders nothing is said.
+  static String _selectionText(List<FileEntry> selected) {
+    final files = selected.where((e) => !e.isDirectory);
+    final count = '${formatCount(selected.length)} selected';
+    if (files.isEmpty) return count;
+    final size = formatBytes(files.fold<int>(0, (s, e) => s + (e.size ?? 0)));
+    return files.length == selected.length ? '$count, $size' : '$count, $size in files';
+  }
+
   /// What stands in place of the list, or null when there is one to show.
   Widget? _placeholder(BuildContext context, List<FileEntry> visible) {
     final src = widget.source;
     if (src == null) {
-      return const EmptyState(
+      return EmptyState(
         icon: LucideIcons.cloudOff,
         title: 'Not connected',
-        message: 'Choose a server above to browse its files.',
+        message: widget.whenNotConnected ?? 'Choose a server above to browse its files.',
       );
     }
     if (_error case final error? when _entries.isEmpty) {
@@ -1491,8 +1524,7 @@ class FilePaneState extends ConsumerState<FilePane> {
       onTap: () => _tap(e),
       excludeSemantics: true,
       child: GestureDetector(
-        onTap: () => _tap(e),
-        onDoubleTap: () => e.isDirectory ? _open(e) : widget.onTransfer([e]),
+        onTap: () => _click(e),
         child: Container(
           padding: EdgeInsets.only(left: sel ? Space.md - selectedEdge : Space.md, right: Space.md),
           decoration: fileRowDecoration(context, selected: sel, rest: odd ? cs.muted.withValues(alpha: 0.18) : null),
@@ -1541,7 +1573,7 @@ class FilePaneState extends ConsumerState<FilePane> {
                 const SizedBox(width: Space.md),
                 Flexible(
                   child: Text(
-                    '${selected.length} selected, ${formatBytes(selected.fold<int>(0, (s, e) => s + (e.size ?? 0)))}',
+                    _selectionText(selected),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: fileFigures,

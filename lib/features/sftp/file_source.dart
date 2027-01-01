@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/foundation.dart';
@@ -111,8 +113,8 @@ abstract interface class FileSource {
   Future<void> createFile(String path);
 
   /// The first [limit] bytes of a file, links followed. Refuses folders,
-  /// devices and pipes.
-  Future<Uint8List> read(String path, {required int limit});
+  /// devices and pipes. A cancelled read ends after the megabyte it is at.
+  Future<Uint8List> read(String path, {required int limit, SizeCancellation? cancel});
   Future<void> rename(String from, String to);
   Future<void> delete(FileEntry entry);
 
@@ -148,6 +150,21 @@ Future<String> resolveTypedPath(FileSource source, String? dir, String typed) as
 void _ensureReadable(FileEntry e) {
   if (e.isDirectory) throw AppException(FailureKind.validation, '${e.name} is a folder.');
   if (e.isSpecial) throw AppException(FailureKind.unsupported, '${e.name} is a device, pipe or socket, not a file.');
+}
+
+Future<Uint8List> _inParts(
+  int limit,
+  SizeCancellation? cancel,
+  Future<Uint8List> Function(int offset, int length) read,
+) async {
+  final out = BytesBuilder(copy: false);
+  while (out.length < limit) {
+    if (cancel?.isCancelled ?? false) throw AppException(FailureKind.cancelled, 'Reading was cancelled.');
+    final part = await read(out.length, min(1 << 20, limit - out.length));
+    if (part.isEmpty) break;
+    out.add(part);
+  }
+  return out.takeBytes();
 }
 
 class LocalFileSource implements FileSource {
@@ -274,15 +291,16 @@ class LocalFileSource implements FileSource {
   });
 
   @override
-  Future<Uint8List> read(String path, {required int limit}) => _wrap('Reading ${p.basename(path)}', () async {
-    _ensureReadable(await stat(path));
-    final file = await File(path).open();
-    try {
-      return await file.read(limit);
-    } finally {
-      await file.close();
-    }
-  });
+  Future<Uint8List> read(String path, {required int limit, SizeCancellation? cancel}) =>
+      _wrap('Reading ${p.basename(path)}', () async {
+        _ensureReadable(await stat(path));
+        final file = await File(path).open();
+        try {
+          return await _inParts(limit, cancel, (_, n) => file.read(n));
+        } finally {
+          await file.close();
+        }
+      });
 
   @override
   Future<void> rename(String from, String to) async {
@@ -502,15 +520,16 @@ class RemoteFileSource implements FileSource {
   });
 
   @override
-  Future<Uint8List> read(String path, {required int limit}) => _wrap('Reading ${posix.basename(path)}', () async {
-    _ensureReadable(await stat(path));
-    final file = await fs.client.open(path);
-    try {
-      return await file.readBytes(length: limit);
-    } finally {
-      await file.close();
-    }
-  });
+  Future<Uint8List> read(String path, {required int limit, SizeCancellation? cancel}) =>
+      _wrap('Reading ${posix.basename(path)}', () async {
+        _ensureReadable(await stat(path));
+        final file = await fs.client.open(path);
+        try {
+          return await _inParts(limit, cancel, (at, n) => file.readBytes(offset: at, length: n));
+        } finally {
+          await file.close();
+        }
+      });
 
   @override
   Future<void> rename(String from, String to) async {

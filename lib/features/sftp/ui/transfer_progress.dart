@@ -135,7 +135,8 @@ class _BarPainter extends CustomPainter {
       case TransferBarStyle.empty:
         canvas.drawRect(Offset.zero & size, paint);
       case TransferBarStyle.blocks:
-        for (var x = 0.0; x < end; x += 11) {
+        // A last block of a pixel or two would look like a scratch.
+        for (var x = 0.0; x == 0 || end - x >= 4; x += 11) {
           canvas.drawRect(Rect.fromLTWH(x, 0, 8, size.height), paint);
         }
       case TransferBarStyle.stripes:

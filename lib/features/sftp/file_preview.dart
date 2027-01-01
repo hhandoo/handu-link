@@ -6,6 +6,7 @@ import '../../core/errors/app_exception.dart';
 import '../../core/utilities/format.dart';
 import 'file_source.dart';
 import 'file_sort.dart';
+import 'folder_walk.dart';
 
 /// What a preview of a file shows.
 sealed class FilePreview {
@@ -53,7 +54,7 @@ abstract final class PreviewLimits {
 const _imageTypes = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp'};
 
 /// Reads enough of the file at [path] to preview it, and no more.
-Future<FilePreview> loadPreview(FileSource source, FileEntry entry) async {
+Future<FilePreview> loadPreview(FileSource source, FileEntry entry, {SizeCancellation? cancel}) async {
   if (_imageTypes.contains(fileType(entry))) {
     // The size of what is there now; for a link, of its target.
     final size = (await source.stat(entry.path)).size;
@@ -63,7 +64,7 @@ Future<FilePreview> loadPreview(FileSource source, FileEntry entry) async {
         'transfer it to open it.',
       );
     }
-    final bytes = await source.read(entry.path, limit: PreviewLimits.imageBytes + 1);
+    final bytes = await source.read(entry.path, limit: PreviewLimits.imageBytes + 1, cancel: cancel);
     if (bytes.length > PreviewLimits.imageBytes) return const NoPreview('This picture is too large to show here.');
     final image = await _decode(bytes);
     if (image != null) return image;
@@ -73,7 +74,7 @@ Future<FilePreview> loadPreview(FileSource source, FileEntry entry) async {
       cut: bytes.length > PreviewLimits.text,
     );
   }
-  final bytes = await source.read(entry.path, limit: PreviewLimits.text + 1);
+  final bytes = await source.read(entry.path, limit: PreviewLimits.text + 1, cancel: cancel);
   final cut = bytes.length > PreviewLimits.text;
   return textPreview(cut ? Uint8List.sublistView(bytes, 0, PreviewLimits.text) : bytes, cut: cut);
 }

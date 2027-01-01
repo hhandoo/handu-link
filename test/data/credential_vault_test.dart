@@ -101,4 +101,25 @@ void main() {
     await env.vault.deleteKey(key.id);
     expect(env.secrets.debugValues, isEmpty);
   });
+
+  test('a password is what it was when the record that uses it cannot be saved', () async {
+    Future<void> failing(String? existingId) => env.vault.withPassword<void>(
+      existingId: existingId,
+      label: 'other name',
+      password: 'typed now',
+      save: (saved) async {
+        expect(await env.vault.readPassword(saved.id), 'typed now');
+        throw StateError('disk full');
+      },
+    );
+
+    await expectLater(failing(null), throwsStateError);
+    expect(await env.credentials.getAll(), isEmpty);
+    expect(env.secrets.debugValues, isEmpty);
+
+    final shared = await env.vault.savePassword(label: 'ops', password: 'in use elsewhere');
+    await expectLater(failing(shared.id), throwsStateError);
+    expect(await env.vault.readPassword(shared.id), 'in use elsewhere');
+    expect((await env.credentials.getById(shared.id))!.label, 'ops');
+  });
 }

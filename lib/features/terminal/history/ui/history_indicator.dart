@@ -8,6 +8,7 @@ import '../../../../app/providers.dart';
 import '../../../../app/theme/app_theme.dart';
 import '../../../../core/platform/platform_info.dart';
 import '../../../../shared/dialogs/app_dialogs.dart';
+import '../../../../shared/widgets/common.dart';
 import '../../terminal_session.dart';
 import '../history_providers.dart';
 import 'history_search_dialog.dart';
@@ -96,8 +97,8 @@ class HistoryIndicator extends ConsumerWidget {
     // A quiet labelled button: the word says the state, the colour only
     // repeats it. Recording and paused are tinted; off stays muted.
     final textColor = state == HistoryState.off ? color : StatusColors.text(color, theme.brightness);
-    return Tooltip(
-      tooltip: (_) => TooltipContainer(child: Text(tip)),
+    return ButtonTooltip(
+      text: tip,
       child: Semantics(
         button: true,
         label: 'Command history: $label',

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
 
 import '../../domain/entities/entities.dart';
@@ -91,17 +92,27 @@ class DriftTransferRepository implements TransferRepository {
   }
 
   @override
-  Future<void> addFiles(String transferId, Iterable<TransferFile> files) => _db.batch(
-    (b) => b.insertAll(_db.transferFiles, [
-      for (final f in files)
-        _fileCompanion(f).copyWith(
-          transferId: Value(transferId),
-          seq: Value(f.seq),
-          path: Value(f.path),
-          isDirectory: Value(f.isDirectory),
-        ),
-    ]),
-  );
+  Future<void> addFiles(String transferId, Iterable<TransferFile> files) {
+    // The caller's list may change while this waits.
+    final all = files.toList();
+    return _db.transaction(() async {
+      // In parts: preparing a folder of 50,000 files at once stops the app for
+      // a moment that is seen.
+      for (final part in all.slices(1000)) {
+        await _db.batch(
+          (b) => b.insertAll(_db.transferFiles, [
+            for (final f in part)
+              _fileCompanion(f).copyWith(
+                transferId: Value(transferId),
+                seq: Value(f.seq),
+                path: Value(f.path),
+                isDirectory: Value(f.isDirectory),
+              ),
+          ]),
+        );
+      }
+    });
+  }
 
   @override
   Future<void> clearFiles(String transferId) =>

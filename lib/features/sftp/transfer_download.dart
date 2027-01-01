@@ -173,6 +173,11 @@ class DownloadJob extends TransferJob {
     final wasThere = dir.replaces && await Directory(localDir).exists();
     final found = <TransferFile>[], below = <TransferFile>[];
     for (final e in entries) {
+      // Tens of thousands in one go would hold up the whole app.
+      if (found.length % 500 == 499) {
+        await Future<void>.delayed(Duration.zero);
+        run.check();
+      }
       final f = TransferFile(
         seq: task.files.length + found.length,
         path: dir.path.isEmpty ? e.name : '${dir.path}/${e.name}',
@@ -460,7 +465,9 @@ class DownloadJob extends TransferJob {
     if (f.status == TransferFileStatus.finishing && type == FileSystemEntityType.notFound) {
       // Stopped between putting it in place and noting that.
       final there = await FileStat.stat(target);
-      if (there.type == FileSystemEntityType.file && there.size == f.size) {
+      if (there.type == FileSystemEntityType.file &&
+          there.size == f.size &&
+          await _isTheCopy(f, target, there, sameSource: sameSource)) {
         setBytes(f, f.size);
         finished(f, TransferVerification.size);
         return null;
@@ -473,10 +480,12 @@ class DownloadJob extends TransferJob {
       return await _begin(f, st) ? 0 : null;
     }
     final length = await File(path).length();
+    // The user's own file, which may have been added to meanwhile.
+    if (f.appendFrom != null && length > f.size) throw _notTheBeginning(target);
     // What was forced to disk is the second choice: after a power cut the
     // end of the file may hold anything.
     final whole = await _wholeUntil(path, f.synced, length > f.size ? f.size : length);
-    for (final at in {whole, if (f.synced > 0) f.synced}) {
+    for (final at in {whole, if (f.synced > 0 && f.appendFrom == null) f.synced}) {
       if (at > length || !await _matches(f, path, at)) continue;
       setBytes(f, at);
       if (f.synced > at) f.synced = at;
@@ -484,14 +493,21 @@ class DownloadJob extends TransferJob {
       if (at > 0) host.continued(task);
       return at;
     }
-    if (f.appendFrom != null) {
-      throw TransferFailure(
-        TransferFailureKind.damagedPartial,
-        '"${p.basename(target)}" is no longer the beginning of the file on the server.',
-      );
-    }
+    if (f.appendFrom != null) throw _notTheBeginning(target);
     addNote('The partial file did not match the one on the server, so copying began again.');
     return await _begin(f, st) ? f.transferred : null;
+  }
+
+  TransferFailure _notTheBeginning(String target) => TransferFailure(
+    TransferFailureKind.damagedPartial,
+    '"${p.basename(target)}" is no longer the beginning of the file on the server.',
+  );
+
+  /// Whether the file at [target], which has the size of [f], is its finished
+  /// copy, and not the one that was to be replaced.
+  Future<bool> _isTheCopy(TransferFile f, String target, FileStat there, {required bool sameSource}) async {
+    if (sameSource) return _matches(f, target, f.size, alsoStart: true);
+    return !f.replaces || (options.preserveTimestamps && epochSeconds(there.modified) == f.modified);
   }
 
   /// How far the file at [path] is whole between [from], what was forced to
@@ -684,8 +700,16 @@ class DownloadJob extends TransferJob {
         final base = f.appendFrom;
         if (base != null) {
           // Continued a file that was there: give it back as it was.
+          if (f.status == TransferFileStatus.conflict) continue;
           final file = File(target);
-          if (f.status == TransferFileStatus.conflict || await file.length() <= base) continue;
+          if (await FileSystemEntity.type(target, followLinks: false) != FileSystemEntityType.file) continue;
+          final length = await file.length();
+          if (length <= base) continue;
+          if (length != f.transferred) {
+            // Another file, or one somebody has added to.
+            transferLog.event('Left a file that has changed since it was continued', {'length': length});
+            continue;
+          }
           final raf = await file.open(mode: FileMode.append);
           try {
             await raf.truncate(base);

@@ -145,17 +145,34 @@ class CredentialVault {
     required String label,
     String username = '',
     String? password,
+  }) => withPassword(
+    existingId: existingId,
+    label: label,
+    username: username,
+    password: password,
+    save: (saved) async => saved,
+  );
+
+  /// Saves a password together with the record that uses it: when [save]
+  /// fails, the password is what it was, or gone again if it was new. Other
+  /// servers may share it, and a changed password would lock them out while
+  /// the user is told that nothing was saved.
+  Future<T> withPassword<T>({
+    String? existingId,
+    required String label,
+    String username = '',
+    String? password,
+    required Future<T> Function(CredentialMetadata saved) save,
   }) async {
     final now = DateTime.now();
     final existing = existingId == null ? null : await credentials.getById(existingId);
-    if (existing == null && (password == null || password.isEmpty)) {
+    final changed = password != null && password.isNotEmpty;
+    if (existing == null && !changed) {
       throw AppException(FailureKind.validation, 'A password is required.');
     }
     final id = existing?.id ?? _uuid.v4();
     final ref = passwordRef(id);
-    if (password != null && password.isNotEmpty) {
-      await secrets.write(ref, password);
-    }
+    final before = existing == null || !changed ? null : await _secretBefore(ref);
     final meta = existing != null && existing.secretRef == ref
         ? existing.copyWith(label: label, username: username, updatedAt: now)
         : CredentialMetadata(
@@ -167,9 +184,17 @@ class CredentialVault {
             updatedAt: now,
             lastUsedAt: existing?.lastUsedAt,
           );
-    await credentials.upsert(meta);
+    final T result;
+    try {
+      if (changed) await secrets.write(ref, password);
+      await credentials.upsert(meta);
+      result = await save(meta);
+    } on Object {
+      await _quietly(() => existing == null ? credentials.delete(id) : credentials.upsert(existing));
+      if (changed) await _quietly(() => before == null ? secrets.delete(ref) : secrets.write(ref, before));
+      rethrow;
+    }
     _log.event('Password credential saved', {'credentialId': id});
-    final changed = password != null && password.isNotEmpty;
     await _record(
       existing == null ? 'credential_added' : 'credential_updated',
       existing == null
@@ -177,7 +202,26 @@ class CredentialVault {
           : 'Updated the password "${meta.label}"${changed ? ' (new password)' : ''}',
       secret: password,
     );
-    return meta;
+    return result;
+  }
+
+  /// The secret to put back should saving fail. One that cannot be read must
+  /// not stop the user from setting a new one.
+  Future<String?> _secretBefore(String ref) async {
+    try {
+      return await secrets.read(ref);
+    } on AppException catch (e) {
+      _log.warn('Could not read the password that is replaced', error: e.message);
+      return null;
+    }
+  }
+
+  Future<void> _quietly(Future<void> Function() undo) async {
+    try {
+      await undo();
+    } on Object catch (e) {
+      _log.warn('Could not undo a change of a password', error: e is AppException ? e.message : e.runtimeType);
+    }
   }
 
   Future<String?> readPassword(String credentialId) async {

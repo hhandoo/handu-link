@@ -190,7 +190,8 @@ extension TransferTexts on TransferTask {
         };
       case TransferStatus.paused:
         if (phase == TransferPhase.needsDecision) return error ?? phase.label;
-        return amount.isEmpty ? 'Paused' : 'Paused at $amount';
+        final paused = amount.isEmpty ? 'Paused' : 'Paused at $amount';
+        return error == null ? paused : '$paused. ${_sentence(error!)}';
       case TransferStatus.interrupted:
         return _interruptedText(at, now ?? DateTime.now());
       case TransferStatus.completed:
