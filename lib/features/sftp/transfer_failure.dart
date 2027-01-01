@@ -41,6 +41,7 @@ class TransferFailure implements Exception {
     TransferFailureKind.permissionDenied: 'Check the permissions, or sign in with another account.',
     TransferFailureKind.noSpace: 'Free some space, then retry: what has arrived is kept.',
     TransferFailureKind.sourceChanged: 'Restart to copy the new version from the beginning.',
+    TransferFailureKind.destinationChanged: 'Nothing there was changed. Compare the folders again to decide.',
     TransferFailureKind.damagedPartial: 'Restart to copy it from the beginning.',
     TransferFailureKind.checksumMismatch: 'Restart to copy it again. The destination was not changed.',
     TransferFailureKind.exists: 'Choose whether to replace it, keep both or skip it.',

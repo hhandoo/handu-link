@@ -93,6 +93,18 @@ class DownloadJob extends TransferJob {
     }
   }
 
+  @override
+  Future<TransferExpectation?> destinationNow(TransferFile f) async {
+    final path = _target(f);
+    return switch (await FileSystemEntity.type(path, followLinks: false)) {
+      FileSystemEntityType.notFound => const TransferExpectation.nothing(),
+      FileSystemEntityType.file => switch (await FileStat.stat(path)) {
+        final st => TransferExpectation.file(size: st.size, modified: epochSeconds(st.modified)),
+      },
+      _ => null,
+    };
+  }
+
   Future<void> _decide(TransferFile f, String local, [TransferConflictPolicy? policy]) async {
     final there = await FileStat.stat(local);
     await decide(
@@ -660,6 +672,7 @@ class DownloadJob extends TransferJob {
       await _stored(f);
       final placed = await oneAtATime(() async {
         await _refuseLink(target);
+        await checkDestination(f);
         if (!f.replaces && await host.localExists(target)) {
           _taken(f);
           return false;

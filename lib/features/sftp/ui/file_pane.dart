@@ -32,6 +32,7 @@ import 'file_rows.dart';
 import 'file_search_dialog.dart';
 import 'path_bar.dart';
 import 'permissions_dialog.dart';
+import 'transfer_conflicts.dart' show thisDevice;
 
 export 'file_rows.dart' show fileRowSelectedTint;
 
@@ -83,6 +84,7 @@ class FilePane extends ConsumerStatefulWidget {
     this.initialShowHidden = false,
     this.onShowHiddenChanged,
     this.onOpenTerminal,
+    this.onCompareFile,
   });
 
   /// Whether hidden files show when a new source is opened.
@@ -93,6 +95,9 @@ class FilePane extends ConsumerStatefulWidget {
 
   /// Opens a terminal in a folder of this source; null where there is none.
   final Future<void> Function(String dir)? onOpenTerminal;
+
+  /// Compares a file with one in the other pane; null where there is none.
+  final Future<void> Function(FileEntry entry)? onCompareFile;
 
   /// "Local" or "Remote".
   final String title;
@@ -989,7 +994,15 @@ class FilePaneState extends ConsumerState<FilePane> {
           _item(LucideIcons.squareTerminal, 'Open terminal here', () => _terminalIn(one.path)),
         _item(LucideIcons.sigma, 'Calculate folder size', () => _showSize(one)),
       ],
-      if (one != null && _canPreview(one)) _item(LucideIcons.eye, 'Preview', () => _preview(one)),
+      if (one != null && _canPreview(one)) ...[
+        _item(LucideIcons.eye, 'Preview', () => _preview(one)),
+        if (widget.onCompareFile case final compare?)
+          _item(
+            LucideIcons.fileDiff,
+            src.isRemote ? 'Compare with $thisDevice…' : 'Compare with the server…',
+            () => unawaited(compare(one)),
+          ),
+      ],
       _item(
         src.isRemote ? LucideIcons.download : LucideIcons.upload,
         widget.transferLabel ?? 'Transfer',

@@ -801,6 +801,8 @@ class TransferQueue extends ChangeNotifier implements TransferHost {
       await loadFiles(task);
     }
     if (restart) {
+      // What is there now is the copy this made.
+      if (wasCompleted) task.options = task.options.withoutExpectation();
       final policy = task.options.conflict;
       if (wasCompleted &&
           !task.isDirectory &&
