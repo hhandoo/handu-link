@@ -680,6 +680,39 @@ void main() {
     expectNoOverflow(tester);
   });
 
+  // The temporary folder alone has a long path on macOS.
+  for (final filter in [false, true]) {
+    testPane('a low pane fits an error with a long path${filter ? ' under the filter' : ''}', phone: true, (
+      tester,
+    ) async {
+      final long = List.filled(12, 'a-long-folder-name').join('-');
+      write('$long/a.txt');
+      Directory(at('$long/locked')).createSync();
+      await pump(
+        tester,
+        size: const Size(640, 220),
+        source: _FixedHome(at(long), userFolder: at(long)),
+      );
+      if (filter) {
+        await tester.tap(find.byTooltipText('More actions').first);
+        await settle(tester);
+        await tester.ensureVisible(find.text('Filter this folder'));
+        await tester.pump();
+        await tester.tap(find.text('Filter this folder'));
+        await settle(tester);
+      }
+      Directory(at('$long/locked')).deleteSync();
+      await tester.tap(find.text('locked'));
+      await settle(tester);
+      expect(find.byType(ErrorPanel), findsOneWidget);
+      expectNoOverflow(tester);
+      // What does not fit can be scrolled to.
+      await tester.ensureVisible(find.text('Retry'));
+      await tester.pump();
+      expect(find.text('Retry').hitTestable(), findsOneWidget);
+    });
+  }
+
   for (final phone in [false, true]) {
     testPane('nothing overflows at large text on ${phone ? 'a phone' : 'a small window'}', phone: phone, (
       tester,

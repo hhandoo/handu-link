@@ -100,6 +100,9 @@ void main() {
     });
 
     testApp('leaving at once leaves the window as it was', (tester) async {
+      // The machine's own window is asked for: on a Mac none is found while
+      // the test says that it is not one.
+      PlatformInfo.debugIsMacOS = null;
       var full = false;
       const channel = MethodChannel('window_manager');
       final messenger = tester.binding.defaultBinaryMessenger;
