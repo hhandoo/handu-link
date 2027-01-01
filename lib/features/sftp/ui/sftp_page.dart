@@ -299,10 +299,11 @@ class _SftpPageState extends ConsumerState<SftpPage> {
     return plan;
   }
 
-  Future<void> _upload(List<FileEntry> entries) async {
-    final s = ref.read(sftpSessionProvider);
+  Future<void> _upload(List<FileEntry> entries) =>
+      _uploadTo(ref.read(sftpSessionProvider), _remoteKey.currentState?.currentDir, entries);
+
+  Future<void> _uploadTo(SftpSessionState s, String? dir, List<FileEntry> entries) async {
     final conn = s.connection;
-    final dir = _remoteKey.currentState?.currentDir;
     if (conn == null || s.source == null || dir == null) return showInfo(context, 'Connect to a server first.');
     // Before waiting: the user may have left the page by the time the names
     // are checked, and the transfer starts all the same.
@@ -354,13 +355,16 @@ class _SftpPageState extends ConsumerState<SftpPage> {
 
   Future<void> _osDrop(List<String> paths, String remoteDir) async {
     if (ref.read(appLockProvider).locked) return;
+    // Where it was dropped, whatever the pane shows once the files were
+    // looked at.
+    final session = ref.read(sftpSessionProvider);
     final entries = <FileEntry>[];
     for (final path in paths) {
       final type = await FileSystemEntity.type(path);
       if (type == FileSystemEntityType.notFound) continue;
       entries.add(FileEntry(name: p.basename(path), path: path, isDirectory: type == FileSystemEntityType.directory));
     }
-    if (entries.isNotEmpty && mounted) await _upload(entries);
+    if (entries.isNotEmpty && mounted) await _uploadTo(session, remoteDir, entries);
   }
 
   @override
