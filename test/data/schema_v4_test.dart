@@ -325,7 +325,8 @@ Future<void> _checkForeignKeys(TestEnv env, DateTime at) async {
   await vault.deleteCredential(groupCred.id);
   await env.keys.delete('fk-k');
   await env.terminalProfiles.delete('fk-tp');
-  await env.connections.delete('fk-jump');
+  await expectLater(env.connections.delete('fk-jump'), throwsA(isA<AppException>()), reason: 'a jump host in use');
+  await env.connections.deleteReassigning('fk-jump', replacementId: null);
   final d = (await env.groupSettings.get('fk-g'))!;
   expect((d.credentialId, d.keyId, d.terminalProfileId, d.jumpHostId, d.username), (null, null, null, null, 'deploy'));
 

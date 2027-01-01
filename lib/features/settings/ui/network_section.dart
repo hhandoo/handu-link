@@ -8,6 +8,7 @@ import '../../../core/platform/platform_info.dart';
 import '../../../core/security/validators.dart';
 import '../../../domain/entities/entities.dart';
 import '../../../shared/dialogs/app_dialogs.dart';
+import '../../../shared/dialogs/delete_route_dialog.dart';
 import '../../../shared/widgets/app_select.dart';
 import '../../../shared/widgets/common.dart';
 import '../../../shared/widgets/responsive.dart';
@@ -44,12 +45,22 @@ class NetworkSection extends ConsumerWidget {
       final others = (ref.read(networkProxiesProvider).value ?? const <NetworkProxy>[])
           .where((p) => p.id != proxy.id)
           .toList();
-      final choice = await showAppDialog<ProxyReplacement>(
+      final choice = await showAppDialog<RouteReplacement>(
         context,
-        (_) => DeleteProxyDialog(proxy: proxy, usage: usage, others: others),
+        (_) => DeleteRouteDialog(
+          title: 'Delete proxy "${proxy.name}"?',
+          confirmLabel: 'Delete proxy',
+          usage: usage,
+          others: {for (final p in others) p.id: '${p.name} (${p.address})'},
+          directLabel: 'No proxy: connect directly',
+          directHelp:
+              'They will connect without a proxy, revealing this computer\'s address to their servers. '
+              'Groups stop setting a proxy.',
+          note: proxy.credentialId == null ? null : 'Its saved password stays under Credentials.',
+        ),
       );
       if (choice == null || !context.mounted) return;
-      replacement = choice.proxyId;
+      replacement = choice.id;
     }
     await guarded(context, () async {
       if (usage.isEmpty) {
@@ -183,80 +194,6 @@ class _ProxyRow extends StatelessWidget {
   );
 }
 
-/// Where the users of a deleted proxy go: [proxyId], or no proxy (null).
-class ProxyReplacement {
-  const ProxyReplacement(this.proxyId);
-  final String? proxyId;
-}
-
-/// Asks where the records that use [proxy] should go before it is deleted:
-/// to another saved proxy, or, only when chosen, to a direct connection.
-class DeleteProxyDialog extends StatefulWidget {
-  const DeleteProxyDialog({super.key, required this.proxy, required this.usage, required this.others});
-  final NetworkProxy proxy;
-  final ProxyUsage usage;
-  final List<NetworkProxy> others;
-
-  @override
-  State<DeleteProxyDialog> createState() => _DeleteProxyDialogState();
-}
-
-class _DeleteProxyDialogState extends State<DeleteProxyDialog> {
-  /// Nothing is chosen at first: the user must pick.
-  static const _direct = '\u0000direct';
-  String? _choice;
-
-  @override
-  Widget build(BuildContext context) {
-    final users = [
-      ...widget.usage.connections.map((n) => 'SSH connection "$n"'),
-      ...widget.usage.sftpServers.map((n) => 'SFTP server "$n"'),
-      ...widget.usage.groups.map((n) => 'group "$n"'),
-    ];
-    return AppDialog(
-      title: 'Delete proxy "${widget.proxy.name}"?',
-      icon: LucideIcons.trash2,
-      actions: [
-        OutlineButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-        DestructiveButton(
-          onPressed: _choice == null
-              ? null
-              : () => Navigator.of(context).pop(ProxyReplacement(_choice == _direct ? null : _choice)),
-          child: const Text('Delete proxy'),
-        ),
-      ],
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('Used by ${users.take(8).join(', ')}${users.length > 8 ? ' and ${users.length - 8} more' : ''}.')
-              .small(),
-          const SizedBox(height: Space.md),
-          LabeledField(
-            label: 'Move them to',
-            help: _choice == _direct
-                ? 'They will connect without a proxy, revealing this computer\'s address to their servers. '
-                      'Groups stop setting a proxy.'
-                : null,
-            child: AppSelect<String>(
-              value: _choice,
-              placeholder: 'Choose…',
-              options: [...widget.others.map((p) => p.id), _direct],
-              label: (id) => id == _direct
-                  ? 'No proxy: connect directly'
-                  : widget.others.where((p) => p.id == id).map((p) => '${p.name} (${p.address})').firstOrNull ?? id,
-              onChanged: (v) => setState(() => _choice = v),
-            ),
-          ),
-          if (widget.proxy.credentialId != null) ...[
-            const SizedBox(height: Space.sm),
-            const Text('Its saved password stays under Credentials.').xSmall().muted(),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
 /// Add or edit a proxy. Returns the saved proxy.
 Future<NetworkProxy?> showProxyEditor(BuildContext context, {NetworkProxy? existing}) =>
     showAppDialog<NetworkProxy>(context, (_) => ProxyEditor(existing: existing), dismissible: false);
@@ -320,21 +257,8 @@ class _ProxyEditorState extends ConsumerState<ProxyEditor> {
       final host = _host.text.trim();
       final name = _name.text.trim().isEmpty ? host : _name.text.trim();
       final user = _user.text.trim();
-      var credentialId = _forgetPassword || user.isEmpty ? null : widget.existing?.credentialId;
-      if (_password.text.isNotEmpty) {
-        final credentials = ref.read(credentialsProvider).value ?? const [];
-        final shared = credentials.where((c) => c.id == credentialId).firstOrNull;
-        final saved = await ref
-            .read(credentialVaultProvider)
-            .savePassword(
-              existingId: credentialId,
-              label: shared?.label ?? 'Proxy: $name',
-              username: shared?.username ?? user,
-              password: _password.text,
-            );
-        credentialId = saved.id;
-      }
-      final proxy = NetworkProxy(
+      final credentialId = _forgetPassword || user.isEmpty ? null : widget.existing?.credentialId;
+      NetworkProxy proxyWith(String? credentialId) => NetworkProxy(
         id: widget.existing?.id ?? const Uuid().v4(),
         name: name,
         type: _type,
@@ -346,7 +270,23 @@ class _ProxyEditorState extends ConsumerState<ProxyEditor> {
         createdAt: widget.existing?.createdAt ?? now,
         updatedAt: now,
       );
-      await ref.read(networkProxyRepositoryProvider).upsert(proxy);
+      final repository = ref.read(networkProxyRepositoryProvider);
+      var proxy = proxyWith(credentialId);
+      if (_password.text.isNotEmpty) {
+        final credentials = ref.read(credentialsProvider).value ?? const [];
+        final shared = credentials.where((c) => c.id == credentialId).firstOrNull;
+        await ref
+            .read(credentialVaultProvider)
+            .withPassword(
+              existingId: credentialId,
+              label: shared?.label ?? 'Proxy: $name',
+              username: shared?.username ?? user,
+              password: _password.text,
+              save: (saved) => repository.upsert(proxy = proxyWith(saved.id)),
+            );
+      } else {
+        await repository.upsert(proxy);
+      }
       await ref
           .read(activityRecorderProvider)
           .record(

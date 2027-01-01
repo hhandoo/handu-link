@@ -145,17 +145,34 @@ class CredentialVault {
     required String label,
     String username = '',
     String? password,
+  }) => withPassword(
+    existingId: existingId,
+    label: label,
+    username: username,
+    password: password,
+    save: (saved) async => saved,
+  );
+
+  /// Saves a password together with the record that uses it: when [save]
+  /// fails, the password is what it was, or gone again if it was new. Other
+  /// servers may share it, and a changed password would lock them out while
+  /// the user is told that nothing was saved.
+  Future<T> withPassword<T>({
+    String? existingId,
+    required String label,
+    String username = '',
+    String? password,
+    required Future<T> Function(CredentialMetadata saved) save,
   }) async {
     final now = DateTime.now();
     final existing = existingId == null ? null : await credentials.getById(existingId);
-    if (existing == null && (password == null || password.isEmpty)) {
+    final changed = password != null && password.isNotEmpty;
+    if (existing == null && !changed) {
       throw AppException(FailureKind.validation, 'A password is required.');
     }
     final id = existing?.id ?? _uuid.v4();
     final ref = passwordRef(id);
-    if (password != null && password.isNotEmpty) {
-      await secrets.write(ref, password);
-    }
+    final before = existing == null || !changed ? null : await _secretBefore(ref);
     final meta = existing != null && existing.secretRef == ref
         ? existing.copyWith(label: label, username: username, updatedAt: now)
         : CredentialMetadata(
@@ -167,9 +184,17 @@ class CredentialVault {
             updatedAt: now,
             lastUsedAt: existing?.lastUsedAt,
           );
-    await credentials.upsert(meta);
+    final T result;
+    try {
+      if (changed) await secrets.write(ref, password);
+      await credentials.upsert(meta);
+      result = await save(meta);
+    } on Object {
+      await _quietly(() => existing == null ? credentials.delete(id) : credentials.upsert(existing));
+      if (changed) await _quietly(() => before == null ? secrets.delete(ref) : secrets.write(ref, before));
+      rethrow;
+    }
     _log.event('Password credential saved', {'credentialId': id});
-    final changed = password != null && password.isNotEmpty;
     await _record(
       existing == null ? 'credential_added' : 'credential_updated',
       existing == null
@@ -177,7 +202,26 @@ class CredentialVault {
           : 'Updated the password "${meta.label}"${changed ? ' (new password)' : ''}',
       secret: password,
     );
-    return meta;
+    return result;
+  }
+
+  /// The secret to put back should saving fail. One that cannot be read must
+  /// not stop the user from setting a new one.
+  Future<String?> _secretBefore(String ref) async {
+    try {
+      return await secrets.read(ref);
+    } on AppException catch (e) {
+      _log.warn('Could not read the password that is replaced', error: e.message);
+      return null;
+    }
+  }
+
+  Future<void> _quietly(Future<void> Function() undo) async {
+    try {
+      await undo();
+    } on Object catch (e) {
+      _log.warn('Could not undo a change of a password', error: e is AppException ? e.message : e.runtimeType);
+    }
   }
 
   Future<String?> readPassword(String credentialId) async {
@@ -449,8 +493,11 @@ class CredentialVault {
     final meta = await keys.getById(keyId);
     if (meta == null) return;
     await keys.delete(keyId);
-    if (meta.privateKeyRef != noPrivateKeyRef(meta.id)) await secrets.delete(privateKeyRef(meta.id));
-    if (meta.passphraseRef != null) await secrets.delete(passphraseRef(meta.id));
+    if (meta.privateKeyRef != noPrivateKeyRef(meta.id)) {
+      await secrets.delete(privateKeyRef(meta.id));
+      // Whether or not the row names it: an older import could leave one.
+      await secrets.delete(passphraseRef(meta.id));
+    }
     _log.event('SSH key deleted', {'keyId': keyId});
     await _record('key_deleted', 'Deleted the SSH key "${meta.label}"', details: {'fingerprint': meta.fingerprint});
   }
@@ -486,6 +533,44 @@ class CredentialVault {
     return [for (final v in vars) v.secret ? v.copyWith(value: '') : v];
   }
 
+  /// [saveEnvVars] together with the record that holds the variables:
+  /// [save] gets the list to store. The secrets of variables that are gone
+  /// are deleted only once it succeeded; when it fails, those written here
+  /// are put back as they were, so the saved record still fits its secrets.
+  Future<T> withEnvVars<T>(
+    SecretScope scope,
+    List<ConnectionEnvVar> vars, {
+    required List<ConnectionEnvVar> previous,
+    required Future<T> Function(List<ConnectionEnvVar> stored) save,
+  }) async {
+    final before = {
+      for (final v in vars)
+        if (v.secret && v.value.isNotEmpty && ConnectionEnvVar.isValidId(v.id)) v.id: await readEnvSecret(scope, v.id),
+    };
+    final T result;
+    try {
+      result = await save(await saveEnvVars(scope, vars));
+    } on Object {
+      for (final MapEntry(key: id, value: old) in before.entries) {
+        try {
+          await (old == null ? secrets.delete(scope.envRef(id)) : secrets.write(scope.envRef(id), old));
+        } on Object catch (e) {
+          _log.warn('Could not put a secret variable back', error: e is AppException ? e.message : e.runtimeType);
+        }
+      }
+      rethrow;
+    }
+    final kept = {
+      for (final v in vars)
+        if (v.secret) v.id,
+    };
+    await _forgetQuietly(scope, [
+      for (final v in previous)
+        if (!kept.contains(v.id)) v,
+    ], all: false);
+    return result;
+  }
+
   /// The saved value of the secret variable [varId], or null.
   Future<String?> readEnvSecret(SecretScope scope, String varId) => secrets.read(scope.envRef(varId));
 
@@ -508,11 +593,19 @@ class CredentialVault {
   ///
   /// When the credential store cannot be reached the row is still deleted;
   /// the secrets left behind are named after an id nothing uses any more.
-  Future<void> deleteConnection(String id) async {
+  ///
+  /// One that is a jump host is deleted only with [reassign], which says
+  /// where the records reached through it go (see
+  /// [ConnectionRepository.deleteReassigning]).
+  Future<void> deleteConnection(String id, {({String? replacementId})? reassign}) async {
     final repo = connections;
     if (repo == null) throw StateError('CredentialVault.deleteConnection needs the connection repository');
     final saved = await repo.getById(id);
-    await repo.delete(id);
+    if (reassign == null) {
+      await repo.delete(id);
+    } else {
+      await repo.deleteReassigning(id, replacementId: reassign.replacementId);
+    }
     // A record whose id cannot name secrets has none to forget.
     if (SecretScope.isUsableId(id)) await _forgetQuietly(SecretScope.connection(id), saved?.envVars ?? const []);
   }
@@ -526,17 +619,18 @@ class CredentialVault {
     if (SecretScope.isUsableId(id)) await _forgetQuietly(SecretScope.group(id), const []);
   }
 
-  /// Deletes the secrets of [known] one by one, then anything else under the
-  /// scope's prefix. Failures are logged, not thrown: the record is gone.
-  Future<void> _forgetQuietly(SecretScope scope, List<ConnectionEnvVar> known) async {
+  /// Deletes the secrets of [known] one by one, then ([all]) anything else
+  /// under the scope's prefix. Failures are logged, not thrown: the record
+  /// that used them is gone or saved without them.
+  Future<void> _forgetQuietly(SecretScope scope, List<ConnectionEnvVar> known, {bool all = true}) async {
     try {
       for (final v in known) {
         if (v.secret && ConnectionEnvVar.isValidId(v.id)) await secrets.delete(scope.envRef(v.id));
       }
-      await forgetScope(scope);
+      if (all) await forgetScope(scope);
     } on Object catch (e) {
       _log.warn(
-        'Could not delete the saved secrets of a deleted ${scope.kind}',
+        'Could not delete saved secrets no ${scope.kind} uses any more',
         error: e is AppException ? e.message : e.runtimeType,
       );
     }

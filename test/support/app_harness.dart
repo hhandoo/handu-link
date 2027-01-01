@@ -13,6 +13,7 @@ import 'package:handu_link/app/app.dart';
 import 'package:handu_link/app/providers.dart';
 import 'package:handu_link/app/router.dart';
 import 'package:handu_link/domain/entities/entities.dart';
+import 'package:handu_link/domain/interfaces/secret_store.dart';
 import 'package:handu_link/features/ssh/ui/dialog_ssh_interaction.dart';
 import 'package:handu_link/features/terminal/workspace_controller.dart';
 import 'package:handu_link/shared/dialogs/app_dialogs.dart' show ToastDurations;
@@ -204,6 +205,7 @@ Future<TestEnv> pumpApp(
   Future<void> Function(TestEnv env)? before,
   List<Override> overrides = const [],
   ReleaseSource releases = const NoReleases(),
+  SecretStore? secrets,
 }) async {
   tester.view.physicalSize = size * pixelRatio;
   tester.view.devicePixelRatio = pixelRatio;
@@ -221,7 +223,7 @@ Future<TestEnv> pumpApp(
     ProviderScope(
       overrides: [
         databaseProvider.overrideWithValue(env.db),
-        secretStoreProvider.overrideWithValue(env.secrets),
+        secretStoreProvider.overrideWithValue(secrets ?? env.secrets),
         initialSettingsProvider.overrideWithValue(settings),
         sshInteractionProvider.overrideWithValue(DialogSshInteraction(rootNavigatorKey)),
         startupInfoProvider.overrideWithValue(const StartupInfo(databasePath: '/tmp/x.sqlite', version: '1.0.0')),
@@ -274,4 +276,13 @@ void expectNoOverflow(WidgetTester tester, {String? reason}) {
 
   visit(tester.binding.rootElement!.renderObject!);
   expect(problems, isEmpty, reason: reason);
+}
+
+/// Waits, in real time, until [done]: checking a passphrase takes as long as
+/// the machine needs, much longer when it is busy.
+Future<void> waitFor(WidgetTester tester, bool Function() done) async {
+  for (var i = 0; i < 300 && !done(); i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pump();
+  }
 }

@@ -126,13 +126,11 @@ void main() {
     final workflow = _load('build-check.yml');
     final jobs = _jobs(workflow);
 
-    test('runs only when started by hand, with an optional ref', () {
+    test('runs only when started by hand, and takes no input', () {
       final triggers = _triggers(workflow);
       expect(triggers.keys, ['workflow_dispatch']);
-      final inputs = (triggers['workflow_dispatch']! as YamlMap)['inputs'] as YamlMap;
-      expect(inputs.keys, ['ref']);
-      expect((inputs['ref'] as YamlMap)['required'], isFalse);
-      expect((inputs['ref'] as YamlMap)['type'], 'string');
+      expect(triggers['workflow_dispatch'], isNull);
+      expect(text, isNot(contains('inputs.')));
     });
 
     test('can only read the repository, and uses no secret or environment', () {
@@ -229,24 +227,20 @@ void main() {
       expect(jobs['build-linux']!['container'], (_jobs(_load('ci.yml'))['build-linux']!)['container']);
     });
 
-    test('checks out the chosen ref without keeping the token', () {
+    // Code from another ref in a run on main could fill main's cache, which
+    // the signed release builds read.
+    test('checks out only the branch it runs on, without keeping the token', () {
       var checkouts = 0;
       for (final job in jobs.entries) {
         for (final step in _steps(job.value)) {
           if (!(step['uses'] as String? ?? '').startsWith('actions/checkout@')) continue;
           checkouts++;
           final settings = step['with'] as YamlMap;
-          expect(settings['ref'], r'${{ inputs.ref }}', reason: job.key);
+          expect(settings.keys, ['persist-credentials'], reason: job.key);
           expect(settings['persist-credentials'], isFalse, reason: job.key);
         }
       }
       expect(checkouts, jobs.length);
-      // The input reaches no shell script, where it could inject commands.
-      for (final job in jobs.values) {
-        for (final step in _steps(job)) {
-          expect(step['run'] as String? ?? '', isNot(contains('inputs.')));
-        }
-      }
     });
 
     test('pins every action to the same commit as the release workflows', () {

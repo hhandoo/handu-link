@@ -33,6 +33,26 @@ Map<String, String> _decodeMap(String raw) {
   }
 }
 
+/// The names of the records that use a proxy or a jump host.
+Future<RouteUsage> _routeUsage(
+  AppDatabase db,
+  List<ConnectionRow> connections,
+  List<SftpConnectionRow> sftp,
+  List<GroupSettingsRow> settings,
+) async {
+  final groupIds = {for (final s in settings) s.groupId};
+  final groups = groupIds.isEmpty
+      ? const <ConnectionGroupRow>[]
+      : await (db.select(db.connectionGroups)..where((t) => t.id.isIn(groupIds))).get();
+  List<String> sorted(Iterable<String> names) =>
+      names.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  return RouteUsage(
+    connections: sorted(connections.map((r) => r.name)),
+    sftpServers: sorted(sftp.map((r) => r.name)),
+    groups: sorted(groups.map((r) => r.name)),
+  );
+}
+
 // ---------------------------------------------------------------- connections
 
 class DriftConnectionRepository implements ConnectionRepository {
@@ -131,7 +151,59 @@ class DriftConnectionRepository implements ConnectionRepository {
       _db.into(_db.connections).insertOnConflictUpdate(_companion(profile));
 
   @override
-  Future<void> delete(String id) => (_db.delete(_db.connections)..where((t) => t.id.equals(id))).go();
+  Future<void> delete(String id) => _db.transaction(() async {
+    final usage = await jumpHostUsage(id);
+    if (!usage.isEmpty) {
+      throw AppException(
+        FailureKind.validation,
+        'The connection is still the jump host of ${plural(usage.total, 'saved record')}.',
+        hint: 'Choose another jump host for them, or to connect them directly, when deleting it.',
+      );
+    }
+    await _remove(id);
+  });
+
+  Future<void> _remove(String id) => (_db.delete(_db.connections)..where((t) => t.id.equals(id))).go();
+
+  @override
+  Future<void> deleteReassigning(String id, {required String? replacementId}) async {
+    if (replacementId == id) {
+      throw ArgumentError.value(replacementId, 'replacementId', 'is the jump host being deleted');
+    }
+    await _db.transaction(() async {
+      if (replacementId != null) {
+        final replacement = await getById(replacementId);
+        if (replacement == null) throw AppException(FailureKind.notFound, 'The new jump host no longer exists.');
+        if (replacement.jumpHostId == id) {
+          throw AppException(
+            FailureKind.validation,
+            '"${replacement.name}" is itself reached through the connection being deleted.',
+          );
+        }
+      }
+      final now = DateTime.now();
+      await (_db.update(_db.connections)..where((t) => t.jumpHostId.equals(id))).write(
+        ConnectionsCompanion(jumpHostId: Value(replacementId), updatedAt: Value(now)),
+      );
+      await (_db.update(_db.sftpConnections)..where((t) => t.jumpHostId.equals(id))).write(
+        SftpConnectionsCompanion(jumpHostId: Value(replacementId), updatedAt: Value(now)),
+      );
+      // The text stays empty, so a group that loses its jump host still sets
+      // "no jump host" and does not take its parent's.
+      await (_db.update(_db.connectionGroupSettings)..where((t) => t.jumpHostId.equals(id))).write(
+        ConnectionGroupSettingsCompanion(jumpHostId: Value(replacementId)),
+      );
+      await _remove(id);
+    });
+  }
+
+  @override
+  Future<RouteUsage> jumpHostUsage(String id) async {
+    final connections = await (_db.select(_db.connections)..where((t) => t.jumpHostId.equals(id))).get();
+    final sftp = await (_db.select(_db.sftpConnections)..where((t) => t.jumpHostId.equals(id))).get();
+    final settings = await (_db.select(_db.connectionGroupSettings)..where((t) => t.jumpHostId.equals(id))).get();
+    return _routeUsage(_db, connections, sftp, settings);
+  }
 
   @override
   Future<void> setFavorite(String id, bool favorite) => (_db.update(
@@ -762,7 +834,13 @@ class DriftTerminalProfileRepository implements TerminalProfileRepository {
       );
 
   @override
-  Future<void> delete(String id) => (_db.delete(_db.terminalProfiles)..where((t) => t.id.equals(id))).go();
+  Future<void> delete(String id) => _db.transaction(() async {
+    // A group that used it goes on setting a profile, the default one: its
+    // parent group's does not take the place of a deleted one.
+    final used = await (_db.select(_db.connectionGroupSettings)..where((t) => t.terminalProfileId.equals(id))).get();
+    await _TerminalProfileFlags(_db).add([for (final r in used) r.groupId]);
+    await (_db.delete(_db.terminalProfiles)..where((t) => t.id.equals(id))).go();
+  });
 }
 
 // ------------------------------------------------------------------- settings
@@ -1034,31 +1112,47 @@ class DriftNetworkProxyRepository implements NetworkProxyRepository {
   }
 
   @override
-  Future<ProxyUsage> usage(String id) async {
+  Future<RouteUsage> usage(String id) async {
     final connections = await (_db.select(_db.connections)..where((t) => t.proxyId.equals(id))).get();
     final sftp = await (_db.select(_db.sftpConnections)..where((t) => t.proxyId.equals(id))).get();
     final settings = await (_db.select(_db.connectionGroupSettings)..where((t) => t.proxyId.equals(id))).get();
-    final groupIds = {for (final s in settings) s.groupId};
-    final groups = groupIds.isEmpty
-        ? const <ConnectionGroupRow>[]
-        : await (_db.select(_db.connectionGroups)..where((t) => t.id.isIn(groupIds))).get();
-    List<String> sorted(Iterable<String> names) =>
-        names.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-    return ProxyUsage(
-      connections: sorted(connections.map((r) => r.name)),
-      sftpServers: sorted(sftp.map((r) => r.name)),
-      groups: sorted(groups.map((r) => r.name)),
-    );
+    return _routeUsage(_db, connections, sftp, settings);
   }
 }
 
 // -------------------------------------------------------------- group settings
 
+/// The groups that set the terminal profile, the default one included. That
+/// one is no row of its own, so the settings table cannot name it, and null
+/// there means "not set". Kept beside the app settings.
+class _TerminalProfileFlags {
+  _TerminalProfileFlags(AppDatabase db) : _settings = DriftSettingsRepository(db);
+  final DriftSettingsRepository _settings;
+  static const _key = 'groups.terminalProfileSet';
+
+  Future<Set<String>> read() async => switch (_decodeJson(await _settings.read(_key))) {
+    final List<Object?> ids => ids.whereType<String>().toSet(),
+    _ => {},
+  };
+
+  Future<void> add(List<String> groupIds) async {
+    final now = await read();
+    if (!now.containsAll(groupIds)) await _write({...now, ...groupIds});
+  }
+
+  Future<void> remove(String groupId) async {
+    final now = await read();
+    if (now.remove(groupId)) await _write(now);
+  }
+
+  Future<void> _write(Set<String> ids) => _settings.write(_key, jsonEncode(ids.toList()));
+}
+
 class DriftGroupSettingsRepository implements GroupSettingsRepository {
   DriftGroupSettingsRepository(this._db);
   final AppDatabase _db;
 
-  static GroupDefaults _map(GroupSettingsRow r) => GroupDefaults(
+  static GroupDefaults _map(GroupSettingsRow r, Set<String> terminalProfileSet) => GroupDefaults(
     groupId: r.groupId,
     username: r.username,
     port: r.port,
@@ -1072,6 +1166,7 @@ class DriftGroupSettingsRepository implements GroupSettingsRepository {
     keepAliveSeconds: r.keepAliveSeconds,
     compression: r.compression,
     terminalProfileId: r.terminalProfileId,
+    terminalProfileSet: terminalProfileSet.contains(r.groupId),
     startupCommand: r.startupCommand,
     executionPolicy: r.executionPolicy == null ? null : ExecutionPolicy.parse(r.executionPolicy),
     environment: r.environment == null ? null : EnvironmentTag.parse(r.environment),
@@ -1104,30 +1199,36 @@ class DriftGroupSettingsRepository implements GroupSettingsRepository {
     envVars: Value(d.envVars == null ? null : jsonEncode(ConnectionEnvVar.encodeList(d.envVars!))),
   );
 
-  @override
-  Stream<List<GroupDefaults>> watchAll() =>
-      _db.select(_db.connectionGroupSettings).watch().map((r) => r.map(_map).toList());
-
-  @override
-  Future<List<GroupDefaults>> getAll() async =>
-      (await _db.select(_db.connectionGroupSettings).get()).map(_map).toList();
-
-  @override
-  Future<GroupDefaults?> get(String groupId) async {
-    final r = await (_db.select(
-      _db.connectionGroupSettings,
-    )..where((t) => t.groupId.equals(groupId))).getSingleOrNull();
-    return r == null ? null : _map(r);
+  Future<List<GroupDefaults>> _all(List<GroupSettingsRow> rows) async {
+    if (rows.isEmpty) return const [];
+    final flags = await _TerminalProfileFlags(_db).read();
+    return [for (final r in rows) _map(r, flags)];
   }
 
   @override
-  Future<void> save(GroupDefaults defaults) => defaults.isEmpty
-      ? delete(defaults.groupId)
-      : _db.into(_db.connectionGroupSettings).insertOnConflictUpdate(_companion(defaults));
+  Stream<List<GroupDefaults>> watchAll() => _db.select(_db.connectionGroupSettings).watch().asyncMap(_all);
 
   @override
-  Future<void> delete(String groupId) =>
-      (_db.delete(_db.connectionGroupSettings)..where((t) => t.groupId.equals(groupId))).go();
+  Future<List<GroupDefaults>> getAll() async => _all(await _db.select(_db.connectionGroupSettings).get());
+
+  @override
+  Future<GroupDefaults?> get(String groupId) async =>
+      (await _all(await (_db.select(_db.connectionGroupSettings)..where((t) => t.groupId.equals(groupId))).get()))
+          .firstOrNull;
+
+  @override
+  Future<void> save(GroupDefaults defaults) => _db.transaction(() async {
+    if (defaults.isEmpty) return delete(defaults.groupId);
+    final flags = _TerminalProfileFlags(_db);
+    defaults.terminalProfileSet ? await flags.add([defaults.groupId]) : await flags.remove(defaults.groupId);
+    await _db.into(_db.connectionGroupSettings).insertOnConflictUpdate(_companion(defaults));
+  });
+
+  @override
+  Future<void> delete(String groupId) => _db.transaction(() async {
+    await _TerminalProfileFlags(_db).remove(groupId);
+    await (_db.delete(_db.connectionGroupSettings)..where((t) => t.groupId.equals(groupId))).go();
+  });
 }
 
 // ------------------------------------------------------------ command history

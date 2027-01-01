@@ -199,12 +199,13 @@ class GroupDefaults {
     this.keepAliveSeconds,
     this.compression,
     this.terminalProfileId,
+    bool terminalProfileSet = false,
     this.startupCommand,
     this.executionPolicy,
     this.environment,
     this.agentForwarding,
     this.envVars,
-  });
+  }) : terminalProfileSet = terminalProfileSet || terminalProfileId != null;
 
   final String groupId;
   final String? username;
@@ -223,6 +224,11 @@ class GroupDefaults {
   final int? keepAliveSeconds;
   final bool? compression;
   final String? terminalProfileId;
+
+  /// Whether the group sets the terminal profile. With no
+  /// [terminalProfileId] it sets the default one: chosen, or left when the
+  /// profile was deleted.
+  final bool terminalProfileSet;
   final String? startupCommand;
   final ExecutionPolicy? executionPolicy;
   final EnvironmentTag? environment;
@@ -245,7 +251,7 @@ class GroupDefaults {
     InheritableField.connectTimeout => connectTimeoutSeconds != null,
     InheritableField.keepAlive => keepAliveSeconds != null,
     InheritableField.compression => compression != null,
-    InheritableField.terminalProfile => terminalProfileId != null,
+    InheritableField.terminalProfile => terminalProfileSet,
     InheritableField.startupCommand => startupCommand != null,
     InheritableField.envVars => envVars != null,
     InheritableField.agentForwarding => agentForwarding != null,
@@ -266,6 +272,7 @@ class GroupDefaults {
     int? Function()? keepAliveSeconds,
     bool? Function()? compression,
     String? Function()? terminalProfileId,
+    bool? terminalProfileSet,
     String? Function()? startupCommand,
     ExecutionPolicy? Function()? executionPolicy,
     EnvironmentTag? Function()? environment,
@@ -285,6 +292,7 @@ class GroupDefaults {
     keepAliveSeconds: keepAliveSeconds != null ? keepAliveSeconds() : this.keepAliveSeconds,
     compression: compression != null ? compression() : this.compression,
     terminalProfileId: terminalProfileId != null ? terminalProfileId() : this.terminalProfileId,
+    terminalProfileSet: terminalProfileSet ?? this.terminalProfileSet,
     startupCommand: startupCommand != null ? startupCommand() : this.startupCommand,
     executionPolicy: executionPolicy != null ? executionPolicy() : this.executionPolicy,
     environment: environment != null ? environment() : this.environment,
@@ -307,6 +315,7 @@ class GroupDefaults {
     'keepAliveSeconds': ?keepAliveSeconds,
     'compression': ?compression,
     'terminalProfileId': ?terminalProfileId,
+    if (terminalProfileSet) 'terminalProfileSet': true,
     'startupCommand': ?startupCommand,
     'executionPolicy': ?executionPolicy?.name,
     'environment': ?environment?.name,
@@ -331,6 +340,7 @@ class GroupDefaults {
       keepAliveSeconds: number('keepAliveSeconds', 0, 3600),
       compression: j['compression'] as bool?,
       terminalProfileId: j['terminalProfileId'] as String?,
+      terminalProfileSet: j['terminalProfileSet'] == true,
       startupCommand: j['startupCommand'] as String?,
       // An unknown policy name is read as the strictest one, as for a
       // connection.

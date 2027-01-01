@@ -68,6 +68,10 @@ Tabs, split panes that share one connection, find, zoom, themes and
 automatic reconnect. Full-screen programs such as `htop`, `vim`, `nano` and
 `less` work as they should, in colour and with full UTF-8.
 
+- **Less mouse**: select text, copy the last command's output, change tabs
+  and give the whole screen to the terminal from the keyboard.
+- **Links**: <kbd>Ctrl</kbd>+click opens a web address. A link whose text
+  hides where it leads shows the address first.
 - **Command history and suggestions**: off by default. Turn it on per server
   and the commands you run are kept encrypted on your device, for search and
   suggestions (<kbd>Ctrl</kbd>+<kbd>Space</kbd>). Password prompts are never
@@ -82,11 +86,21 @@ automatic reconnect. Full-screen programs such as `htop`, `vim`, `nano` and
 SFTP connections of their own, kept apart from SSH connections, each with its
 start folders and transfer preferences. A two-pane browser: your computer on
 the left, the server on the right. Drag files between them or from your file
-manager, with a transfer queue you can filter, cancel and retry, rename,
-delete, new folders and permissions. Folder sizes are measured only when you
-ask, with progress and a cancel button.
+manager. Sort, filter and search, preview text and pictures, change
+permissions and owner, and edit text files in place. Folder sizes are measured
+only when you ask, with progress and a cancel button.
 
 <img src="docs/screenshots/sftp.png" alt="The SFTP browser with a local folder and a server folder side by side" width="900">
+
+- **Transfers that resume**: after a dropped connection the app reconnects,
+  checks that the server and the file are still the same, and goes on from
+  where it stopped. Pause, reorder and retry on a page of their own.
+- **No half files**: a copy gets its real name only when it is complete and
+  its size is right. SHA-256 checks are optional.
+- **Compare and synchronise** two folders. You see the plan before anything
+  is copied, and nothing is deleted unless you say so.
+
+<img src="docs/screenshots/transfers.png" alt="The Transfers page with running, interrupted, paused, failed and completed transfers" width="900">
 
 <img src="docs/screenshots/sftp-connections.png" alt="Saved SFTP connections with favorites, groups and when each was last opened" width="900">
 
@@ -143,6 +157,23 @@ on a Mac) to reach any server, page or action by typing.
   tunnels and changes, kept on your device.
 
 More in [SECURITY.md](SECURITY.md).
+
+How it fits together. There is no server of ours in the picture:
+
+```mermaid
+flowchart LR
+  you([You]) --> lock["App lock"] --> app["handuLINK"]
+  app -->|"passwords and keys"| store[("Credential store<br/>of your system<br/>encrypted")]
+  app -->|"names, hosts, settings<br/>never secrets"| db[("Local database")]
+  app ==>|"SSH<br/>host key always checked"| srv["Your servers<br/>directly, or through<br/>your jump host or proxy"]
+  app -.->|"update check, optional"| gh["GitHub"]
+  classDef secret fill:#0f5132,stroke:#0a3622,color:#ffffff
+  class store secret
+```
+
+[Security architecture](docs/SECURITY_ARCHITECTURE.md) has the full set of
+diagrams: every service the app reaches, how a connection opens, how a
+transfer continues after a dropped connection, how credentials are stored, and what the app lock does and does not protect.
 
 ### Light or dark, desktop or phone
 
@@ -230,7 +261,7 @@ lists every network call in the code.
 | Using the app | [User guide](docs/USER_GUIDE.md) · [Installing](docs/INSTALL.md) · [FAQ and troubleshooting](docs/FAQ.md) |
 | Security and privacy | [SECURITY.md](SECURITY.md): the security model, and how to report a vulnerability · [PRIVACY.md](PRIVACY.md): what is stored, what leaves your device |
 | Contributing | [CONTRIBUTING.md](CONTRIBUTING.md) · [DEVELOPMENT.md](docs/DEVELOPMENT.md): setup, tests, database changes |
-| How it's built | [ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md) · [docs/PROTOCOL_ARCHITECTURE.md](docs/PROTOCOL_ARCHITECTURE.md) |
+| How it's built | [ARCHITECTURE.md](docs/ARCHITECTURE.md) · [Security diagrams](docs/SECURITY_ARCHITECTURE.md) · [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md) · [docs/PROTOCOL_ARCHITECTURE.md](docs/PROTOCOL_ARCHITECTURE.md) |
 | Where it's going | [PRODUCT_VISION.md](docs/project/PRODUCT_VISION.md) · [IMPLEMENTATION_ROADMAP.md](docs/project/IMPLEMENTATION_ROADMAP.md) · [FEATURE_MATRIX.md](docs/project/FEATURE_MATRIX.md) · [DEVELOPMENT_STATUS.md](docs/project/DEVELOPMENT_STATUS.md) |
 | Maintainers | [docs/RELEASING.md](docs/RELEASING.md) · [docs/PACKAGING.md](docs/PACKAGING.md) · [docs/BRANDING.md](docs/BRANDING.md) · [docs/COMPLIANCE.md](docs/COMPLIANCE.md) |
 
@@ -264,5 +295,4 @@ not grant permission to use the handuLINK name or logo (section 6).
 
 ## Author
 
-Made by **Harsh Handoo**: [@hhandoo](https://github.com/hhandoo) ·
-[handoo.harsh@gmail.com](mailto:handoo.harsh@gmail.com)
+Made by **Harsh Handoo**: [@hhandoo](https://github.com/hhandoo)

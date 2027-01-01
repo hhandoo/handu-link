@@ -8,6 +8,7 @@ import '../../domain/entities/known_host.dart';
 import '../../domain/interfaces/repositories.dart';
 import '../../domain/services/known_hosts.dart';
 import '../activity/activity_recorder.dart';
+import '../known_hosts/trusted_keys.dart';
 import 'ssh_interaction.dart';
 
 final _log = Logger('hostkeys');
@@ -146,8 +147,9 @@ class HostKeyVerifier {
           check.status,
           changed
               ? 'The host key for $name has changed and the strict host key policy is enabled. '
-                    'If you expected this, replace the key on the Known Hosts page.'
-              : 'The host key for $name is not in Known Hosts and the strict host key policy is enabled.',
+                    'If you expected this, use Replace key on the Known Hosts page.'
+              : 'The host key for $name is not in Known Hosts and the strict host key policy is enabled. '
+                    'Add the key on the Known Hosts page first.',
         ),
       );
     }
@@ -200,7 +202,7 @@ class HostKeyVerifier {
         );
         return (true, null);
       case HostKeyDecision.trust:
-        if (check.status == HostKeyStatus.changed) await _retire(check.conflicting, name);
+        if (check.status == HostKeyStatus.changed) await retireHostKeys(_repository, check.conflicting, name);
         await _repository.add(
           KnownHost(
             id: const Uuid().v4(),
@@ -223,33 +225,6 @@ class HostKeyVerifier {
           fingerprint,
         );
         return (true, null);
-    }
-  }
-
-  /// Stops [old] entries from vouching for the host [name] once its new key
-  /// is trusted. An entry for this host alone is deleted. One that also
-  /// covers other hosts (a list, a wildcard, an imported line) is kept for
-  /// them, with `!name` added so it no longer matches this host.
-  Future<void> _retire(List<KnownHost> old, String name) async {
-    for (final e in old) {
-      if (KnownHostsMatcher.isExactPattern(e.hostPattern, name)) {
-        await _repository.delete(e.id);
-      } else {
-        await _repository.add(
-          KnownHost(
-            id: e.id,
-            hostPattern: '${e.hostPattern},!$name',
-            keyType: e.keyType,
-            fingerprint: e.fingerprint,
-            publicKeyBase64: e.publicKeyBase64,
-            comment: e.comment,
-            source: e.source,
-            revoked: e.revoked,
-            createdAt: e.createdAt,
-            lastSeenAt: e.lastSeenAt,
-          ),
-        );
-      }
     }
   }
 }

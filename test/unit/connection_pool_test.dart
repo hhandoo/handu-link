@@ -24,6 +24,15 @@ class _FakeConnection extends Fake implements SshConnection {
   @override
   final DateTime connectedAt = DateTime.now();
   final _closed = Completer<AppException?>();
+  @override
+  int users = 0;
+
+  @override
+  void retain() => users++;
+  @override
+  Future<void> release() async {
+    if (--users == 0) await close();
+  }
 
   @override
   bool get isConnected => !_closed.isCompleted;
@@ -42,6 +51,7 @@ class _FakeConnection extends Fake implements SshConnection {
 /// Records what it was asked to connect to; [gate] holds connections open.
 class _RecordingConnector extends Fake implements SshConnector {
   final targets = <SshTarget>[];
+  final cancellations = <ConnectCancellation?>[];
   Completer<void>? gate;
 
   @override
@@ -52,8 +62,10 @@ class _RecordingConnector extends Fake implements SshConnector {
     ConnectProgress? onProgress,
   }) async {
     targets.add(target);
+    cancellations.add(cancellation);
+    final id = 'c${targets.length}';
     await gate?.future;
-    return _FakeConnection('c${targets.length}', target);
+    return _FakeConnection(id, target);
   }
 }
 
@@ -120,6 +132,35 @@ void main() {
     expect(identical(ca, cb), isTrue);
     expect(identical(ca, cc), isFalse);
     expect(connector.targets, hasLength(2));
+  });
+
+  test('one caller giving up leaves the attempt to the others', () async {
+    connector.gate = Completer<void>();
+    final gaveUp = ConnectCancellation();
+    final a = manager.shared(direct, ui, cancellation: gaveUp);
+    final b = manager.shared(direct, ui, cancellation: ConnectCancellation());
+    final failed = expectLater(a, throwsA(isA<AppException>().having((e) => e.kind, 'kind', FailureKind.cancelled)));
+    gaveUp.cancel();
+    await failed;
+    expect(connector.cancellations.single!.isCancelled, isFalse);
+    connector.gate!.complete();
+    expect((await b).isConnected, isTrue);
+  });
+
+  test('with nobody waiting the attempt ends, and the next caller begins a new one', () async {
+    connector.gate = Completer<void>();
+    final gaveUp = ConnectCancellation();
+    final a = manager.shared(direct, ui, cancellation: gaveUp);
+    final failed = expectLater(a, throwsA(isA<AppException>()));
+    gaveUp.cancel();
+    await failed;
+    expect(connector.cancellations.single!.isCancelled, isTrue, reason: 'or it would still ask for a password');
+    final b = manager.shared(direct, ui);
+    expect(connector.targets, hasLength(2));
+    connector.gate!.complete();
+    final kept = await b;
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    expect(manager.active, [same(kept)], reason: 'one that opened all the same is closed');
   });
 
   test('a terminal with agent forwarding is never shared', () async {

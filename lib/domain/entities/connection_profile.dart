@@ -90,6 +90,9 @@ class ConnectionProfile {
     this.inheritedFields = const {},
   });
 
+  /// What the database takes.
+  static const maxNameLength = 200;
+
   final String id;
   final String name;
   final String host;

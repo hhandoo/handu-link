@@ -4,6 +4,19 @@ Assessment of the code as found on 2026-12-12 (version 0.1.0, 9 commits),
 before the work described in [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md).
 It is based on reading the code and running it, not only the documentation.
 
+The assessment is kept as it was written. Solved since then, among others:
+
+- 0.2.0: an execution layer with exit codes and time limits, an activity
+  history, a log file, shell quoting and validators, HTTP endpoints.
+- 0.4.0: SSH certificates, security keys (through the agent), agent
+  forwarding, Telnet and serial terminals.
+- 0.5.0: transfers that are stored, resume and can be checked with SHA-256;
+  comparing and synchronising folders; keyboard-interactive login is tested.
+
+Still open from it: compression and X11 forwarding, a local terminal, and the
+unencrypted database. [FEATURE_MATRIX.md](FEATURE_MATRIX.md) has the current
+state of each feature.
+
 ## 1. Current architecture
 
 A layered Flutter application, described accurately by
@@ -175,5 +188,6 @@ None critical. Points to improve:
 | No local AI or MCP | Local-only connector and stdio bridge | Phase 5 |
 | Cloud management | Removed from scope by the local-only requirement | Not planned |
 | Hosted notification services (Telegram) | Replaced by desktop notifications, user's SMTP server, self-hosted webhook | Phase 6 |
-| SSH certificates, FIDO keys, agent forwarding, compression | Not possible with dartssh2; would need a different SSH engine (see ARCHITECTURE_EVOLUTION.md) | Blocked |
+| SSH certificates, FIDO keys, agent forwarding | Built on the identity hooks of dartssh2 | Done in 0.4.0 |
+| SSH compression | Not possible with dartssh2; would need a different SSH engine (see ARCHITECTURE_EVOLUTION.md) | Blocked |
 | SQL Server | No maintained pure-Dart driver; the available package needs native ODBC | Blocked |

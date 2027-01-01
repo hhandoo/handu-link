@@ -21,3 +21,4 @@ export 'sftp_profile.dart';
 export 'snippet.dart';
 export 'ssh_key.dart';
 export 'terminal_profile.dart';
+export 'transfer.dart';

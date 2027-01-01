@@ -5,6 +5,7 @@ import 'package:handu_link/app/router.dart';
 import 'package:handu_link/domain/entities/entities.dart';
 import 'package:handu_link/features/connections/ui/connection_editor.dart';
 import 'package:handu_link/features/connections/ui/profile_fields.dart';
+import 'package:handu_link/features/sftp/ui/sftp_editor.dart';
 import 'package:handu_link/shared/dialogs/app_dialogs.dart';
 import 'package:handu_link/shared/widgets/common.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart';
@@ -94,6 +95,117 @@ void main() {
     expect(saved.envVars, [plain, secret]);
     expect(saved.agentKeyFingerprint, 'SHA256:abc');
     expect(saved.inheritedFields, {InheritableField.keepAlive});
+    await finish(tester, env);
+  });
+
+  for (final sftp in [false, true]) {
+    final what = sftp ? 'SFTP server' : 'connection';
+    testApp('a changed password is what it was when the $what cannot be saved', (tester) async {
+      late final CredentialMetadata shared;
+      late final Object existing;
+      final env = await pumpApp(
+        tester,
+        location: '/connections',
+        before: (env) async {
+          shared = await env.vault.savePassword(label: 'ops', password: 'in use elsewhere');
+          final c = profile.copyWith(
+            authMethod: AuthMethod.password,
+            proxyId: () => null,
+            envVars: [],
+            credentialId: () => shared.id,
+          );
+          await env.connections.upsert(c);
+          final s = SftpProfile(
+            id: 's1',
+            name: 'files',
+            host: 'files.example',
+            username: 'deploy',
+            credentialId: shared.id,
+            createdAt: at,
+            updatedAt: at,
+          );
+          await env.sftpProfiles.upsert(s);
+          existing = sftp ? s : c;
+          final table = sftp ? 'sftp_connections' : 'connections';
+          await env.db.customStatement(
+            "CREATE TRIGGER full BEFORE INSERT ON $table BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+          );
+        },
+      );
+      unawaited(
+        showAppDialog<Object>(
+          rootNavigatorKey.currentContext!,
+          (_) => sftp
+              ? SftpEditor(existing: existing as SftpProfile)
+              : ConnectionEditor(existing: existing as ConnectionProfile),
+          dismissible: false,
+        ),
+      );
+      await settle(tester);
+      await tester.ensureVisible(field('Change saved password'));
+      await tester.enterText(field('Change saved password'), 'typed now');
+      await tester.tap(find.text('Save'));
+      await settle(tester);
+      expect(find.textContaining('Could not save'), findsOneWidget);
+      expect(await tester.runAsync(() => env.vault.readPassword(shared.id)), 'in use elsewhere');
+      await tester.pump(const Duration(seconds: 10));
+      await finish(tester, env);
+    });
+  }
+
+  testApp('a jump host loop is refused before any secret is written', (tester) async {
+    final env = await pumpApp(
+      tester,
+      location: '/connections',
+      before: (env) async {
+        await env.connections.upsert(profile.copyWith(proxyId: () => null));
+        await env.connections.upsert(
+          ConnectionProfile(
+            id: 'b',
+            name: 'bastion',
+            host: 'b.example',
+            username: 'u',
+            jumpHostId: 'c1',
+            createdAt: at,
+            updatedAt: at,
+          ),
+        );
+      },
+    );
+    final looping = profile.copyWith(
+      authMethod: AuthMethod.password,
+      proxyId: () => null,
+      jumpHostId: () => 'b',
+      envVars: const [],
+      inheritedFields: const {},
+    );
+    unawaited(
+      showAppDialog<ConnectionProfile>(
+        rootNavigatorKey.currentContext!,
+        (_) => ConnectionEditor(existing: looping),
+        dismissible: false,
+      ),
+    );
+    await settle(tester);
+    await tester.enterText(field('Password'), 'typed-secret');
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    expect(find.textContaining('loops back to this connection'), findsOneWidget);
+    expect(env.secrets.debugValues, isEmpty);
+    expect(await tester.runAsync(env.credentials.getAll), isEmpty);
+    expect((await tester.runAsync(() => env.connections.getById('c1')))!.jumpHostId, isNull);
+    await finish(tester, env);
+  });
+
+  testApp('a user name like an option, or a name too long to store, is refused on its field', (tester) async {
+    final env = await open(tester, existing: profile);
+    await tester.enterText(field('Username'), '-oProxyCommand=id');
+    await tester.enterText(field('Name'), 'n' * 201);
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    expect(find.text('A username cannot start with "-".'), findsOneWidget);
+    expect(find.text('At most 200 characters.'), findsOneWidget);
+    expect((await tester.runAsync(() => env.connections.getById('c1')))!.name, 'web');
     await finish(tester, env);
   });
 

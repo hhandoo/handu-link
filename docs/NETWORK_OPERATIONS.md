@@ -14,7 +14,13 @@ stays complete.
 
 ## Rules
 
-1. **No automatic traffic, except the update check.** Starting the app opens no connection. The only request the app makes on its own is the update check below, at least a minute after start, at most once a day, and only while the user leaves it on. The test
+1. **No automatic traffic, except the update check.** Starting the app opens
+   no connection, unless the user turned on "Restore previous workspace" or
+   "Continue after a restart". The only request the app makes to a destination
+   the user did not choose is the update check below, at least a minute after
+   start, at most once a day, and only while the user leaves it on. What the
+   app reconnects by itself is listed under [Reconnecting](#reconnecting). The
+   test
    `test/widget/offline_startup_test.dart` starts the app with saved
    connections and visits every page while all sockets and HTTP clients are
    trapped; any attempt fails the test.
@@ -45,13 +51,14 @@ compares this table with the code.
 
 | File | API | Calls | Started by | Reaches |
 | --- | --- | --- | --- | --- |
-| `lib/features/ssh/ssh_connector.dart` | `SSHSocket.connect` | 1 | Connecting to a server: terminal, SFTP, forwards, "Test connection" in the SSH and SFTP editors; the Server Monitor while it shows a server (see "Monitoring" below); a snippet run on several servers, to the servers the user picked, after they confirm it; restoring the workspace when the user enabled it | The host and port of the user's connection or jump host |
+| `lib/features/ssh/ssh_connector.dart` | `SSHSocket.connect` | 1 | Connecting to a server: terminal, SFTP, forwards, "Test connection" in the SSH and SFTP editors; the Server Monitor while it shows a server (see "Monitoring" below); a snippet run on several servers, to the servers the user picked, after they confirm it; restoring the workspace when the user enabled it; reconnecting a terminal or an interrupted transfer (see "Reconnecting" below) | The host and port of the user's connection or jump host |
 | `lib/features/ssh/proxy_connector.dart` | `Socket.connect` | 1 | Connecting to a server (terminal, SFTP, forwards, "Test connection") whose route the user set to go through a saved proxy | Only the proxy the user saved in Settings → Network (never one from HTTPS_PROXY or ALL_PROXY). The app asks it, by SOCKS5 or HTTP CONNECT, for the first hop's host and port, with the proxy login from the credential store when one is set; the SSH session then runs through it with host-key checks on the real server |
 | `lib/features/ssh/proxy_connector.dart` | `InternetAddress.lookup` | 1 | The same, only for a SOCKS5 proxy whose "Look up names on the proxy" option the user turned off | This computer's resolver, for the first hop's host name. With the option on (the default) the name goes to the proxy and is not looked up here |
 | `lib/features/ssh/ssh_agent_client.dart` | `Socket.connect` | 1 | Authenticating with the SSH agent | The local agent socket (`SSH_AUTH_SOCK`); no network |
 | `lib/features/port_forwarding/forwarding_service.dart` | `ServerSocket.bind` | 2 | Starting a local or SOCKS forward, or checking that its port is free | Listens on the address and port of the user's rule (loopback by default) |
 | `lib/features/port_forwarding/forwarding_service.dart` | `Socket.connect` | 1 | A remote forward receiving a connection from the server | The target host and port of the user's rule |
 | `lib/features/sftp/file_source.dart` | `Process.run` | 1 | Changing permissions of a local file in the file manager | Runs `chmod` on this computer; no network |
+| `lib/features/sftp/text_file_edit.dart` | `Process.run` | 2 | Opening or saving a local file in the text editor, on Linux and macOS | Runs `stat` (hard links, owner and group) and, if the owner or group differs, `chown` on this computer; no network |
 | `lib/data/secure/secure_secret_store.dart` | `Process.run` | 1 | Starting the app on Linux, before the credential store is first used | Runs `dbus-send` (or `gdbus` when it is missing) to ask the desktop session bus whether a keyring (Secret Service) is running or can be started; the libsecret store talks to the same bus. No network |
 | `lib/core/security/private_files.dart` | `Process.run` | 1 | Opening the data folder at startup, and writing a log file, database backup or export, on Linux and macOS | Runs `chmod` on this computer so only the user can read the app's own files; no network |
 | `lib/features/ansible/vault_agent_server.dart` | `ServerSocket.bind` | 1 | Running an Ansible playbook (Automation → Ansible), after the user confirms the run | Listens on a Unix socket in a new 0700 folder of this computer's temporary folder, for the run's lifetime only, and answers ssh-agent requests from the ssh programs Ansible starts: lists and signs with the keys the user confirmed for that run (passing requests for hosts that use the user's own agent to `SSH_AUTH_SOCK`). Never adds, removes or exports keys; no network |
@@ -63,12 +70,40 @@ compares this table with the code.
 | `lib/features/protocols/http_check.dart` | `SecureSocket.connect` | 1 | The same checks, for `https://` endpoints | The endpoint's host and port. The server's certificate is verified against the system's authorities, or compared with the one the user trusted for that endpoint, before the request is sent; a refused server receives nothing but the TLS handshake |
 | `lib/features/terminal/backends/telnet/telnet_route.dart` | `Socket.startConnect` | 1 | Opening a saved Telnet endpoint in a terminal (from the Endpoints page, Quick connect `telnet host [port]`, a split of a Telnet pane, Reconnect, or restoring the workspace), and "Check" on a Telnet endpoint, which opens the line, waits up to two seconds for the device's first bytes and closes it | The Telnet endpoint's host and port, directly, unencrypted. Not used when the endpoint is reached through an SSH connection: the SSH server then opens the TCP connection (a `direct-tcpip` channel, like `ssh -L`), and the line is refused rather than opened directly if that SSH connection was deleted. The client offers only TERMINAL-TYPE (`XTERM-256COLOR`), window size and binary; it refuses NEW-ENVIRON, so nothing about this computer's environment is sent, and it never sends a user name or password by itself |
 | `lib/features/endpoints/ui/endpoint_actions.dart` | `launchUrl` | 1 | "Open in the browser" on an endpoint | Opens the endpoint's address in the system browser |
-| `lib/features/updates/update_service.dart` | `HttpClient` | 1 | The update check: about once a day, at least a minute after the app starts, while "Check for new versions" is on (Settings → About, on by default and can be turned off), or "Check now"; downloading an update only after the user presses "Update now" | `api.github.com` (the latest release of this app's repository) and `github.com` release downloads, over HTTPS with the system's certificate checks. Redirects are followed by the app itself, at most 5, each checked: HTTPS only, and only to `api.github.com`, `github.com`, `objects.githubusercontent.com` or `release-assets.githubusercontent.com`. The release answer and `SHA256SUMS` are read up to 1 MiB, a download up to the size the release gives. Only a `GET` with a fixed `User-Agent`; nothing in the request identifies the user, the computer or the installation. GitHub sees the request's IP address and time, as with any web request |
-| `lib/features/updates/update_service.dart` | `Process.start` | 2 | "Update now", after the download matched the release checksum | Runs the downloaded Windows installer, or a shell script that waits for the app to close, puts the new version in place of the old (AppImage, archive folder or macOS app) and starts it; no network |
-| `lib/features/updates/update_service.dart` | `Process.run` | 1 | "Update now" on Linux; elsewhere only if a new download folder is not already private (`mkdtemp` makes it so) | `chmod` on the new AppImage or the download folder, or `pkexec apt-get`/`dnf`/`zypper` installing the downloaded package, which asks for the administrator's password; no network beyond what the package manager does for dependencies |
-| `lib/features/updates/update_ui.dart` | `launchUrl` | 1 | "What's new" or "Download" on an update | Opens the release page in the system browser |
-| `lib/features/settings/ui/settings_page.dart` | `launchUrl` | 1 | Clicking a link on the About page | Opens the project page, issue tracker, releases or an email in the system browser or mail app |
-| `lib/features/terminal/ui/terminal_workspace.dart` | `launchUrl` | 1 | "Open link" in a terminal's context menu, shown only when the selection is one web address | Opens the selected address in the system browser |
+| `lib/features/updates/update_service.dart` | `HttpClient` | 1 | The update check: about once a day, at least a minute after the app starts, while "Check for new versions" is on (Settings → About, on by default and can be turned off), or "Check now"; downloading an update only after the user presses "Install update" | `api.github.com` (the latest release of this app's repository) and `github.com` release downloads, over HTTPS with the system's certificate checks. Redirects are followed by the app itself, at most 5, each checked: HTTPS only, and only to `api.github.com`, `github.com`, `objects.githubusercontent.com` or `release-assets.githubusercontent.com`. The release answer and `SHA256SUMS` are read up to 1 MiB, a download up to the size the release gives. Only a `GET` with a fixed `User-Agent`; nothing in the request identifies the user, the computer or the installation. GitHub sees the request's IP address and time, as with any web request |
+| `lib/features/updates/update_service.dart` | `Process.start` | 2 | "Install update", after the download matched the release checksum | Runs the downloaded Windows installer, or a shell script that waits for the app to close, puts the new version in place of the old (AppImage, archive folder or macOS app) and starts it; no network |
+| `lib/features/updates/update_service.dart` | `Process.run` | 1 | "Install update" on Linux; elsewhere only if a new download folder is not already private (`mkdtemp` makes it so) | `chmod` on the new AppImage or the download folder, or `pkexec apt-get`/`dnf`/`zypper` installing the downloaded package, which asks for the administrator's password; no network beyond what the package manager does for dependencies |
+| `lib/features/updates/update_ui.dart` | `launchUrl` | 1 | "What's new" or "Download update" on an update | Opens the release page in the system browser |
+| `lib/core/platform/local_files.dart` | `Process.run` | 1 | Before a download is written, to see whether it fits (Linux, macOS, Android) | Runs `df` on this computer for the destination folder; no network |
+| `lib/features/sftp/ui/open_local.dart` | `launchUrl` | 1 | "Open file" or "Open folder" on a finished download (not on Android); for a program or script only after the user confirms running it | Opens the local file or folder with the program this computer has for it; no network by the app |
+| `lib/features/settings/ui/settings_page.dart` | `launchUrl` | 1 | Clicking a link on the About page | Opens the project page, issue tracker or releases in the system browser |
+| `lib/features/terminal/ui/terminal_link_opening.dart` | `launchUrl` | 1 | "Open link" in a terminal's context menu, or Ctrl/Cmd+click on a web address in the terminal. A link behind other text is shown and confirmed first | Opens the address in the system browser |
+
+## Reconnecting
+
+After a connection is lost, the app connects again without being asked only in
+these cases, always to the server it was connected to:
+
+- **A terminal**, while Settings → General → "Reconnect automatically" is on
+  (the default; 3 tries by default).
+- **Interrupted transfers** of a saved connection, while Settings → SFTP &
+  transfers → "Continue when connected again" and "Reconnect by itself" are on
+  (the default). One connection is tried for all transfers of a server: after
+  2 seconds, then twice as long each time up to a minute, at most 10 times by
+  default.
+- **After the app starts**, for transfers that were not finished, only if
+  "Continue after a restart" is on (off by default), and only once the app is
+  unlocked.
+
+Attempts for a transfer use the saved login and ask nothing. The host key is
+checked as always. If a host key, password, passphrase, code or touch needs
+the user, or the saved record leads to another address, user or host key, the
+attempts end and the transfer waits. The attempts also end when the user
+pauses or cancels the transfers, or uses "Disconnect all" in Android's
+notification. A connection the user closed is not opened again. Port forwards
+never reconnect by themselves; they start again when something else connects to
+their server. On Android the background service keeps the app alive while a
+transfer waits to reconnect.
 
 ## Monitoring
 

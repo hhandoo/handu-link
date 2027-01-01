@@ -11,6 +11,7 @@ import 'package:xterm2/xterm.dart' show TerminalView, Terminal;
 
 import '../../../app/configuration/app_identity.dart';
 import '../../../app/providers.dart';
+import '../../../app/router.dart';
 import '../../../core/platform/app_window.dart';
 import '../../../core/platform/capabilities.dart';
 import '../../../app/theme/app_theme.dart';
@@ -22,7 +23,7 @@ import '../../../data/database/database_opener.dart';
 import '../../../domain/entities/entities.dart';
 import '../../../shared/dialogs/app_dialogs.dart';
 import '../../../shared/files/user_files.dart';
-import '../../../shared/shell/app_shortcuts.dart';
+import '../../../shared/shell/shortcut_list.dart';
 import '../../../shared/widgets/app_select.dart';
 import '../../../shared/layout.dart';
 import '../../../shared/widgets/common.dart';
@@ -32,10 +33,12 @@ import '../app_lock.dart';
 import '../biometric_unlock.dart';
 import '../../terminal/history/ui/history_settings.dart';
 import 'diagnostics_section.dart';
+import 'int_field.dart';
 import 'integrations_section.dart';
 import 'network_section.dart';
 import 'platform_section.dart';
 import 'settings_heading.dart';
+import 'transfer_settings.dart';
 
 enum SettingsSection {
   general('General', LucideIcons.settings),
@@ -216,62 +219,7 @@ _Update _updater(WidgetRef ref) => ref.read(settingsProvider.notifier).update;
 
 Widget _title(String t, [String? sub]) => SettingsHeading(t, description: sub);
 
-/// Integer field that commits on submit or focus loss, clamped.
-class _IntField extends StatefulWidget {
-  const _IntField({
-    required this.value,
-    required this.min,
-    required this.max,
-    required this.onChanged,
-    this.width = 90,
-  });
-  final int value;
-  final int min;
-  final int max;
-  final ValueChanged<int> onChanged;
-  final double width;
-  @override
-  State<_IntField> createState() => _IntFieldState();
-}
-
-class _IntFieldState extends State<_IntField> {
-  late final _c = TextEditingController(text: '${widget.value}');
-  final _focus = FocusNode();
-
-  @override
-  void initState() {
-    super.initState();
-    _focus.addListener(() {
-      if (!_focus.hasFocus) _commit();
-    });
-  }
-
-  @override
-  void didUpdateWidget(_IntField old) {
-    super.didUpdateWidget(old);
-    if (!_focus.hasFocus && old.value != widget.value) _c.text = '${widget.value}';
-  }
-
-  @override
-  void dispose() {
-    _c.dispose();
-    _focus.dispose();
-    super.dispose();
-  }
-
-  void _commit() {
-    final v = int.tryParse(_c.text.trim());
-    final clamped = (v ?? widget.value).clamp(widget.min, widget.max);
-    _c.text = '$clamped';
-    if (clamped != widget.value) widget.onChanged(clamped);
-  }
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: widget.width,
-    child: TextField(controller: _c, focusNode: _focus, onSubmitted: (_) => _commit(), textAlign: TextAlign.right),
-  );
-}
+typedef _IntField = IntField;
 
 class _General extends ConsumerWidget {
   const _General();
@@ -447,6 +395,7 @@ class _AccentSwatchState extends State<_AccentSwatch> {
       selected: widget.selected,
       label: '${widget.accent.label} accent',
       excludeSemantics: true,
+      onTap: widget.onSelect,
       child: Tooltip(
         tooltip: (_) => TooltipContainer(child: Text(widget.accent.label)),
         child: FocusableActionDetector(
@@ -608,6 +557,32 @@ class _TerminalSettingsState extends ConsumerState<_TerminalSettings> {
                   ),
                 ),
               ),
+              // Profiles of their own keep one scheme: it is often what tells
+              // their servers apart.
+              if (custom == null) ...[
+                SettingRow(
+                  title: 'Follow light and dark mode',
+                  description: 'Uses the scheme above in dark mode and another one in light mode.',
+                  control: Switch(
+                    value: s.terminalLightThemeId != null,
+                    onChanged: (v) =>
+                        update((x) => x.copyWith(terminalLightThemeId: () => v ? TerminalThemes.defaultLight : null)),
+                  ),
+                ),
+                if (s.terminalLightThemeId != null)
+                  SettingRow(
+                    title: 'Color scheme in light mode',
+                    control: SizedBox(
+                      width: 200,
+                      child: AppSelect<String>(
+                        value: TerminalThemes.byId(s.terminalLightThemeId!).id,
+                        options: TerminalThemes.all.map((e) => e.id).toList(),
+                        label: (id) => TerminalThemes.byId(id).name,
+                        onChanged: (v) => update((x) => x.copyWith(terminalLightThemeId: () => v)),
+                      ),
+                    ),
+                  ),
+              ],
               SettingRow(
                 title: 'Font family',
                 description:
@@ -850,7 +825,7 @@ class _SftpSettings extends ConsumerWidget {
             children: [
               SettingRow(
                 title: 'When a file already exists',
-                description: 'Asked, replaced, skipped, or kept beside the new copy under a numbered name.',
+                description: 'Asking shows both files with their sizes and dates.',
                 control: SizedBox(
                   width: 220,
                   child: AppSelect<TransferConflictPolicy>(
@@ -881,23 +856,7 @@ class _SftpSettings extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: Space.md),
-        SectionCard(
-          title: 'Transfers',
-          child: Column(
-            children: [
-              SettingRow(
-                title: 'Transfers at once',
-                description: 'The rest wait in the queue. Folder sizes are only measured when you ask.',
-                control: _IntField(
-                  value: s.transferConcurrency,
-                  min: 1,
-                  max: 8,
-                  onChanged: (v) => update((x) => x.copyWith(transferConcurrency: v)),
-                ),
-              ),
-            ],
-          ),
-        ),
+        const TransferSettingsCards(),
       ],
     );
   }
@@ -1038,13 +997,23 @@ class _SecurityState extends ConsumerState<_Security> {
       confirmLabel: 'Disable',
     );
     if (pass == null || !mounted) return;
-    if (!await ref.read(appLockVaultProvider).verify(pass)) {
-      if (mounted) showError(context, AppException(FailureKind.validation, 'Incorrect passphrase.'));
-      return;
-    }
-    await ref.read(biometricUnlockProvider.notifier).disable();
-    await ref.read(appLockVaultProvider).clear();
-    await _updater(ref)((x) => x.copyWith(appLockEnabled: false));
+    // Checking the passphrase takes a moment: the page may be left meanwhile.
+    final vault = ref.read(appLockVaultProvider);
+    final biometric = ref.read(biometricUnlockProvider.notifier);
+    final settings = ref.read(settingsProvider.notifier);
+    final off = await guarded(context, () async {
+      if (!await vault.verify(pass)) {
+        throw AppException(FailureKind.validation, 'Incorrect passphrase.');
+      }
+      await biometric.disable();
+      return settings.update((x) => x.copyWith(appLockEnabled: false));
+    }, errorTitle: 'App lock could not be turned off');
+    // The passphrase goes last: a lock that stayed on for want of saving
+    // still opens with it.
+    if (off != true) return;
+    final here = mounted ? context : rootNavigatorKey.currentContext;
+    if (here == null || !here.mounted) return;
+    await guarded(here, vault.clear, errorTitle: 'App lock is off, but its old passphrase could not be deleted');
   }
 
   /// A new passphrase turns biometric unlock off: its key belonged to the
@@ -1509,11 +1478,10 @@ class _Data extends ConsumerWidget {
   }
 }
 
-class _Shortcuts extends ConsumerWidget {
+class _Shortcuts extends StatelessWidget {
   const _Shortcuts();
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final keymap = ref.watch(keymapProvider);
+  Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1521,41 +1489,7 @@ class _Shortcuts extends ConsumerWidget {
           'Keyboard shortcuts',
           PlatformInfo.isMacOS ? null : 'Ctrl+Shift is used so plain Ctrl keys still reach the shell.',
         ),
-        SectionCard(
-          child: Column(
-            children: [
-              for (final c in AppCommand.values)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 5),
-                  child: Row(
-                    children: [
-                      Expanded(child: Text(c.label).small()),
-                      if (keymap.labelFor(c).isEmpty)
-                        const Text('In the command palette').xSmall().muted()
-                      else
-                        KeyHint(keymap.labelFor(c)),
-                    ],
-                  ),
-                ),
-              const Divider(),
-              for (final (label, keys) in [
-                ('Copy (terminal)', PlatformInfo.isMacOS ? '⌘C' : 'Ctrl+Shift+C'),
-                ('Paste (terminal)', PlatformInfo.isMacOS ? '⌘V' : 'Ctrl+Shift+V'),
-                ('Select all (terminal)', PlatformInfo.isMacOS ? '⌘A' : 'Ctrl+Shift+A'),
-                ('Scroll page', 'Shift+PgUp / PgDn'),
-              ])
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 5),
-                  child: Row(
-                    children: [
-                      Expanded(child: Text(label).small()),
-                      KeyHint(keys),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        ),
+        const SectionCard(child: ShortcutList()),
       ],
     );
   }
@@ -1608,15 +1542,7 @@ class _About extends ConsumerWidget {
         const SectionCard(
           title: 'Developed by ${AppIdentity.developerName}',
           child: Column(
-            children: [
-              _LinkRow(icon: LucideIcons.user, label: 'GitHub profile', url: AppIdentity.developerUrl),
-              _LinkRow(
-                icon: LucideIcons.mail,
-                label: 'Email',
-                url: 'mailto:${AppIdentity.developerEmail}',
-                text: AppIdentity.developerEmail,
-              ),
-            ],
+            children: [_LinkRow(icon: LucideIcons.user, label: 'GitHub profile', url: AppIdentity.developerUrl)],
           ),
         ),
         const SizedBox(height: Space.md),
@@ -1664,11 +1590,10 @@ class _About extends ConsumerWidget {
 
 /// A labelled link that opens in the browser or mail app.
 class _LinkRow extends StatelessWidget {
-  const _LinkRow({required this.icon, required this.label, required this.url, this.text});
+  const _LinkRow({required this.icon, required this.label, required this.url});
   final IconData icon;
   final String label;
   final String url;
-  final String? text;
 
   Future<void> _open(BuildContext context) => guarded(context, () async {
     var opened = false;
@@ -1682,7 +1607,7 @@ class _LinkRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final link = text ?? url.replaceFirst('https://', '');
+    final link = url.replaceFirst('https://', '');
     if (Layout.isPhone(context)) {
       return _PhoneLinkRow(
         label: label,

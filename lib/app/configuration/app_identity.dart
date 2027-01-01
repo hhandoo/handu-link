@@ -11,7 +11,6 @@ class AppIdentity {
   static const name = String.fromEnvironment('APP_NAME', defaultValue: 'handuLINK');
 
   static const developerName = 'Harsh Handoo';
-  static const developerEmail = 'handoo.harsh@gmail.com';
   static const developerUrl = 'https://github.com/hhandoo';
   static const repositoryUrl = 'https://github.com/hhandoo/handu-link';
   static const releasesUrl = '$repositoryUrl/releases';

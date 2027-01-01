@@ -31,6 +31,9 @@ class SshConfigHost {
   int? connectTimeout;
   bool? compression;
   String? preferredAuthentications;
+
+  /// Name and value of each `SetEnv` variable, in order.
+  final List<(String, String)> environment = [];
   final List<SshConfigForward> forwards = [];
 
   /// Directives that change connection behaviour but are not supported.
@@ -117,12 +120,12 @@ class SshConfigParser {
 
   static const _unsupportedImportant = {
     'proxycommand': 'ProxyCommand is not supported; use ProxyJump instead. This host will connect directly.',
-    'forwardagent': 'Agent forwarding is not supported; ForwardAgent is ignored.',
+    'forwardagent': 'Agent forwarding stays off; turn it on in the connection if you want it.',
     'stricthostkeychecking':
         'StrictHostKeyChecking is ignored: handuLINK always verifies host keys and asks before trusting new ones.',
     'userknownhostsfile': 'UserKnownHostsFile is ignored; import that file in Known Hosts instead.',
     'globalknownhostsfile': 'GlobalKnownHostsFile is ignored; import that file in Known Hosts instead.',
-    'certificatefile': 'SSH certificates (CertificateFile) are not supported.',
+    'certificatefile': 'CertificateFile is not imported; choose the certificate for the key under SSH keys.',
     'pkcs11provider': 'PKCS#11 tokens (PKCS11Provider) are not supported.',
     'securitykeyprovider': 'FIDO security keys are not supported.',
     'controlmaster': 'Connection multiplexing (ControlMaster) is not used; tabs share connections automatically.',
@@ -133,7 +136,6 @@ class SshConfigParser {
     'forwardx11': 'X11 forwarding is not supported.',
     'forwardx11trusted': 'X11 forwarding is not supported.',
     'sendenv': 'SendEnv is not supported.',
-    'setenv': 'SetEnv is not supported.',
     'ciphers': 'Custom cipher lists are not applied; the engine negotiates its built-in secure defaults.',
     'kexalgorithms': 'Custom key exchange lists are not applied.',
     'hostkeyalgorithms': 'Custom host key algorithm lists are not applied.',
@@ -210,7 +212,10 @@ class SshConfigParser {
     final lines = const LineSplitter().convert(text);
     for (var i = 0; i < lines.length; i++) {
       final where = '${_paths.basename(source)}:${i + 1}';
-      final tokens = tokenize(lines[i]);
+      // SetEnv values and user names may hold quotes and backslashes, written
+      // with a backslash. Elsewhere one stays as it is: Windows paths are
+      // full of them.
+      final tokens = tokenize(lines[i], escapes: _escaped.hasMatch(lines[i]));
       if (tokens.isEmpty) continue;
       var key = tokens.first;
       var args = tokens.sublist(1);
@@ -318,6 +323,12 @@ class SshConfigParser {
         warnings.add('Host $alias: "${host.effectiveHost}" is not a valid host name or address; not imported.');
         continue;
       }
+      if (host.user case final user? when user.isNotEmpty) {
+        if (Validators.sshUsername(user) case final problem?) {
+          warnings.add('Host $alias: $problem Not imported.');
+          continue;
+        }
+      }
       final jump = host.proxyJump;
       if (jump != null) {
         try {
@@ -398,11 +409,11 @@ class SshConfigParser {
       case 'proxyjump':
         if (first() && value.toLowerCase() != 'none') h.proxyJump = value;
       case 'serveraliveinterval':
-        if (first()) h.serverAliveInterval = int.tryParse(value);
+        if (first()) h.serverAliveInterval = _seconds(value);
       case 'serveralivecountmax':
         if (first()) h.serverAliveCountMax = int.tryParse(value);
       case 'connecttimeout':
-        if (first()) h.connectTimeout = int.tryParse(value);
+        if (first()) h.connectTimeout = _seconds(value);
       case 'compression':
         if (first()) {
           h.compression = value.toLowerCase() == 'yes';
@@ -414,6 +425,18 @@ class SshConfigParser {
         }
       case 'preferredauthentications':
         if (first()) h.preferredAuthentications = value;
+      case 'setenv':
+        // As in OpenSSH, only the first SetEnv counts.
+        if (first()) {
+          for (final arg in args) {
+            final eq = arg.indexOf('=');
+            if (eq > 0) {
+              h.environment.add((arg.substring(0, eq), arg.substring(eq + 1)));
+            } else {
+              h.warnings.add('${line.source}: could not parse a SetEnv variable; use NAME=value.');
+            }
+          }
+        }
       case 'localforward' || 'remoteforward':
         final name = key == 'localforward' ? 'LocalForward' : 'RemoteForward';
         final fwd = _parseForward(key == 'localforward' ? 'L' : 'R', args);
@@ -459,6 +482,25 @@ class SshConfigParser {
     h.warnings.add(
       '${line.source}: $name on port ${fwd.bindPort} listens on $where, so other machines can connect to it.',
     );
+  }
+
+  /// A time in ssh_config's form: seconds, or numbers with a unit (`90`,
+  /// `1m30s`). Null when it is not one.
+  static int? _seconds(String value) {
+    final v = value.trim().toLowerCase();
+    if (!RegExp(r'^(\d{1,9}[smhdw]?)+$').hasMatch(v)) return null;
+    var total = 0;
+    for (final m in RegExp(r'(\d+)([smhdw]?)').allMatches(v)) {
+      final unit = switch (m.group(2)) {
+        'm' => 60,
+        'h' => 3600,
+        'd' => 86400,
+        'w' => 604800,
+        _ => 1,
+      };
+      total += int.parse(m.group(1)!) * unit;
+    }
+    return total;
   }
 
   /// Expands `~` and the common `%` tokens.
@@ -519,14 +561,22 @@ class SshConfigParser {
     return SshConfigForward(kind, b.$1, b.$2, t.group(1) ?? t.group(2)!, int.parse(t.group(3)!));
   }
 
-  /// Splits a config line into tokens, honouring double quotes and comments.
-  static List<String> tokenize(String line) {
+  static final _escaped = RegExp(r'^\s*(setenv|user)[\s="]', caseSensitive: false);
+
+  /// Splits a config line into tokens, honouring double quotes and comments,
+  /// and with [escapes] a backslash before a quote or another backslash.
+  static List<String> tokenize(String line, {bool escapes = false}) {
     final tokens = <String>[];
     final current = StringBuffer();
     var inQuotes = false;
     var hasToken = false;
     for (var i = 0; i < line.length; i++) {
       final c = line[i];
+      if (escapes && c == r'\' && i + 1 < line.length && (line[i + 1] == '"' || line[i + 1] == r'\')) {
+        current.write(line[++i]);
+        hasToken = true;
+        continue;
+      }
       if (c == '"') {
         inQuotes = !inQuotes;
         hasToken = true;
@@ -591,7 +641,10 @@ class JumpHop {
       }
       // Validated like any host: a hop's name ends up in Known Hosts.
       final named = isSavedName != null && isSavedName(host);
-      if ((!named && Validators.sshHost(host) != null) || port < 1 || port > 65535) {
+      if ((!named && Validators.sshHost(host) != null) ||
+          (user != null && Validators.sshUsername(user) != null) ||
+          port < 1 ||
+          port > 65535) {
         throw FormatException('Invalid jump host "$s"');
       }
       hops.add(JumpHop(host, port, user));

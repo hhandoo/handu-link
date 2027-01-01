@@ -173,6 +173,10 @@ class CommandHistoryRepository {
   /// Decrypted commands per server, for autocomplete. Wiped by [forget].
   final _cache = <String, List<HistoryEntry>>{};
 
+  /// Goes up whenever something is dropped from [_cache], so a [load] that
+  /// was reading meanwhile does not put the old list back.
+  int _cacheVersion = 0;
+
   /// One write at a time, so a clear cannot interleave with a record.
   Future<void> _queue = Future.value();
 
@@ -319,7 +323,7 @@ class CommandHistoryRepository {
           now,
         );
         await _prune(settings(), connectionIds: [connectionId], now: now);
-        _cache.remove(connectionId);
+        _forgetCached(connectionId);
         _changes.add(connectionId);
         return true;
       });
@@ -336,6 +340,7 @@ class CommandHistoryRepository {
     if (isLocked()) throw AppException(FailureKind.notAllowed, 'Unlock the app to see command history.');
     final cached = _cache[connectionId];
     if (cached != null) return cached;
+    final version = _cacheVersion;
     final keys = await _loadKeys(create: false);
     if (keys == null) return const [];
     final rows = await store.recent(connectionId, limit: AppSettings.commandHistoryMaxPerServerLimit);
@@ -350,8 +355,16 @@ class CommandHistoryRepository {
     // Locked while decrypting: keep nothing.
     if (isLocked()) throw AppException(FailureKind.notAllowed, 'Unlock the app to see command history.');
     final list = List<HistoryEntry>.unmodifiable(out);
-    _cache[connectionId] = list;
+    // A command recorded, or history cleared, while this was reading: the
+    // list is already old and must not be kept.
+    if (version == _cacheVersion) _cache[connectionId] = list;
     return list;
+  }
+
+  /// Drops the decrypted commands of [connectionId], or of every server.
+  void _forgetCached([String? connectionId]) {
+    _cacheVersion++;
+    connectionId == null ? _cache.clear() : _cache.remove(connectionId);
   }
 
   /// History for autocomplete: [load], or nothing when history is off for
@@ -376,7 +389,7 @@ class CommandHistoryRepository {
   /// Deletes the history of one server. The key stays (other servers use
   /// it), so this deletes rows only.
   Future<int> clearConnection(String connectionId) => _serial(() async {
-    _cache.remove(connectionId);
+    _forgetCached(connectionId);
     final n = await store.deleteForConnection(connectionId);
     _changes.add(connectionId);
     _log.event('Command history cleared for one server', {'rows': n});
@@ -385,7 +398,7 @@ class CommandHistoryRepository {
 
   /// Deletes every remembered command and the key.
   Future<int> clearAll() => _serial(() async {
-    _cache.clear();
+    _forgetCached();
     _keys = null;
     final n = await store.deleteAll();
     await secrets.delete(CredentialVault.commandHistoryKeyRef);
@@ -405,7 +418,7 @@ class CommandHistoryRepository {
       n += await store.trimTo(id, s.commandHistoryMaxPerServer);
     }
     if (n > 0) {
-      _cache.clear();
+      _forgetCached();
       _changes.add(null);
     }
     return n;
@@ -414,7 +427,7 @@ class CommandHistoryRepository {
   /// Drops every decrypted command and the derived keys from memory. Called
   /// when the app locks.
   void forget() {
-    _cache.clear();
+    _forgetCached();
     _keys = null;
   }
 

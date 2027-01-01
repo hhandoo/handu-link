@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/providers.dart';
 import '../../core/platform/android_bridge.dart';
 import '../../core/platform/platform_info.dart';
+import '../sftp/transfer_queue.dart';
 import '../ssh/ssh_connection.dart';
 import 'terminal_session.dart';
 import 'workspace_controller.dart';
@@ -18,6 +19,9 @@ class BackgroundSessions {
     if (!PlatformInfo.isAndroid) return;
     AndroidBridge.listen(onDisconnectAll: disconnectAll);
     _ref.listen(activeConnectionsProvider, (_, _) => _update());
+    // One that waits to reconnect holds no connection, and would never get to
+    // it once Android had stopped the app.
+    _ref.listen(transferQueueProvider.select((q) => _reconnecting(q).join('\n')), (_, _) => _update());
     _ref.listen(workspaceProvider, (_, _) => _watchSessions(), fireImmediately: true);
     _ref.onDispose(() {
       _stopTimer?.cancel();
@@ -40,8 +44,14 @@ class BackgroundSessions {
     return connected.isEmpty ? 'Connecting to $list' : 'Connected to $list';
   }
 
+  static Set<String> _reconnecting(TransferQueue q) => {
+    for (final t in q.tasks)
+      if (t.isRecovering) t.server.label,
+  };
+
   void disconnectAll() {
     _ref.read(workspaceProvider.notifier).closeAll();
+    _ref.read(transferQueueProvider).stopReconnecting();
     unawaited(_ref.read(connectionManagerProvider).disconnectAll());
   }
 
@@ -67,10 +77,10 @@ class BackgroundSessions {
       for (final s in _watched)
         if (s.target == null && s.status == TerminalStatus.connected) s.origin.label,
     ];
-    final text = describe(
-      connected,
-      _watched.where((s) => s.status == TerminalStatus.connecting || s.isReconnecting).map((s) => s.origin.label),
-    );
+    final text = describe(connected, [
+      ..._watched.where((s) => s.status == TerminalStatus.connecting || s.isReconnecting).map((s) => s.origin.label),
+      ..._reconnecting(_ref.read(transferQueueProvider)),
+    ]);
     if (text == null) {
       if (_shown == null) return;
       // A short wait avoids flicker between two connections. Android also

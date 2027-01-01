@@ -669,6 +669,13 @@ Future<void> editGroup(
     confirmLabel: existing == null ? 'Create group' : 'Rename',
   );
   if (name == null || name.trim().isEmpty || !context.mounted) return;
+  if (name.trim().length > ConnectionProfile.maxNameLength) {
+    showError(
+      context,
+      AppException(FailureKind.validation, 'A group name has at most ${ConnectionProfile.maxNameLength} characters.'),
+    );
+    return;
+  }
   final repo = ref.read(groupRepositoryProvider);
   await guarded(
     context,
@@ -678,6 +685,18 @@ Future<void> editGroup(
     ),
   );
 }
+
+/// Moves [group] under [parentId] (null: the top level), asking first when
+/// other group settings then change what its connections do.
+Future<void> moveGroup(BuildContext context, WidgetRef ref, ConnectionGroup group, String? parentId) =>
+    guarded(context, () async {
+      final service = ref.read(groupServiceProvider);
+      final app = ref.read(settingsProvider);
+      final impact = await service.previewMove(group.id, parentId, app);
+      if (!context.mounted) return;
+      if (impact.isNotEmpty && !await confirmGroupImpact(context, impact, confirmLabel: 'Move anyway')) return;
+      await service.moveGroup(group.id, parentId, app);
+    }, errorTitle: 'Could not move the group');
 
 class _GroupRow extends ConsumerWidget {
   const _GroupRow({
@@ -698,7 +717,6 @@ class _GroupRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tree = GroupTree(groups);
-    final repo = ref.read(groupRepositoryProvider);
     // The same items for the right-click menu and the keyboard's menu keys.
     List<MenuItem> menuItems() => [
       MenuButton(
@@ -726,22 +744,11 @@ class _GroupRow extends ConsumerWidget {
         subMenu: [
           MenuButton(
             enabled: group.parentId != null,
-            onPressed: (_) => guarded(
-              context,
-              () => repo.upsert(group.copyWith(parentId: () => null)),
-              errorTitle: 'Could not move the group',
-            ),
+            onPressed: (_) => moveGroup(context, ref, group, null),
             child: const Text('Top level'),
           ),
           for (final target in groups.where((g) => g.id != group.id && !tree.wouldCycle(group.id, g.id)))
-            MenuButton(
-              onPressed: (_) => guarded(
-                context,
-                () => repo.upsert(group.copyWith(parentId: () => target.id)),
-                errorTitle: 'Could not move the group',
-              ),
-              child: Text(tree.path(target.id)),
-            ),
+            MenuButton(onPressed: (_) => moveGroup(context, ref, group, target.id), child: Text(tree.path(target.id))),
         ],
         child: const Text('Move to'),
       ),

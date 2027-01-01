@@ -386,9 +386,14 @@ class BiometricUnlockController extends Notifier<BiometricUnlockState> {
     final raw = await BiometricKeyWrap.seal(passphrase: passphrase, enrollment: enrollment, deviceCredential: false);
     await ref.read(secretStoreProvider).write(CredentialVault.appLockBiometricRef, raw);
     _key = UnwrappedBiometricKey(raw: raw, enrollment: enrollment, deviceCredential: false);
-    await ref
+    final saved = await ref
         .read(settingsProvider.notifier)
         .update((s) => s.copyWith(appLockBiometric: true, appLockBiometricDeviceCredential: false));
+    if (!saved) {
+      _key = null;
+      await _deleteRecord();
+      throw AppException(FailureKind.unknown, 'The setting was not saved.');
+    }
     state = const BiometricUnlockState(armed: true);
     await _record('biometric_unlock_on', 'Turned on biometric unlock of the app lock');
     return BiometricOutcome.success;

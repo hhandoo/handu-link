@@ -8,6 +8,7 @@ import 'package:handu_link/shared/dialogs/app_dialogs.dart';
 import 'package:handu_link/app/app.dart';
 import 'package:handu_link/app/providers.dart';
 import 'package:handu_link/app/router.dart';
+import 'package:handu_link/features/port_forwarding/forwarding_service.dart';
 import 'package:handu_link/features/settings/ui/settings_page.dart';
 import 'package:handu_link/core/platform/platform_info.dart';
 import 'package:handu_link/domain/entities/entities.dart';
@@ -148,6 +149,31 @@ void main() {
     await finish(tester, env);
   });
 
+  for (final (name, size) in [('desktop', const Size(1280, 800)), ('phone', const Size(390, 844))]) {
+    testApp('$name: a forward waiting for its server can be called off', (tester) async {
+      final service = _LostForward();
+      final env = await pumpApp(
+        tester,
+        size: size,
+        location: '/forwarding',
+        overrides: [forwardingServiceProvider.overrideWith((ref) => service)],
+        before: (env) async {
+          await env.connections.upsert(
+            ConnectionProfile(id: 'c', name: 'srv', host: 'srv.example', username: 'u', createdAt: at, updatedAt: at),
+          );
+          await env.forwards.upsert(service.rule);
+        },
+      );
+      expect(find.text('gone'), findsOneWidget);
+      expect(find.text('Start'), findsOneWidget);
+      expectNoOverflow(tester);
+      await tester.tap(find.byWidgetPredicate((w) => w is IconAction && w.tooltip == 'Do not start again'));
+      await settle(tester);
+      expect(service.stopped, ['f']);
+      await finish(tester, env);
+    });
+  }
+
   testApp('the editor sets which commands the app may run on a server', (tester) async {
     final env = await pumpApp(tester, data: true, location: '/connections?id=c1');
     expect(find.text('App commands'), findsOneWidget);
@@ -209,7 +235,7 @@ void main() {
     expect(find.text('github.com/hhandoo/handu-link/blob/main/LICENSE'), findsOneWidget);
     expect(find.text('Developed by Harsh Handoo'), findsOneWidget);
     expect(find.text('github.com/hhandoo'), findsOneWidget);
-    expect(find.text('handoo.harsh@gmail.com'), findsOneWidget);
+    expect(find.textContaining('@'), findsNothing, reason: 'no contact address on the About page');
     await tester.ensureVisible(find.text('Open-source licenses'));
     await settle(tester);
     await tester.tap(find.text('Open-source licenses'));
@@ -326,18 +352,42 @@ void main() {
       before: (env) => AppLockVault(env.secrets).setPassphrase('open sesame'),
     );
     expect(find.textContaining('is locked'), findsOneWidget);
-    Future<void> attempt(String pass) async {
+    Future<void> attempt(String pass, bool Function() done) async {
       await tester.enterText(find.byType(TextField).last, pass);
       await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 2)));
+      await waitFor(tester, done);
       await settle(tester);
     }
 
-    await attempt('wrong');
+    await attempt('wrong', () => find.text('Incorrect passphrase.').evaluate().isNotEmpty);
     expect(find.text('Incorrect passphrase.'), findsOneWidget);
     expect(find.textContaining('is locked'), findsOneWidget);
-    await attempt('open sesame');
+    await attempt('open sesame', () => find.textContaining('is locked').evaluate().isEmpty);
     expect(find.textContaining('is locked'), findsNothing);
     await finish(tester, env);
   });
+}
+
+/// One rule whose connection was lost.
+class _LostForward extends ForwardingService {
+  final rule = PortForwardRule(
+    id: 'f',
+    connectionId: 'c',
+    type: ForwardType.dynamic,
+    bindPort: 1080,
+    autoStart: true,
+    createdAt: DateTime(2026),
+  );
+  final stopped = <String>[];
+
+  @override
+  ActiveForward? statusOf(String ruleId) => ActiveForward(rule)
+    ..status = ForwardStatus.failed
+    ..error = 'gone';
+
+  @override
+  bool wasLost(String ruleId) => true;
+
+  @override
+  Future<void> stop(String ruleId) async => stopped.add(ruleId);
 }

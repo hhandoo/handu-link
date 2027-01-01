@@ -188,6 +188,7 @@ class _RuleRow extends ConsumerWidget {
     final running = s?.status == ForwardStatus.active;
     final starting = s?.status == ForwardStatus.starting;
     final failed = s?.status == ForwardStatus.failed;
+    final waiting = failed && ref.read(forwardingServiceProvider).wasLost(rule.id);
     final (color, state) = switch (s?.status) {
       ForwardStatus.active => (StatusColors.online, 'Running'),
       ForwardStatus.starting => (StatusColors.connecting, 'Starting'),
@@ -226,11 +227,19 @@ class _RuleRow extends ConsumerWidget {
                       onPressed: profile == null ? null : () => startForward(context, ref, rule),
                       child: const Text('Start'),
                     ),
+                  if (waiting) ...[
+                    const SizedBox(width: Space.xs),
+                    IconAction(
+                      icon: LucideIcons.x,
+                      tooltip: 'Do not start again',
+                      onPressed: () => ref.read(forwardingServiceProvider).stop(rule.id),
+                    ),
+                  ],
                   const SizedBox(width: Space.xs),
                   IconAction(
                     icon: LucideIcons.pencil,
-                    tooltip: running ? 'Stop the rule to edit it' : 'Edit',
-                    onPressed: running ? null : () => ForwardingPage._edit(context, ref, existing: rule),
+                    tooltip: running || starting ? 'Stop the rule to edit it' : 'Edit',
+                    onPressed: running || starting ? null : () => ForwardingPage._edit(context, ref, existing: rule),
                   ),
                   IconAction(
                     icon: LucideIcons.trash2,
@@ -382,12 +391,7 @@ class _RuleDialogState extends ConsumerState<_RuleDialog> {
     if (problems.isNotEmpty) return setState(() => _error = problems.join(' '));
     // Conflicting saved rules on the same local port.
     final others = (await ref.read(forwardRepositoryProvider).getAll()).where(
-      (r) =>
-          r.id != rule.id &&
-          r.type != ForwardType.remote &&
-          rule.type != ForwardType.remote &&
-          r.bindPort == rule.bindPort &&
-          r.bindHost == rule.bindHost,
+      (r) => r.id != rule.id && ForwardingService.sameListener(r, rule),
     );
     if (others.isNotEmpty) {
       return setState(
@@ -505,10 +509,7 @@ class _RuleDialogState extends ConsumerState<_RuleDialog> {
               child: const Text('Start automatically when a terminal connects to this server').small(),
             ),
           ),
-          if (_bindHost.text.trim() != '127.0.0.1' &&
-              _bindHost.text.trim() != 'localhost' &&
-              _bindHost.text.trim() != '::1' &&
-              _type != ForwardType.remote) ...[
+          if (!Validators.isLoopback(_bindHost.text) && _type != ForwardType.remote) ...[
             const SizedBox(height: Space.sm),
             const NoticePanel(
               tone: NoticeTone.warning,

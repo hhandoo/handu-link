@@ -14,6 +14,7 @@ the rest when you need it.
 - [Command history and suggestions](#command-history-and-suggestions)
 - [Telnet and serial connections](#telnet-and-serial-connections)
 - [Files (SFTP)](#files-sftp)
+- [Transfers](#transfers)
 - [Port forwarding](#port-forwarding)
 - [Snippets](#snippets)
 - [The command palette](#the-command-palette)
@@ -76,7 +77,7 @@ name, last connected, most used, host or date added.
 Click **Import** on the connections page:
 
 - **OpenSSH config** reads `~/.ssh/config` (or a file you choose), including
-  `Include` files, `ProxyJump` and `IdentityFile`. You pick which hosts to
+  `Include` files, `ProxyJump`, `IdentityFile` and `SetEnv`. You pick which hosts to
   import, and whether the keys named by `IdentityFile` are imported into the
   app's key store too.
 - **handuLINK export** restores a file exported from this app,
@@ -84,8 +85,10 @@ Click **Import** on the connections page:
   have are kept unless you choose to replace them, host keys in the file are
   trusted only if you tick the box, and forwarding rules come in stopped and
   listening on this machine only. A saved password or key is only linked to a
-  connection if the file includes it, or the server is the same. An import
-  either succeeds completely or changes nothing.
+  connection if the file includes it, or the server is the same. Records that
+  are damaged are skipped and listed. A connection whose jump host is missing
+  from the file does not connect until you choose one: it never goes direct
+  instead. If anything fails while saving, nothing is changed.
 - **From a cloud CLI** (Windows, macOS and Linux) lists your servers through
   a cloud's own command-line tool, see below.
 
@@ -210,6 +213,7 @@ command policy and the environment tag.
 - **Delete group** asks whether its connections **Keep their current values**
   (the default; secret variables are copied into each connection) or **Use
   the parent group's settings**.
+- Moving a connection to another group shows first what would change for it.
 
 The connection list, the dashboard, details, **Copy ssh command**, the server
 monitor and an ssh_config export all use the values a connection actually
@@ -237,7 +241,9 @@ The server's host key is checked as always.
 
 Deleting a proxy that something uses asks where those connections should go:
 another proxy, or **No proxy: connect directly**, which the dialog warns
-reveals your address to their servers.
+reveals your address to their servers. Deleting an SSH connection that is the
+jump host of others asks the same: it names them, and they go through another
+connection or, only if you choose it, directly.
 
 If a proxy only lets through port 443, the SSH server has to listen on 443
 too: the proxy decides which ports it will connect to.
@@ -255,6 +261,13 @@ app lists those hosts when the export is saved.
 | **Password** | Simple, but a key is safer. Tick **Save this password** to keep it in your system's credential store; otherwise the app asks each time |
 | **Key** | Recommended. Choose a key from **SSH keys**, import one, or click **Generate…** |
 | **SSH agent** | Uses the keys already loaded in your agent: `ssh-agent` on macOS and Linux, the OpenSSH agent service on Windows. Desktop only |
+
+Some servers ask for more than one thing, such as a key and then a password or
+a code. The app asks you for each. A saved password is used only when the
+server asks for the account's password, never for a code, and one that was
+refused is not sent again: you can type another, up to three tries in all. A
+password you type can be saved in the credential store; that happens only
+after it has worked.
 
 ### SSH keys
 
@@ -326,9 +339,20 @@ server's key the first time you connect and checks it every time after that.
   choose **Replace key & connect**; otherwise, choose **Abort connection** and ask the server's administrator.
   There is deliberately no "connect anyway".
 
-**Known hosts** in the sidebar lists every remembered key. You can remove keys
-and import your existing `~/.ssh/known_hosts`. A key marked `@revoked` in an
-imported file is refused on every server.
+**Known hosts** in the sidebar lists every remembered key. You can import your
+existing `~/.ssh/known_hosts`, and:
+
+- **Add key**: trust a server before you first connect. Paste its public host
+  key, such as the content of `/etc/ssh/ssh_host_ed25519_key.pub`, which you
+  got in a way you trust. The app shows its fingerprint and asks.
+- **Replace key**: enter the new key of a server that was reinstalled. The old
+  and new fingerprints are shown first.
+- **Mark as revoked**: for a key that may have been stolen. It is refused on
+  every server, without a question, like a key marked `@revoked` in an imported
+  file. Removing the entry undoes that.
+- **Remove**: the next connection asks about the key again.
+
+Host key certificates (`@cert-authority` lines) are not supported.
 
 Settings → SSH can make the app **reject unknown hosts** instead of asking,
 for when every server you use is already known.
@@ -339,14 +363,32 @@ for when every server you use is already known.
 
 - **Tabs**: each connection opens in a tab. <kbd>Ctrl</kbd>+<kbd>Tab</kbd> moves
   between them; <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> opens another tab
-  on the same connection.
+  on the same connection. <kbd>Ctrl</kbd>+<kbd>1</kbd> to <kbd>Ctrl</kbd>+<kbd>9</kbd> go to a tab by its number
+  (<kbd>⌘</kbd>+<kbd>1</kbd> to <kbd>⌘</kbd>+<kbd>9</kbd> on a Mac).
 - **Split panes**: <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> splits right,
   <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> splits down. Panes on the same
   server share one connection, so splitting is instant and doesn't log in again.
 - **Picking up where you left off**: with Settings → General → On startup set
   to **Restore previous workspace**, your tabs reopen and every server is
   reconnected at once. A passphrase or password several of them share is asked
-  for once, and so is a new host key they all present.
+  for once, and so is a new host key they all present. The tab and pane you
+  were in are in front again.
+- **Selecting text**: drag with the mouse, or press
+  <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> (<kbd>⌘</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>) to select with the keyboard. The
+  arrow keys extend the selection, with <kbd>Ctrl</kbd> by words; <kbd>Home</kbd>,
+  <kbd>End</kbd>, <kbd>Page Up</kbd> and <kbd>Page Down</kbd> work too. <kbd>Space</kbd> starts
+  again at the cursor, <kbd>Enter</kbd> copies and <kbd>Esc</kbd> leaves.
+- **The last command's output**: <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Y</kbd> (<kbd>⌘</kbd>+<kbd>Shift</kbd>+<kbd>Y</kbd>)
+  copies it. The app must know where the command began and ended; the
+  [prompt marks](#command-history) make that certain.
+- **Links**: <kbd>Ctrl</kbd>+click (<kbd>⌘</kbd>+click) a web address to open it in your
+  browser, or choose **Open link** from the right-click menu. Only `http` and
+  `https` addresses open. When a program shows other text for a link, the app
+  shows the real address and asks first.
+- **Full screen**: <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> (<kbd>⌘</kbd>+<kbd>Shift</kbd>+<kbd>Return</kbd>) gives the whole
+  window to the terminal. <kbd>Esc</kbd> still goes to your shell: leave with the
+  same keys, <kbd>F11</kbd>, the button at the top edge, or Back on Android.
+  <kbd>F11</kbd> by itself makes the app's window full screen.
 - **Find**: <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> searches the output,
   with match case, whole word and regular expressions. In a long scrollback the
   search runs once you pause typing; <kbd>Enter</kbd> searches at once.
@@ -359,9 +401,9 @@ for when every server you use is already known.
     <kbd>Ctrl</kbd>+<kbd>Insert</kbd> and <kbd>Shift</kbd>+<kbd>Insert</kbd> work too.
     On a Mac use <kbd>⌘</kbd>+<kbd>C</kbd>, <kbd>⌘</kbd>+<kbd>V</kbd> and
     <kbd>⌘</kbd>+<kbd>A</kbd>.
-  - Right-click opens a menu with only what applies: Copy (with a selection),
-    Paste, Copy current command, Open link, Select all, Find, Clear, splits,
-    Reconnect and Disconnect.
+  - Right-click opens a menu with only what applies, such as Copy (with a
+    selection), Paste, **Open link**, Find, the splits and **Settings of this
+    terminal**.
   - Pasting several lines asks first, so a stray paste can't run commands you
     didn't mean to. A single pasted line waits for <kbd>Enter</kbd>.
   - Settings → Terminal can copy text as soon as you select it.
@@ -372,8 +414,16 @@ for when every server you use is already known.
   <kbd>Ctrl</kbd>+<kbd>0</kbd> resets.
 - **Reconnect**: if a connection drops, the app reconnects on its own (Settings
   → General sets how many times), or press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>.
+  If it was a tab you are not looking at, the tab is marked and a message
+  offers **Show**. A server that stops answering counts as lost after three
+  keep-alive intervals without a sign of it, about two minutes with the
+  default of 30 seconds.
 - **Profiles**: Settings → Terminal sets the font, size, colour theme, cursor,
-  scrollback and bell. A server can use its own profile.
+  scrollback and bell. A server can use its own profile. **Follow light and
+  dark mode** uses a second colour scheme in light mode.
+- **Settings of this terminal** in the command palette changes the scheme,
+  font, size, cursor and scrollback of one terminal until it is closed. **Reset
+  to profile** goes back.
 
 App shortcuts use <kbd>Ctrl</kbd>+<kbd>Shift</kbd> on Windows and Linux so that
 plain <kbd>Ctrl</kbd> keys (<kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>R</kbd>,
@@ -535,8 +585,8 @@ favorites, recent and groups. **New SFTP connection** opens a form with:
 - **Authentication**: a password (kept in your operating system's credential
   store, never in the database), a saved password, a key, or the SSH agent.
 - **Transfer preferences**: the folder to open on the server and on your
-  computer, what to do when a file already exists (ask, replace, skip, or keep
-  both with a numbered name), whether copies keep their modification times,
+  computer, what to do when a file already exists (see
+  [When a file is already there](#when-a-file-is-already-there)), whether copies keep their modification times,
   and whether to show hidden files.
 - **Advanced**: connect timeout, keep-alive, and an SSH connection to reach the
   server through (a jump host).
@@ -553,21 +603,99 @@ SSH connection without saving anything: choose **Browse files** on an SSH
 connection.
 
 - **Copy** files and folders by dragging them between the panes, or from your
-  file manager onto the server pane.
-- Right-click a file to **rename**, **move**, **delete**, **change its
-  permissions** or **copy its path**.
-- Type a path into the address bar to jump to it. The eye button shows hidden
-  files.
+  file manager onto the server pane. Double-clicking a file copies it to the
+  other side; <kbd>Enter</kbd> previews it.
+- **Move around** with the folder buttons in the path, the back, forward and
+  up buttons, or by typing a path (the pencil, or <kbd>Ctrl</kbd>+<kbd>L</kbd>). `~` and paths
+  relative to the current folder work too. The house button goes back to the
+  start folder.
+- **Sort** by name, size, date or type from a column's header or the menu.
+  Folders come first. The eye button shows hidden files. Both are remembered.
+- **Filter** the folder on show with <kbd>Ctrl</kbd>+<kbd>F</kbd>. **Search in all folders
+  below…** in the pane's menu looks for a part of a name, or a pattern such
+  as `*.log`, and shows at most 1,000 results. It reads the folders over SFTP,
+  so a large tree takes a while; it does not follow links.
+- **Right-click** a file or folder (or use its menu) to preview, edit,
+  compare, copy to the other side, rename, move, change permissions or owner,
+  copy the path or delete. A folder also has **Open terminal here**, which
+  opens a new SSH session in that folder.
 - Each pane remembers its folder: go to another page and back, and both panes
-  are where you left them. The house button goes back to the start folder.
+  are where you left them. The connection stays open too.
 
-### Transfers
+The [keyboard shortcuts](#in-the-file-browser) work in both panes.
 
-The **transfer panel** at the bottom shows each transfer's percentage, speed
-and time left. Filter it by running, queued, completed or failed; cancel a
-transfer, retry one that failed, or clear finished ones. Settings → SFTP &
-transfers sets how many run at once. While files arrive, the pane they go to
-is updated a few times a second, and once more when the last one is done.
+### Moving, deleting and permissions
+
+- **Delete…** is permanent, here and on the server: there is no recycle bin.
+  The question names what goes.
+- **Permissions…** sets read, write and execute for the owner, the group and
+  others, by ticking boxes or as a number such as `644`. For folders, **Also
+  change everything inside the folders** applies it to what is in them.
+- **Owner…** sets the user and group by their numbers. Most servers allow
+  that only to `root`.
+- Large jobs show their progress and can be stopped. They go on when you open
+  another page, one at a time for each side. What could not be done is listed.
+
+### Preview
+
+**Preview** shows the first 1 MB of a text file, and PNG, JPEG, GIF, WebP and
+BMP pictures of up to 10 MB. Nothing of a server's file is written to this
+computer for it.
+
+### Editing text files
+
+**Edit** in a file's menu (<kbd>F4</kbd>) opens a text file of up to 1 MB, on the
+server or on this computer. <kbd>Ctrl</kbd>+<kbd>S</kbd> saves, <kbd>Ctrl</kbd>+<kbd>F</kbd> finds.
+
+- Line endings, permissions, owner and group are kept, and a link stays a link.
+  If the server does not allow that, or the file has several names (hard
+  links), the app asks how to save.
+- Before saving, the app checks that the file is still the one you opened. If
+  it changed, you choose: **Overwrite**, **Reload**, **Save as…** or
+  **Cancel**.
+- The new version is written beside the old one and then takes its place, so a
+  dropped connection leaves the old version. Where that is not possible, such
+  as in a folder you may not write to, the app asks before it writes into the
+  file itself. If that stops half way, the file is incomplete until you save
+  again.
+- When the connection is lost your text stays in the editor: **Reconnect**,
+  then save.
+- Files that are not UTF-8 text open read-only in the preview.
+
+Your text is kept in memory only until you save it. The app asks before it
+closes with unsaved text, but Android may end an app in the background, and
+the text is lost then. Above about 250 KB typing may be slow. Access lists
+(ACLs) and other extended attributes are not carried over to the new version.
+
+### Comparing and synchronising
+
+The **Compare folders** button in the file browser compares the two folders on
+show, with everything in them. It lists what is only on one side, newer on one
+side, or of a different size.
+
+- Files of the same size whose times are within 2 seconds count as the same.
+  **Compare contents** reads those and compares their SHA-256 checksums, if
+  the server can compute them.
+- Links are not followed, and at most 100,000 items on each side are compared.
+- For a text file of up to 1 MB, the button in its row shows the lines that
+  differ. **Compare with the server…** in a file's menu does that for one
+  file.
+
+To synchronise, tick the differences, choose **Upload changes**, **Download
+changes** or **Both ways, newer wins**, and click **Show plan**. The plan lists
+every step, and nothing has been changed yet. Steps that would put an older
+file in place of a newer one start unticked.
+
+- **Nothing is deleted** unless you tick **Also delete what is only on …** and
+  confirm it. Those files are then gone for good. Deleting comes last: if a
+  folder could not be read, a copy failed or you stopped it before that,
+  nothing is deleted. **Both ways** never deletes.
+- Each file and folder is looked at again just before it is changed. What
+  changed since the comparison is left alone and reported. SFTP cannot rule
+  out a change in the very moment between the two.
+- Copies appear in the transfer list, and go on if you close the window. If
+  the connection is lost the synchronisation ends; copies that were under way
+  resume as transfers. Compare again for the rest.
 
 ### Folder sizes
 
@@ -585,6 +713,157 @@ a long time and load the server. To measure one, right-click a folder and choose
   **cached**, with when it was measured and a **Recalculate** button. Nothing
   is refreshed in the background.
 
+## Transfers
+
+<img src="screenshots/transfers.png" alt="The Transfers page" width="800">
+
+Everything you copy is a transfer. **Transfers** in the sidebar lists them all;
+the panel at the bottom of the file browser shows the same ones. They go on
+when you open another page.
+
+### What the states mean
+
+| State | Meaning |
+| --- | --- |
+| **Queued** | Waits for its turn |
+| **Active** | Is being copied or checked |
+| **Paused** | You paused it, or it waits for a decision |
+| **Interrupted** | Something else stopped it, such as a lost connection. The line below the name says what happens next: waiting to reconnect, reconnecting, signing in, or what it needs from you |
+| **Completed** | The whole copy is in place |
+| **Failed** | It stopped with an error, shown in the row |
+| **Cancelled** | You cancelled it |
+
+Each row has the buttons that make sense now: **Pause**, **Resume**,
+**Reconnect now**, **Retry**, **Cancel**, **Open file** or **Open folder**.
+When a transfer needs you, the button says so: **Sign in…**, **Check key…**,
+**Decide…** or **Continue…**. Click a row for its details: paths, times, what
+was checked, and the files of a folder that failed.
+
+**Pause all**, **Resume all**, **Retry failed** and **Clear** are at the top.
+**Resume all** leaves out transfers whose server or host key changed: look at
+those one by one.
+
+### When the connection drops
+
+1. The transfer becomes **Interrupted**. What has arrived is kept.
+2. The app waits 2 seconds and reconnects. After each failure it waits twice
+   as long, up to a minute, and gives up after 10 tries. **Reconnect now** does
+   not wait.
+3. The server's host key is checked as always, and the app signs in with the
+   saved login.
+4. It checks that the source file still has the same size and date, and that
+   the end of the partial copy matches the source.
+5. The transfer goes on from there.
+
+The app never asks anything on its own while it reconnects. If a password, a
+passphrase, a code, a touch on a security key or a decision about a host key
+is needed, the transfer waits, and shows a button for it. That is also so for:
+
+- **Quick connections**, which are not saved: connect again yourself.
+- **Another server.** If the saved connection now has another address, user or
+  host key, the transfer does not continue until you confirm it.
+- **A changed source.** The transfer stops, and **Decide…** lets you keep the
+  partial copy, discard it, or restart with the new version.
+
+If the partial copy does not match the source, the app starts that file again
+by itself and says so. Disconnecting from a server yourself also interrupts
+its transfers, but the app does not reconnect then. They go on when you
+connect again.
+
+### After closing the app
+
+Unfinished transfers are still in the list after you close the app, or after a
+crash or a power cut. They wait for **Resume**, unless **Continue after a
+restart** is on. The end of the partial copy is checked first, so after a crash
+or a power cut some of the last data may be copied again.
+
+### Partial files
+
+Until a copy is complete it is a file beside its destination, named like
+`.report.pdf.1a2b3c4d5e6f-0.handulink-part`. Only then does it get its real
+name, in one step. So a file under its real name is complete, and a file being
+replaced stays as it was until that moment. There are three exceptions:
+
+- A few servers cannot replace a file in one step. There the old file is put
+  aside as `….handulink-old` for a moment.
+- If you may write to a file on the server but not to its folder, the app
+  writes into the file itself. Such an upload cannot resume, and stopping it
+  leaves the file incomplete; the app warns before you cancel it.
+- **Continue it**, for a partial copy that was already there, adds to that
+  file.
+
+**Cancel** asks whether to keep the partial copy, so that **Retry** can go on
+from it, or to delete it. Removing a failed or cancelled transfer from the
+list deletes its partial copy, after asking. If the server cannot be reached,
+the partial copy there is removed the next time you connect.
+
+### When a file is already there
+
+Unless the settings say what to do, the app shows both files with their size
+and date, and which is newer:
+
+| Choice | What it does |
+| --- | --- |
+| **Replace** | The new copy takes its place, once it is complete |
+| **Replace if older** | Only if the file there is older than the source. Offered when there are several files |
+| **Continue it** | For a shorter copy of the same file: adds what is missing, if the part that is there matches |
+| **Keep both** | The copy gets a numbered name |
+| **Skip** | Leaves the file alone |
+
+With several files you can choose for each one or **For all of them**. A folder
+that exists can be merged: files are added to it, and nothing in it is deleted. If a
+file appears at the destination only while the transfer runs, the app never
+replaces it without asking.
+
+### What is checked
+
+- The **size** of every copy is compared with the source before it gets its
+  real name.
+- **Check copies with SHA-256** also compares checksums. The server computes
+  its own with a program such as `sha256sum`. If it has none, or the
+  connection's **Commands from the app** is **Off**, the transfer's details
+  say that only the size was checked.
+- **Free space** is checked before copying 1 MB or more, on this computer, and on servers
+  that can tell.
+
+### Order and limits
+
+Waiting transfers start from the top, those with **High** priority first and
+**Low** last. Drag a waiting row, or press <kbd>Alt</kbd>+<kbd>↑</kbd> or
+<kbd>Alt</kbd>+<kbd>↓</kbd>, to move it. The priority is in its menu.
+
+Settings → SFTP & transfers:
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| When a file already exists | Ask each time | Or always overwrite, overwrite older files, skip, keep both, or continue partial files. An SFTP connection can have its own choice |
+| Keep modification times | On | Copies get the date of their source |
+| Transfers at once | 2 | 1 to 8 |
+| Downloads at once, Uploads at once | 2 each | Never more than the number above |
+| Check copies with SHA-256 | Off | See above |
+| Keep permissions | Off | Copies get exactly the permissions of their source |
+| Keep failed transfers | On | When off, a failed one is removed from the list with its partial copy |
+| Continue when connected again | On | When off, interrupted transfers wait until you resume them |
+| Reconnect by itself | On | For saved connections, with their saved login |
+| Tries before giving up | 10 | 1 to 100 |
+| First wait (seconds) | 2 | 1 to 300 |
+| Continue after a restart | Off | Once the app is unlocked |
+
+Good to know:
+
+- When you download a folder, a link to a file is copied as that file. Links to
+  folders and broken links are left out. When you upload a folder, all links
+  in it are left out. So are devices and pipes, both ways. The details list
+  what was left out.
+- A folder can have at most 100,000 items, 64 levels deep.
+- The list keeps the last 200 finished transfers. Unfinished ones stay, and so
+  do failed or cancelled ones with a partial copy to go on from.
+- There is no speed limit setting, and files cannot be copied straight from
+  one server to another.
+- Resuming was tested with real OpenSSH servers, on Linux. On Windows, macOS
+  and Android the same code runs, but it has not been tried there with long
+  transfers.
+
 ## Port forwarding
 
 <img src="screenshots/port-forwarding.png" alt="Saved tunnels" width="800">
@@ -598,8 +877,17 @@ a long time and load the server. To measure one, right-click a folder and choose
 | **Dynamic** (`-D`) | A SOCKS5 proxy on your computer that sends traffic through the server | Point your browser at `localhost:1080` to browse as if you were on the server's network |
 
 Click **Start** to open a tunnel and **Stop** to close it. Tick **Start
-automatically when a terminal connects to this server** to open it on its own. Tunnels listen on `127.0.0.1` by
-default, so only your computer can use them.
+automatically when a terminal connects to this server** to open it on its own.
+Tunnels listen on `127.0.0.1` by default, so only your computer can use them.
+
+- A running tunnel shows how many connections are open and how much went
+  through. The app does not log where a dynamic tunnel's traffic goes.
+- When the SSH connection is lost, the tunnel stops and says so. It starts
+  again the next time that server is connected, unless you click **Do not
+  start again**. The tunnel does not reconnect to the server by itself.
+- A dynamic tunnel is a SOCKS5 proxy without a login. It carries TCP
+  connections over IPv4, IPv6 and by name; names are looked up by the server.
+  SOCKS4, UDP and incoming connections (`BIND`) are not supported.
 
 ## Snippets
 
@@ -746,7 +1034,8 @@ Grafana…) so you can check them and open them in your browser.
 key decisions, file transfers, tunnels, endpoint and reachability checks,
 and changes to your credentials, keys and configuration. Search it, filter
 it by server or type, and export it as CSV or JSON. Settings → Backup & data sets how long it
-is kept, or turns it off.
+is kept, or turns it off. The page shows the newest 500 matches; an export
+contains all of them.
 
 ## Backups, export and moving to a new computer
 
@@ -760,7 +1049,8 @@ Settings → **Backup & data**:
 - **Import** on the new computer restores the file.
 - **Back up database** saves a copy of the whole database (everything except
   secrets, which are never in it). Settings, activity and connection history
-  are included; typed command history is not.
+  are included; typed command history is not. Restoring one does not bring back
+  unfinished transfers, which could otherwise go on from a state long gone.
 
 Before upgrading its database to a new version, the app always saves a copy
 of the old one first. These safety copies, kept in the data folder, are
@@ -775,7 +1065,7 @@ whole copies: they include typed command history, still encrypted.
 | Terminal | Terminal profiles, bell, copy on select, <kbd>Ctrl</kbd>+<kbd>V</kbd>, paste confirmation, command history, suggestions |
 | SSH | Default port and user, connect timeout, keep-alive, unknown host keys, OpenSSH config import |
 | Network | Saved SOCKS5 and HTTP proxies |
-| SFTP & transfers | Default conflict policy, modification times, hidden files, transfers at once |
+| SFTP & transfers | What to do with existing files, modification times, permissions, hidden files, transfers at once, checksums, reconnecting (see [Order and limits](#order-and-limits)) |
 | Security | Where secrets are stored, app lock with a passphrase, changing the passphrase, biometric unlock, and auto-lock time |
 | Backup & data | Where the database is, export, import, database backups, how long history is kept |
 | Integrations | Paths of the programs the app can run (aws, doctl, az, ansible-playbook), cloud import, launch links |
@@ -784,12 +1074,21 @@ whole copies: they include typed command history, still encrypted.
 | Keyboard shortcuts | Every shortcut |
 | About | Version, update checks, links |
 
+If the app cannot save a setting, it says so and the setting goes back to what
+it was. If a saved setting is damaged, only that one returns to its default;
+a damaged app lock setting counts as on.
+
 ### App lock and biometric unlock
 
 Settings → Security → App lock → **Require a passphrase to use the app**
 locks the app with a passphrase of your choice, after the time you set and
 with **Lock now** (or *lock application* in the command palette). **App
-passphrase → Change passphrase…** changes it.
+passphrase → Change passphrase…** changes it. The time is 15 minutes unless you
+change it; `0` turns locking after inactivity off. Keys, clicks and typing on a
+phone's keyboard count as activity, output from a server does not. Time the
+computer was asleep counts too: if it was too long, the first key or click
+locks the app and does nothing else. Transfers and terminals keep running
+behind the lock.
 
 With the app lock on, **Unlock with Touch ID** (macOS), **Unlock with Windows
 Hello** (Windows) or **Unlock with fingerprint or face** (Android) lets
@@ -834,7 +1133,7 @@ their answer.
 The app checks GitHub for a new version about once a day, and shows a banner
 when there is one:
 
-- **Update now** downloads the new version, checks it against the release's
+- **Install update** downloads the new version, checks it against the release's
   `SHA256SUMS`, and installs it. The app restarts into the new version (on
   Android, you confirm the installation).
 - **What's new** opens the release notes.
@@ -845,7 +1144,8 @@ Settings → About has **Check now**, and a switch to turn update checks off.
 With checks off, the app never connects to anything you didn't ask it to.
 
 If the app can't install the update itself (for example, a copy you built
-yourself), **Download** opens the release page instead.
+yourself), the button says **Download update** and opens the release page
+instead.
 
 ## Android
 
@@ -855,8 +1155,10 @@ yourself), **Download** opens the release page instead.
   <kbd>Ctrl</kbd>, <kbd>Alt</kbd>, arrows and more. <kbd>Ctrl</kbd> and
   <kbd>Alt</kbd> stay pressed for the next key.
 - Sessions stay connected in the background, with a notification you can use
-  to disconnect everything. Android may still close them after a long time
-  with the screen off; the app reconnects when you come back.
+  to disconnect everything (**Disconnect all**). That also stops attempts to
+  reconnect interrupted transfers, which then wait for you. Android may still
+  close sessions after a long time with the screen off; the app reconnects
+  when you come back.
 - Import keys and OpenSSH config files from your Downloads folder or any
   document provider. Downloaded files go to **Phone files** in the SFTP browser.
 - The app is excluded from Google's cloud backup, so your servers aren't
@@ -868,11 +1170,12 @@ yourself), **Download** opens the release page instead.
 
 ## Keyboard shortcuts
 
-On a Mac, read <kbd>⌘</kbd> for <kbd>Ctrl</kbd>+<kbd>Shift</kbd>.
+On a Mac, read <kbd>⌘</kbd> for <kbd>Ctrl</kbd>+<kbd>Shift</kbd>, unless the
+table says otherwise.
 
 | Action | Windows and Linux |
 | --- | --- |
-| Command palette | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd> |
+| Command palette | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>, or <kbd>Ctrl</kbd>+<kbd>K</kbd> outside a terminal |
 | Quick connect | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> |
 | New connection | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> |
 | New tab on the same connection | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> |
@@ -880,16 +1183,51 @@ On a Mac, read <kbd>⌘</kbd> for <kbd>Ctrl</kbd>+<kbd>Shift</kbd>.
 | Split right | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> |
 | Split down | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> (Mac: <kbd>⌘</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>) |
 | Next / previous tab | <kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd> (Mac: <kbd>⌃</kbd>+<kbd>Tab</kbd> / <kbd>⌃</kbd>+<kbd>⇧</kbd>+<kbd>Tab</kbd>) |
+| Go to tab 1 to 9 | <kbd>Ctrl</kbd>+<kbd>1</kbd> to <kbd>Ctrl</kbd>+<kbd>9</kbd> (Mac: <kbd>⌘</kbd>+<kbd>1</kbd> to <kbd>⌘</kbd>+<kbd>9</kbd>) |
 | Next / previous pane | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>]</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>[</kbd> |
 | Find in terminal | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> |
 | Copy / paste / select all (terminal) | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> / <kbd>V</kbd> / <kbd>A</kbd> |
+| Select text with the keyboard | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> (Mac: <kbd>⌘</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>) |
+| Copy the last command's output | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Y</kbd> (Mac: <kbd>⌘</kbd>+<kbd>Shift</kbd>+<kbd>Y</kbd>) |
+| Scroll a page | <kbd>Shift</kbd>+<kbd>Page Up</kbd> / <kbd>Shift</kbd>+<kbd>Page Down</kbd> |
 | Clear terminal | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> (Mac: <kbd>⌘</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>) |
 | Reconnect | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> |
 | Zoom in / out / reset | <kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>Ctrl</kbd>+<kbd>-</kbd> / <kbd>Ctrl</kbd>+<kbd>0</kbd> (Mac: <kbd>⌘</kbd>) |
-| Toggle sidebar | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> |
+| Full-screen terminal | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> (Mac: <kbd>⌘</kbd>+<kbd>Shift</kbd>+<kbd>Return</kbd>) |
 | Full screen | <kbd>F11</kbd> (Mac: <kbd>⌃</kbd>+<kbd>⌘</kbd>+<kbd>F</kbd>) |
+| Toggle sidebar | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> |
 | Settings | <kbd>Ctrl</kbd>+<kbd>,</kbd> (Mac: <kbd>⌘</kbd>+<kbd>,</kbd>) |
-| Lock the app | From the command palette |
+| This list | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F1</kbd> (Mac: <kbd>⌘</kbd>+<kbd>/</kbd>) |
+| Lock the app, settings of this terminal | From the command palette |
+
+### In the file browser
+
+On a Mac, read <kbd>⌘</kbd> for <kbd>Ctrl</kbd>.
+
+| Action | Keys |
+| --- | --- |
+| Move / extend the selection | Arrows, <kbd>Page Up</kbd>, <kbd>Page Down</kbd>, <kbd>Home</kbd>, <kbd>End</kbd> / the same with <kbd>Shift</kbd> |
+| Open a folder, preview a file | <kbd>Enter</kbd> |
+| Up one folder | <kbd>Backspace</kbd> or <kbd>Alt</kbd>+<kbd>↑</kbd> |
+| Back / forward | <kbd>Alt</kbd>+<kbd>←</kbd> / <kbd>Alt</kbd>+<kbd>→</kbd> |
+| Rename | <kbd>F2</kbd> |
+| Edit a text file | <kbd>F4</kbd> |
+| Refresh | <kbd>F5</kbd> |
+| Delete | <kbd>Delete</kbd> (Mac: also <kbd>⌘</kbd>+<kbd>Backspace</kbd>) |
+| Select all | <kbd>Ctrl</kbd>+<kbd>A</kbd> |
+| Filter this folder | <kbd>Ctrl</kbd>+<kbd>F</kbd> |
+| Type a path | <kbd>Ctrl</kbd>+<kbd>L</kbd> |
+| Clear the selection, then the filter | <kbd>Esc</kbd> |
+
+### In the text editor and the transfer list
+
+| Action | Keys |
+| --- | --- |
+| Save | <kbd>Ctrl</kbd>+<kbd>S</kbd> (Mac: <kbd>⌘</kbd>+<kbd>S</kbd>) |
+| Find / next / previous match | <kbd>Ctrl</kbd>+<kbd>F</kbd> (Mac: <kbd>⌘</kbd>+<kbd>F</kbd>) / <kbd>F3</kbd> / <kbd>Shift</kbd>+<kbd>F3</kbd> |
+| Leave the text with the keyboard | <kbd>Shift</kbd>+<kbd>Tab</kbd> |
+| Details of a transfer | <kbd>Enter</kbd> or <kbd>Space</kbd> |
+| Move a waiting transfer | <kbd>Alt</kbd>+<kbd>↑</kbd> / <kbd>Alt</kbd>+<kbd>↓</kbd> |
 
 Settings → Keyboard shortcuts shows the same list for your system.
 
@@ -899,6 +1237,8 @@ Settings → Keyboard shortcuts shows the same list for your system.
 | --- | --- |
 | Connections, groups, snippets, tunnels, known hosts, history, settings | A SQLite database in the app's data folder. Settings → Backup & data shows its exact path |
 | Passwords, private keys, passphrases, proxy passwords, secret variables, the command history key | Your system's credential store only: the macOS Keychain, the Secret Service on Linux (GNOME Keyring, KWallet, KeePassXC), Android storage encrypted with a key in Android's Keystore, or on Windows a file in the app's data folder encrypted with DPAPI for your Windows account |
+| The transfer list | In the database: names, paths and servers, the last 200 finished ones and all that can still go on, until you clear them |
+| Partial copies of unfinished transfers | Beside the destination of each, named `….handulink-part` |
 | Command history (when turned on) | Encrypted, in the database; never in the backups or exports you make (the app's own safety copies of the database keep it, encrypted) |
 | Log files | `logs/` next to the database, at most 3 files of 1 MB, with secrets removed. Settings → Diagnostics turns them off or deletes them |
 | Update downloads | A new private folder (`handu-link-update-…`) in the system's temporary folder (on Android, the app's cache); earlier ones are removed before each download |

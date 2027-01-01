@@ -95,7 +95,7 @@ class _ConnectionEditorState extends ConsumerState<ConnectionEditor> {
   final _anchors = <String, GlobalKey>{};
 
   /// The error keys in the order their fields appear in the form.
-  static const _fieldOrder = ['host', 'port', 'user', 'key', 'jump', 'timeout', 'keepAlive', 'env', 'metadata'];
+  static const _fieldOrder = ['host', 'port', 'user', 'name', 'key', 'jump', 'timeout', 'keepAlive', 'env', 'metadata'];
 
   Widget _anchor(String errorKey, Widget child) => KeyedSubtree(
     key: _anchors.putIfAbsent(errorKey, () => GlobalKey(debugLabel: errorKey)),
@@ -162,6 +162,11 @@ class _ConnectionEditorState extends ConsumerState<ConnectionEditor> {
     if (port == null || port < 1 || port > 65535) _errors['port'] = 'Port must be 1–65535.';
     if (_user.text.trim().isEmpty && !_inherits.contains(InheritableField.username)) {
       _errors['user'] = 'Username is required.';
+    } else if (_user.text.trim().isNotEmpty) {
+      if (Validators.sshUsername(_user.text) case final error?) _errors['user'] = error;
+    }
+    if (_name.text.trim().length > ConnectionProfile.maxNameLength) {
+      _errors['name'] = 'At most ${ConnectionProfile.maxNameLength} characters.';
     }
     final timeout = int.tryParse(_timeout.text.trim());
     if (timeout == null || timeout < 1 || timeout > 300) _errors['timeout'] = '1–300 seconds.';
@@ -294,35 +299,22 @@ class _ConnectionEditorState extends ConsumerState<ConnectionEditor> {
     try {
       final now = DateTime.now();
       final id = widget.existing?.id ?? const Uuid().v4();
-      // Secret values go to the credential store under this connection's id;
-      // the database gets the variables with those values empty.
-      final entered = _envVars.value;
-      final envVars = SecretScope.isUsableId(id)
-          ? await ref
-                .read(credentialVaultProvider)
-                .saveEnvVars(SecretScope.connection(id), entered, previous: widget.existing?.envVars ?? const [])
-          : [for (final v in entered.where((v) => !v.secret)) v];
       final name = _name.text.trim().isEmpty ? _host.text.trim() : _name.text.trim();
-      var credentialId = _auth == AuthMethod.password || _auth == AuthMethod.keyboardInteractive ? _credentialId : null;
-      if (_auth == AuthMethod.password && _password.text.isNotEmpty && _savePassword) {
-        // A saved credential may be shared: change its secret, not its name.
-        final shared = (ref.read(credentialsProvider).value ?? const []).where((c) => c.id == credentialId).firstOrNull;
-        final cred = await ref
-            .read(credentialVaultProvider)
-            .savePassword(
-              existingId: credentialId,
-              label: shared?.label ?? name,
-              username: shared?.username ?? _user.text.trim(),
-              password: _password.text,
-            );
-        credentialId = cred.id;
-      }
+      final vault = ref.read(credentialVaultProvider);
+      final repository = ref.read(connectionRepositoryProvider);
+      final groupService = ref.read(groupServiceProvider);
+      final settings = ref.read(settingsProvider);
+      final activity = ref.read(activityRecorderProvider);
+      final entered = _envVars.value;
+      final credentialId = _auth == AuthMethod.password || _auth == AuthMethod.keyboardInteractive
+          ? _credentialId
+          : null;
       final metadata = <String, String>{
         for (final line in _metadata.text.split('\n'))
           if (line.contains('='))
             line.substring(0, line.indexOf('=')).trim(): line.substring(line.indexOf('=') + 1).trim(),
       }..removeWhere((k, _) => k.isEmpty);
-      final profile = ConnectionProfile(
+      var profile = ConnectionProfile(
         id: id,
         name: name,
         host: _host.text.trim(),
@@ -352,41 +344,61 @@ class _ConnectionEditorState extends ConsumerState<ConnectionEditor> {
         connectCount: widget.existing?.connectCount ?? 0,
         agentForwarding: _forwarding,
         proxyId: _proxyId,
-        envVars: envVars,
+        envVars: [for (final v in entered) v.secret ? v.copyWith(value: '') : v],
         agentKeyFingerprint: _auth == AuthMethod.agent || _inherits.contains(InheritableField.login) ? _agentKey : null,
         inheritedFields: {..._inherits},
       );
-      if (_jumpHostId != null) {
-        // Refuse cycles (A jumps via B which jumps via A).
-        final all = {for (final c in await ref.read(connectionRepositoryProvider).getAll()) c.id: c}
-          ..[profile.id] = profile;
-        final seen = <String>{profile.id};
-        String? cur = _jumpHostId;
-        while (cur != null) {
-          if (!seen.add(cur)) {
-            setState(() => _errors['jump'] = 'This jump host chain loops back to this connection.');
-            _revealFirstError();
-            return;
-          }
-          cur = all[cur]?.jumpHostId;
+      // Nothing is saved, secrets least of all, before this is known to be
+      // a connection that can be saved.
+      if (await groupService.connectionJumpLoop(profile, settings)) {
+        if (!mounted) return;
+        setState(() => _errors['jump'] = 'This jump host chain loops back to this connection.');
+        _revealFirstError();
+        return;
+      }
+      Future<void> store(String? credentialId) async {
+        profile = profile.copyWith(credentialId: () => credentialId);
+        if (SecretScope.isUsableId(id)) {
+          // Secret values go to the credential store under this connection's
+          // id; the database gets the variables with those values empty.
+          await vault.withEnvVars(
+            SecretScope.connection(id),
+            entered,
+            previous: widget.existing?.envVars ?? const [],
+            save: (stored) => repository.upsert(profile = profile.copyWith(envVars: stored)),
+          );
+        } else {
+          profile = profile.copyWith(envVars: [for (final v in entered.where((v) => !v.secret)) v]);
+          await repository.upsert(profile);
         }
       }
-      await ref.read(connectionRepositoryProvider).upsert(profile);
-      await ref
-          .read(activityRecorderProvider)
-          .record(
-            ActivityCategory.configuration,
-            widget.existing == null ? 'connection_added' : 'connection_updated',
-            outcome: ActivityOutcome.success,
-            summary: '${widget.existing == null ? 'Added' : 'Changed'} the connection "${profile.name}"',
-            connectionId: profile.id,
-            target: profile.displayAddress,
-            // Names only: values may be secrets.
-            details: {
-              if (profile.agentForwarding != AgentForwarding.off) 'agentForwarding': profile.agentForwarding.name,
-              if (profile.envVars.isNotEmpty) 'variables': profile.envVars.map((v) => v.name).join(','),
-            },
-          );
+
+      if (_auth == AuthMethod.password && _password.text.isNotEmpty && _savePassword) {
+        // A saved credential may be shared: change its secret, not its name.
+        final shared = (ref.read(credentialsProvider).value ?? const []).where((c) => c.id == credentialId).firstOrNull;
+        await vault.withPassword(
+          existingId: credentialId,
+          label: shared?.label ?? name,
+          username: shared?.username ?? _user.text.trim(),
+          password: _password.text,
+          save: (saved) => store(saved.id),
+        );
+      } else {
+        await store(credentialId);
+      }
+      await activity.record(
+        ActivityCategory.configuration,
+        widget.existing == null ? 'connection_added' : 'connection_updated',
+        outcome: ActivityOutcome.success,
+        summary: '${widget.existing == null ? 'Added' : 'Changed'} the connection "${profile.name}"',
+        connectionId: profile.id,
+        target: profile.displayAddress,
+        // Names only: values may be secrets.
+        details: {
+          if (profile.agentForwarding != AgentForwarding.off) 'agentForwarding': profile.agentForwarding.name,
+          if (profile.envVars.isNotEmpty) 'variables': profile.envVars.map((v) => v.name).join(','),
+        },
+      );
       if (mounted) Navigator.of(context).pop(profile);
     } on Object catch (e) {
       if (mounted) showError(context, e, title: 'Could not save');
@@ -580,7 +592,7 @@ class _ConnectionEditorState extends ConsumerState<ConnectionEditor> {
       ),
       FieldRow(
         children: [
-          _field('Name', _name, placeholder: 'Defaults to the host'),
+          _field('Name', _name, errorKey: 'name', placeholder: 'Defaults to the host'),
           LabeledField(
             label: 'Group',
             child: AppSelect<String?>(

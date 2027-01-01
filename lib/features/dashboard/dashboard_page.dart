@@ -306,7 +306,7 @@ class _Counts extends StatelessWidget {
         _CountLink(count: ssh, one: 'SSH connection', many: 'SSH connections', route: '/connections'),
         _CountLink(count: sftp, one: 'SFTP connection', many: 'SFTP connections', route: '/sftp/servers'),
         _CountLink(count: active, one: 'active session', many: 'active sessions', route: '/terminal'),
-        _CountLink(count: transfers, one: 'transfer running', many: 'transfers running', route: '/sftp'),
+        _CountLink(count: transfers, one: 'transfer running', many: 'transfers running', route: '/transfers'),
         _CountLink(count: favorites, one: 'favorite', many: 'favorites', route: '/connections/favorites'),
         if (failures > 0)
           Row(

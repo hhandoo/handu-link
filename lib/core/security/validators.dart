@@ -45,6 +45,29 @@ abstract final class Validators {
     return null;
   }
 
+  /// Control characters (C0, C1) and the Unicode line separators.
+  static final controlCharacters = RegExp(r'[\x00-\x1f\x7f-\x9f\u2028\u2029]');
+
+  /// A user name to log in with over SSH. Servers decide what they accept
+  /// (Windows accounts may hold spaces and `\`), so only what is dangerous
+  /// elsewhere is refused: a leading `-`, which `ssh` reads as an option,
+  /// and control characters, which could start a new line in a file.
+  static String? sshUsername(String value) {
+    final v = value.trim();
+    if (v.isEmpty) return 'Enter a username.';
+    if (v.length > 255) return 'The username is too long.';
+    if (v.startsWith('-')) return 'A username cannot start with "-".';
+    if (controlCharacters.hasMatch(v)) return 'A username cannot contain line breaks or control characters.';
+    return null;
+  }
+
+  static final _jumpUser = RegExp(r'^[\p{L}\p{N}_.@+=][\p{L}\p{N}_.@+=-]*$', unicode: true);
+
+  /// Whether OpenSSH can be given [user] for a jump host. It puts that name
+  /// unquoted into a command its own shell runs, so `$(…)` there would be
+  /// executed however well the config file or command line is quoted.
+  static bool isOpenSshJumpUser(String user) => _jumpUser.hasMatch(user);
+
   static final _cloudProfile = RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.@+-]{0,127}$');
 
   /// The name of a cloud CLI profile, context or subscription (`aws

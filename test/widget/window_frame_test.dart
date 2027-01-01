@@ -172,6 +172,34 @@ void main() {
     expect(AppSettings.fromJson(const AppSettings(systemTitleBar: true).toJson()).systemTitleBar, isTrue);
     expect(AppSettings.fromJson(const {}).systemTitleBar, isFalse, reason: 'settings saved before it existed');
   });
+
+  testApp('the green button of a maximized macOS window goes to full screen', (tester) async {
+    PlatformInfo.debugIsMacOS = true;
+    const channel = MethodChannel('window_manager');
+    var fullScreen = false;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'setFullScreen') fullScreen = (call.arguments as Map)['isFullScreen'] as bool;
+      return switch (call.method) {
+        'isMaximized' => true,
+        'isFullScreen' => fullScreen,
+        _ => null,
+      };
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    final env = await pumpApp(tester, data: true);
+    expect(button('Full screen'), findsOneWidget);
+    await tester.tap(button('Full screen'));
+    await settle(tester);
+    expect(fullScreen, isTrue);
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'window_manager',
+      const StandardMethodCodec().encodeMethodCall(const MethodCall('onEvent', {'eventName': 'enter-full-screen'})),
+      (_) {},
+    );
+    await settle(tester);
+    expect(button('Leave full screen'), findsOneWidget);
+    await finish(tester, env);
+  });
 }
 
 class _Typed extends StatefulWidget {

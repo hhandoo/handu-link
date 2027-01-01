@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/configuration/app_identity.dart';
 import '../../app/providers.dart';
+import '../../app/router.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/errors/app_exception.dart';
 import '../../core/utilities/format.dart';
@@ -31,19 +32,25 @@ Future<void> runUpdate(BuildContext context, WidgetRef ref) async {
   if (controller.installKind != InstallKind.androidApk && !await _closeForUpdate(context, ref)) return;
   if (!context.mounted) return;
   final outcome = await controller.install();
-  if (!context.mounted) return;
+  // The page may have been left during the download: the outcome is shown,
+  // and acted on, wherever the user is now.
+  final here = context.mounted ? context : rootNavigatorKey.currentContext;
+  void show(void Function(BuildContext context) toast) {
+    if (here != null && here.mounted) toast(here);
+  }
+
   switch (outcome) {
     case InstallOutcome.closeApp:
-      showInfo(context, 'Closing to finish the update. The new version starts by itself.');
+      show((c) => showInfo(c, 'Closing to finish the update. The new version starts by itself.'));
       await Future<void>.delayed(const Duration(seconds: 2));
       await controller.closeForUpdate();
     case InstallOutcome.needsPermission:
-      showInfo(context, 'Allow this app to install apps, then come back and press Install update again.');
+      show((c) => showInfo(c, 'Allow this app to install apps, then come back and press Install update again.'));
     case InstallOutcome.handedOver:
-      showInfo(context, 'Confirm the update in the Android installer.');
+      show((c) => showInfo(c, 'Confirm the update in the Android installer.'));
     case null:
-      final error = ref.read(updateProvider).error;
-      if (error != null) showError(context, error, title: 'Update failed');
+      final error = controller.error;
+      if (error != null) show((c) => showError(c, error, title: 'Update failed'));
   }
 }
 
@@ -78,7 +85,7 @@ class UpdateBanner extends ConsumerWidget {
     final s = ref.watch(updateProvider);
     if (s.lastInstallFailed) return _FailedInstall(UpdateController.installFailure.message);
     final release = s.release;
-    final busy = s.phase == UpdatePhase.downloading || s.phase == UpdatePhase.installing;
+    final busy = s.phase.busy;
     if (release == null || !(s.phase == UpdatePhase.available || busy)) return const SizedBox.shrink();
     final canInstall = ref.read(updateProvider.notifier).installKind.canInstall;
     final theme = Theme.of(context);
@@ -110,6 +117,7 @@ class UpdateBanner extends ConsumerWidget {
                       '… ${formatPercent(s.progress * 100)}',
                     ),
                     UpdatePhase.installing => ('Installing version ', release.version, '…'),
+                    UpdatePhase.closing => ('Closing to install version ', release.version, '…'),
                     _ => ('Version ', release.version, ' is available.'),
                   }),
                 ).small().semiBold(),
@@ -208,6 +216,7 @@ class UpdateSection extends ConsumerWidget {
       UpdatePhase.available => 'Version ${release?.version} is available.',
       UpdatePhase.downloading => 'Downloading… ${formatPercent(s.progress * 100)}',
       UpdatePhase.installing => 'Installing…',
+      UpdatePhase.closing => 'Closing to finish the update…',
       UpdatePhase.failed => s.error?.message ?? 'The check failed. Check the network and try again.',
       UpdatePhase.idle =>
         settings.lastUpdateCheckMs == 0
@@ -239,7 +248,7 @@ class UpdateSection extends ConsumerWidget {
               OutlineButton(
                 size: ButtonSize.small,
                 leading: const Icon(LucideIcons.refreshCw, size: 14),
-                onPressed: s.phase == UpdatePhase.checking ? null : controller.check,
+                onPressed: s.phase == UpdatePhase.checking || s.phase.busy ? null : controller.check,
                 child: const Text('Check now'),
               ),
               if (s.phase == UpdatePhase.available && release != null)

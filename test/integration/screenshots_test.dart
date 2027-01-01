@@ -16,6 +16,9 @@ import 'package:handu_link/app/providers.dart';
 import 'package:handu_link/app/router.dart';
 import 'package:handu_link/core/platform/app_window.dart';
 import 'package:handu_link/domain/entities/entities.dart';
+import 'package:handu_link/features/sftp/transfer_queue.dart';
+import 'package:handu_link/features/ssh/ssh_connection.dart';
+import 'package:handu_link/features/ssh/ssh_interaction.dart';
 import 'package:handu_link/features/ssh/ui/dialog_ssh_interaction.dart';
 import 'package:handu_link/features/terminal/terminal_session.dart';
 import 'package:handu_link/features/terminal/workspace_controller.dart';
@@ -23,6 +26,7 @@ import 'package:handu_link/features/terminal/workspace_model.dart';
 import 'package:handu_link/features/updates/update_providers.dart';
 import 'package:xterm2/xterm.dart' show TerminalView;
 
+import '../support/cuttable_relay.dart';
 import '../support/fake_releases.dart';
 import '../support/fonts.dart';
 import '../support/test_env.dart';
@@ -190,10 +194,12 @@ void main() {
       // Files: local on the left, the server on the right.
       go('/sftp?profile=live');
       await wait(const Duration(seconds: 2));
-      final paths = find.byWidgetPredicate((w) => w is TextField && (w.controller?.text.startsWith('/') ?? false));
-      await until(() => paths.evaluate().length >= 2, 'the path fields');
+      final edit = find.byIcon(LucideIcons.pencilLine);
+      await until(() => edit.evaluate().length >= 2, 'both panes');
       for (final (i, dir) in [(0, '${files.path}/local/website'), (1, '${files.path}/server/www')]) {
-        await tester.enterText(paths.at(i), dir);
+        await tester.tap(edit.at(i));
+        await tester.pump();
+        await tester.enterText(find.byType(TextField), dir);
         await tester.testTextInput.receiveAction(TextInputAction.done);
         await wait(const Duration(seconds: 1));
       }
@@ -221,6 +227,72 @@ void main() {
       await shot('connections-light');
       await container.read(settingsProvider.notifier).update((s) => s.copyWith(themePreference: ThemePreference.dark));
 
+      // Real transfers in every state: with this server, and with a second
+      // one whose line is cut.
+      final relay = await CuttableRelay.start(sshd.port);
+      addTearDown(relay.close);
+      final build = (await env.connections.getById('live'))!;
+      await env.connections.upsert(build.copyWith(id: 'archive', name: 'archive-01', port: relay.port));
+      Future<SshConnection> connect(String id, SshInteraction interaction) async {
+        final target = await container
+            .read(targetResolverProvider)
+            .resolve((await env.connections.getById(id))!, container.read(settingsProvider));
+        return container.read(connectionManagerProvider).connect(target.withoutSessionOptions(), interaction);
+      }
+
+      final server = await connect('live', DialogSshInteraction(rootNavigatorKey));
+      final archive = await connect('archive', ScriptedInteraction());
+      await container.read(settingsProvider.notifier).update((s) => s.copyWith(transferConcurrency: 4));
+      final queue = container.read(transferQueueProvider);
+      Directory(p.join(files.path, 'local/downloads')).createSync();
+      TransferTask transfer(String name, SshConnection on, {String? as, bool upload = false, bool dir = false}) =>
+          queue.enqueue(
+            direction: upload ? TransferDirection.upload : TransferDirection.download,
+            localPath: p.join(files.path, upload ? 'local/website' : 'local/downloads', as ?? name),
+            remotePath: p.join(files.path, upload ? 'server/incoming' : 'server/releases', name),
+            isDirectory: dir,
+            connection: on,
+          );
+
+      transfer('missing-notes.pdf', server);
+      for (final name in ['checksums.txt', 'handbook.pdf']) {
+        transfer(name, server);
+      }
+      Directory(p.join(files.path, 'server/incoming')).createSync();
+      transfer('site', server, as: 'assets', upload: true, dir: true);
+      await until(() => queue.activeCount == 0, 'the small transfers');
+      final paused = transfer('dataset-2026.tar', server);
+      await until(() => paused.progress > 0.12, 'some of the paused transfer', seconds: 60);
+      await queue.pause(paused);
+      final interrupted = transfer('photos-2026.tar', archive);
+      await until(() => interrupted.progress > 0.55, 'most of the interrupted transfer', seconds: 120);
+      relay
+        ..refuse = true
+        ..cut();
+      transfer('disk-image.iso', server);
+      final active = transfer('database-dump.sql.gz', server);
+      go('/transfers');
+      await until(() => active.progress > 0.3, 'running transfers', seconds: 120);
+      // The notice about the cut is told on other pages.
+      await wait(const Duration(seconds: 9));
+      expect(
+        queue.tasks.map((t) => t.status).toSet(),
+        containsAll(<TransferStatus>[
+          TransferStatus.running,
+          TransferStatus.paused,
+          TransferStatus.interrupted,
+          TransferStatus.failed,
+          TransferStatus.completed,
+        ]),
+      );
+      await shot('transfers');
+      for (final t in queue.tasks.where((t) => !t.isFinished).toList()) {
+        await queue.cancel(t);
+      }
+      await env.connections.delete('archive');
+      // Until their notices are gone.
+      await wait(const Duration(seconds: 12));
+
       // The phone layout: one pane, and the extra row of keys.
       // A phone has no window buttons.
       AppWindow.customFrame.value = false;
@@ -235,6 +307,7 @@ void main() {
       await wait(const Duration(seconds: 1));
       await shot('phone-connections');
       go('/terminal');
+      await wait(const Duration(seconds: 1));
       // Printed at the phone's width, so nothing wraps.
       session.sendText('clear; ls --color=always; df -h / | cat\n');
       await wait(const Duration(seconds: 1));
@@ -276,6 +349,19 @@ Future<Directory> _demoFiles() async {
   file('server/www/logs/error.log', 18000);
   file('server/www/backups/site-2026-12-01.tar.gz', 15800000);
   file('server/www/backups/site-2026-12-08.tar.gz', 16100000);
+  file('server/releases/checksums.txt', 900);
+  file('server/releases/handbook.pdf', 2700000);
+  // Empty, so they take no room; as much crosses as if they were not.
+  for (final (name, megabytes) in [
+    ('dataset-2026.tar', 90),
+    ('photos-2026.tar', 60),
+    ('disk-image.iso', 3400),
+    ('database-dump.sql.gz', 260),
+  ]) {
+    File(p.join(root.path, 'server/releases', name)).openSync(mode: FileMode.write)
+      ..truncateSync(megabytes << 20)
+      ..closeSync();
+  }
   return root;
 }
 

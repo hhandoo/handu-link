@@ -8,6 +8,7 @@ import 'package:shadcn_flutter/shadcn_flutter.dart';
 import '../../../app/configuration/app_identity.dart';
 import '../../../app/providers.dart';
 import '../../../app/theme/app_theme.dart';
+import '../../../core/errors/app_exception.dart';
 import '../../../core/logging/app_logger.dart';
 import '../../../core/logging/log_file.dart';
 import '../../../core/platform/platform_info.dart';
@@ -63,15 +64,30 @@ class _DiagnosticsSectionState extends ConsumerState<DiagnosticsSection> {
   }
 
   Future<void> _run() async {
+    final database = ref.read(databaseProvider);
+    final store = ref.read(secretStoreProvider);
     setState(() => _checking = true);
-    final problem = await ref.read(databaseProvider).integrityCheck();
-    final status = await ref.read(secretStoreProvider).probe();
+    // Each check on its own: a damaged database can fail the query itself,
+    // which is a result too.
+    final integrity = await _result(() async => await database.integrityCheck() ?? 'ok');
+    final storage = await _result(() async {
+      final status = await store.probe();
+      return status.isAvailable ? 'ok' : (status.detail ?? 'unavailable');
+    });
     if (!mounted) return;
     setState(() {
       _checking = false;
-      _integrity = problem ?? 'ok';
-      _storage = status.isAvailable ? 'ok' : (status.detail ?? 'unavailable');
+      _integrity = integrity;
+      _storage = storage;
     });
+  }
+
+  static Future<String> _result(Future<String> Function() check) async {
+    try {
+      return await check();
+    } on Object catch (e) {
+      return 'The check failed: ${redact(e is AppException ? e.message : '$e')}';
+    }
   }
 
   /// Records in the log file from before this session; this session's are
@@ -109,8 +125,11 @@ class _DiagnosticsSectionState extends ConsumerState<DiagnosticsSection> {
   }
 
   Future<void> _setKeep(bool keep) async {
-    await ref.read(settingsProvider.notifier).update((s) => s.copyWith(keepLogFile: keep));
-    await AppLogging.useFile(ref.read(logFileProvider), enabled: keep);
+    final file = ref.read(logFileProvider);
+    // Not saved: the setting is back as it was, and so is the file.
+    final saved = await ref.read(settingsProvider.notifier).update((s) => s.copyWith(keepLogFile: keep));
+    await AppLogging.useFile(file, enabled: saved ? keep : !keep);
+    if (!mounted) return;
     await _readFile();
   }
 
@@ -169,17 +188,17 @@ class _DiagnosticsSectionState extends ConsumerState<DiagnosticsSection> {
     ].join('\n');
   }
 
-  Future<void> _copyReport() async {
+  Future<void> _copyReport() => guarded(context, () async {
     final report = await _report();
     if (mounted) await copyText(context, report, 'Diagnostic report copied. Review it before posting it publicly.');
-  }
+  }, errorTitle: 'The report could not be copied');
 
-  Future<void> _saveReport() async {
+  Future<void> _saveReport() => guarded(context, () async {
     final report = await _report();
     final saved = await saveTextAs(fileName: 'handu-link-diagnostics.txt', content: report);
     await PrivateFiles.restrictSaved(saved);
     if (saved != null && mounted) showSuccess(context, 'Saved $saved. Review it before posting it publicly.');
-  }
+  }, errorTitle: 'The report could not be saved');
 
   @override
   Widget build(BuildContext context) {

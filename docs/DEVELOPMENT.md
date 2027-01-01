@@ -59,6 +59,14 @@ tested only when these are set (the release workflow does this):
 SSH_TEST_HOST=127.0.0.1 SSH_TEST_PORT=2222 SSH_TEST_USER=someone SSH_TEST_PASSWORD=… flutter test test/integration/password_auth_test.dart
 ```
 
+One test copies a very large file both ways and cuts the connection at 70%. It
+needs twice the file's size on disk and up to an hour, so it runs only when you
+give a size in GB:
+
+```bash
+HANDU_LARGE_FILE_GB=10 flutter test test/integration/transfer_large_file_test.dart
+```
+
 To test the native app itself, including the window and the system keyring, run
 this in a desktop session. It opens a window for about ten seconds, keeps its
 data in a temporary folder and deletes the secrets it stores:

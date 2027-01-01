@@ -55,6 +55,7 @@ class SshTarget {
     this.keepAlive = const Duration(seconds: 30),
     this.jumpChain = const [],
     this.startupCommand = '',
+    this.startFolder = '',
     this.terminalProfileId,
     this.tryAgentAndPassword = false,
     this.proxy,
@@ -84,6 +85,11 @@ class SshTarget {
   /// Jump hosts, outermost first.
   final List<SshTarget> jumpChain;
   final String startupCommand;
+
+  /// The folder a terminal opened from the file browser starts in; empty
+  /// for the login folder. It belongs to that terminal, not to the saved
+  /// connection, so it does not count as a change of its settings.
+  final String startFolder;
   final String? terminalProfileId;
 
   /// For hops without a saved profile (ProxyJump strings): offer agent keys
@@ -157,14 +163,18 @@ class SshTarget {
   /// and what runs when the shell opens. The label does not count.
   bool differsForSession(SshTarget saved) =>
       routeFingerprint != saved.routeFingerprint ||
-      _sessionPart != saved._sessionPart ||
+      _sessionDiffers(this, saved) ||
       jumpChain.length != saved.jumpChain.length ||
-      [for (var i = 0; i < jumpChain.length; i++) jumpChain[i]._sessionPart != saved.jumpChain[i]._sessionPart]
-          .any((d) => d);
+      [for (var i = 0; i < jumpChain.length; i++) _sessionDiffers(jumpChain[i], saved.jumpChain[i])].any((d) => d);
+
+  /// A password saved since for a login that asked for one changes nothing:
+  /// saving it from the prompt is the usual way it gets there.
+  static bool _sessionDiffers(SshTarget running, SshTarget saved) =>
+      running._sessionPart != saved._sessionPart ||
+      (running.credentialId != null && running.credentialId != saved.credentialId);
 
   String get _sessionPart => [
     authMethod.name,
-    credentialId ?? '-',
     keyId ?? '-',
     connectTimeout.inMilliseconds,
     keepAlive?.inMilliseconds ?? '-',
@@ -185,6 +195,7 @@ class SshTarget {
     List<SshEnvVar>? envVars,
     String? Function()? agentKeyFingerprint,
     String? startupCommand,
+    String? startFolder,
     String? Function()? terminalProfileId,
   }) => SshTarget(
     profileId: profileId != null ? profileId() : this.profileId,
@@ -200,6 +211,7 @@ class SshTarget {
     keepAlive: keepAlive,
     jumpChain: jumpChain ?? this.jumpChain,
     startupCommand: startupCommand ?? this.startupCommand,
+    startFolder: startFolder ?? this.startFolder,
     terminalProfileId: terminalProfileId != null ? terminalProfileId() : this.terminalProfileId,
     tryAgentAndPassword: tryAgentAndPassword,
     proxy: proxy != null ? proxy() : this.proxy,

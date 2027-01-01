@@ -24,9 +24,12 @@ import '../../domain/services/ssh_certificate.dart';
 import '../../domain/services/ssh_key_codec.dart';
 import '../activity/activity_recorder.dart';
 import '../credentials/credential_vault.dart';
+import 'auth_prompts.dart';
 import 'forwarded_agent_handler.dart';
 import 'host_key_verifier.dart';
+import 'keep_alive.dart';
 import 'proxy_connector.dart';
+import 'saved_password_linker.dart';
 import 'session_setup_notice.dart';
 import 'ssh_agent_client.dart';
 import 'ssh_connection.dart';
@@ -39,6 +42,11 @@ typedef SocketFactory = Future<SSHSocket> Function(String host, int port, Durati
 
 /// Lets the caller abort a connection attempt (e.g. closing the tab).
 class ConnectCancellation {
+  ConnectCancellation({this.onStage});
+
+  /// Hears how far the attempt is.
+  final void Function(SshConnectStage stage)? onStage;
+
   bool _cancelled = false;
   bool _finished = false;
   final _listeners = <void Function()>[];
@@ -60,11 +68,21 @@ class ConnectCancellation {
     }
   }
 
-  void _onCancel(void Function() l) => _listeners.add(l);
+  /// Calls [l] on [cancel], or right away when that came already.
+  void onCancel(void Function() l) => _cancelled ? l() : _listeners.add(l);
 }
 
 /// Progress messages for the UI ("Connecting to bastion…").
 typedef ConnectProgress = void Function(String message);
+
+/// How far a connection attempt is, for showing more than "connecting".
+enum SshConnectStage {
+  /// Reaching the server and checking its host key.
+  connecting,
+
+  /// The host key is trusted; signing in.
+  authenticating,
+}
 
 /// Establishes authenticated SSH connections.
 ///
@@ -82,6 +100,7 @@ class SshConnector {
     SshAgentClient? agent,
     SocketFactory? socketFactory,
     ProxyConnector? proxyConnector,
+    this.passwordLinker,
   }) : _agent = agent ?? SshAgentClient(),
        _socketFactory = socketFactory ?? ((h, p, t) => SSHSocket.connect(h, p, timeout: t)),
        _proxyConnector = proxyConnector ?? const UnavailableProxyConnector();
@@ -98,6 +117,10 @@ class SshConnector {
 
   /// Opens the first hop's TCP connection when it goes through a proxy.
   final ProxyConnector _proxyConnector;
+
+  /// Gives a server that has no saved password the one saved from its
+  /// prompt. Without it, only an existing saved password can be changed.
+  final SavedPasswordLinker? passwordLinker;
   static const _uuid = Uuid();
   static const _maxPasswordAttempts = 3;
 
@@ -109,10 +132,10 @@ class SshConnector {
   }) async {
     final started = DateTime.now();
     final sw = Stopwatch()..start();
-    final ui = _GuardedInteraction(interaction, _PromptGuard(sw.stop, sw.start));
+    final ui = _GuardedInteraction(interaction, _PromptGuard(sw.stop, sw.start), cancellation);
     final jumpClients = <SSHClient>[];
     final historyId = _uuid.v4();
-    final session = _SessionSetup();
+    final session = _SessionSetup(cancellation?.onStage);
     final notices = session.notices;
     try {
       for (final hop in target.jumpChain) {
@@ -121,6 +144,7 @@ class SshConnector {
         jumpClients.add(hopClient);
       }
       onProgress?.call('Connecting to ${target.label}…');
+      cancellation?.onStage?.call(SshConnectStage.connecting);
       final client = await _openAuthenticated(
         target,
         ui,
@@ -129,6 +153,10 @@ class SshConnector {
         session: session,
       );
       client.done.whenComplete(notices.close).ignore();
+      if (cancellation?.isCancelled == true) {
+        closeClient(client);
+        throw AppException(FailureKind.cancelled, 'Connection cancelled.');
+      }
       sw.stop();
       cancellation?._finish();
       if (target.profileId != null) {
@@ -175,15 +203,14 @@ class SshConnector {
         jumpClients: jumpClients,
         handshakeLatency: sw.elapsed,
         historyId: target.profileId == null ? null : historyId,
+        hostKeyFingerprint: session.hostKey,
         notices: notices.stream,
         setupNotices: session.early.toList(),
         environment: target.envVars.isEmpty ? null : () => environmentFor(target),
       );
     } on Object catch (e, st) {
       unawaited(notices.close());
-      for (final c in jumpClients.reversed) {
-        unawaited(c.close());
-      }
+      jumpClients.reversed.forEach(closeClient);
       final failure = cancellation?.isCancelled == true
           ? AppException(FailureKind.cancelled, 'Connection cancelled.')
           : AppException.from(e, action: 'Connecting to ${target.label}');
@@ -268,9 +295,9 @@ class SshConnector {
   }) async {
     var ciphers = cipherPreference();
     var attempt = 0;
+    var auth = _AuthState();
     while (true) {
       attempt++;
-      final auth = _AuthState(target, attempt > 1);
       try {
         return await _openOnce(target, interaction, cancellation, auth, previous, ciphers, session);
       } on _NoCommonMac {
@@ -281,15 +308,22 @@ class SshConnector {
         attempt--;
         continue;
       } on AppException catch (e) {
-        final passwordWasTried = auth.passwordOffered;
+        // A password the server took, when the step after it failed, is good.
+        final passwordWasTried = auth.passwordOffered && !auth.passwordAccepted;
         final rejected = e.kind == FailureKind.authentication;
         if (passwordWasTried && (rejected || e.kind == FailureKind.cancelled)) {
           // A password that did not get through is never sent again unasked,
           // not even after the last attempt or a cancel.
           await vault.clearSessionPassword(target.cacheKey);
         }
-        if (rejected && passwordWasTried && attempt < _maxPasswordAttempts && cancellation?.isCancelled != true) {
-          _log.event('Password rejected; prompting again', {'host': target.host, 'attempt': attempt});
+        final typed = passwordWasTried || auth.promptAnswered;
+        if (rejected &&
+            typed &&
+            !auth.promptCancelled &&
+            attempt < _maxPasswordAttempts &&
+            cancellation?.isCancelled != true) {
+          _log.event('Login rejected; prompting again', {'host': target.host, 'attempt': attempt});
+          auth = auth.next(passwordRejected: passwordWasTried);
           continue;
         }
         rethrow;
@@ -311,43 +345,20 @@ class SshConnector {
     final prompting = _PromptGuard(watchdog.pause, watchdog.resume);
     final guardedUi = _GuardedInteraction(interaction, prompting);
 
-    final SSHSocket socket;
-    final proxy = previous == null ? target.proxy : null;
+    final socket = CountingSocket(await _openSocket(target, previous, cancellation));
+    final List<SSHIdentity> identities;
+    final Set<String> trustedTypes;
     try {
-      if (previous != null) {
-        socket = await previous.forwardLocal(target.host, target.port).timeout(target.connectTimeout);
-      } else if (proxy != null) {
-        final password = proxy.credentialId == null ? null : await vault.readPassword(proxy.credentialId!);
-        socket = await _proxyConnector.connect(
-          proxy: proxy,
-          host: target.host,
-          port: target.port,
-          timeout: target.connectTimeout,
-          password: password,
-        );
-      } else {
-        socket = await _socketFactory(target.host, target.port, target.connectTimeout);
-      }
-    } on TimeoutException {
-      throw AppException(
-        FailureKind.timeout,
-        proxy == null
-            ? 'Timed out connecting to ${target.host}:${target.port}.'
-            : 'Timed out connecting to ${target.host}:${target.port} through the proxy ${proxy.name}.',
-        hint: 'Check the address and port, firewalls, and your network.',
-      );
-    } on SSHChannelOpenError catch (e) {
-      throw AppException(
-        FailureKind.network,
-        'The jump host could not reach ${target.host}:${target.port} (${e.description}).',
-      );
+      identities = await _identities(target, guardedUi, auth);
+      trustedTypes = await verifier.trustedKeyTypes(target.host, target.port);
+    } on Object {
+      // No client owns the socket yet: it would stay open.
+      socket.destroy();
+      rethrow;
     }
 
     HostKeyRejection? rejection;
     var hostKeySeen = false;
-    final identities = await _identities(target, guardedUi, auth);
-    final trustedTypes = await verifier.trustedKeyTypes(target.host, target.port);
-
     // Agent forwarding and environment variables belong to the final
     // target. Requests go out pipelined then, so a refused one leaves the
     // shell open and is reported (through printDebug) instead of failing.
@@ -378,17 +389,25 @@ class SshConnector {
     }
     final sessionOptions = session != null && (agentHandler != null || target.envVars.isNotEmpty);
 
-    late final SSHClient client;
-    client = SSHClient(
+    // For a saved key the server decides whether that is enough: a second
+    // step is answered once it took the key, never instead of it.
+    bool secondStepOnly() => !_usesKeyboardInteractive(target) && auth.accepted.isEmpty;
+
+    final client = _AuthClient(
       socket,
       username: target.username,
       ident: AppIdentity.sshIdent,
       algorithms: SSHAlgorithms(hostkey: hostKeyPreference(trustedTypes), cipher: ciphers),
-      keepAliveInterval: target.keepAlive == null || target.keepAlive == Duration.zero ? null : target.keepAlive,
+      // The final connection has its own [KeepAlive], which also notices a
+      // server that stopped answering.
+      keepAliveInterval: session != null || target.keepAlive == Duration.zero ? null : target.keepAlive,
       identities: identities,
       agentHandler: agentHandler,
       pipelineChannelRequests: sessionOptions,
-      printDebug: sessionOptions ? (message) => _onDebug(message, session.notices) : null,
+      printDebug: (message) {
+        auth.onDebug(message);
+        if (sessionOptions) _onDebug(message, session.notices);
+      },
       onVerifyHostKey: (type, fingerprintBytes) async {
         hostKeySeen = true;
         final fingerprint = utf8.decode(fingerprintBytes);
@@ -406,29 +425,35 @@ class SshConnector {
           ),
         );
         rejection = why;
+        if (ok) session?.hostKeyAccepted(fingerprint);
         return ok;
       },
-      onPasswordRequest: _usesPassword(target) ? () => _password(target, guardedUi, auth) : null,
-      onUserInfoRequest: _usesKeyboardInteractive(target)
-          ? (req) => _keyboardInteractive(target, guardedUi, auth, req)
-          : null,
+      onPasswordRequest: () async {
+        final offered = _usesPassword(target) || (!_usesKeyboardInteractive(target) && auth.accepted.isNotEmpty);
+        return offered ? _password(target, guardedUi, auth) : null;
+      },
+      onAuthTrace: auth.onTrace,
+      tracing: () => auth.started && !auth.done,
+      noMorePrompts: () => auth.started && identities.isNotEmpty && secondStepOnly(),
+      onUserInfoRequest: (req) async => secondStepOnly() ? null : _keyboardInteractive(target, guardedUi, auth, req),
       onUserauthBanner: (banner) =>
           _log.event('Server banner received', {'host': target.host, 'length': banner.length}),
     );
 
-    cancellation?._onCancel(client.close);
-    watchdog.start(client.close);
+    cancellation?.onCancel(() => closeClient(client));
+    watchdog.start(() => closeClient(client));
     try {
       await client.authenticated;
+      auth.done = true;
       watchdog.stop();
       if (auth.passwordOffered && auth.passwordToRemember != null) {
-        await _rememberPassword(target, auth.passwordToRemember!);
+        await _rememberPassword(target, auth.passwordToRemember!, guardedUi);
       }
       await _markUsed(target, auth);
       return client;
     } on Object catch (e) {
       watchdog.stop();
-      unawaited(client.close());
+      closeClient(client);
       if (cancellation?.isCancelled == true) throw AppException(FailureKind.cancelled, 'Connection cancelled.');
       if (watchdog.fired) {
         throw AppException(
@@ -446,6 +471,13 @@ class SshConnector {
         );
       }
       if (auth.keyError != null) throw auth.keyError!;
+      // Nothing was sent because the saved password could not be read, and
+      // the user did not type one: the server rejected nothing.
+      if (auth.storeError != null && !auth.passwordOffered && !auth.promptAnswered) throw auth.storeError!;
+      // Closing the dialog is no failed login: the server has refused nothing.
+      if (auth.promptCancelled && !auth.isRetry && !auth.passwordOffered && !auth.promptAnswered) {
+        throw AppException(FailureKind.cancelled, 'Signing in to ${target.label} was cancelled.');
+      }
       // dartssh2 reports any early close as an "auth abort". Without a host
       // key exchange no credential was ever offered, so blaming the username
       // or password would be wrong.
@@ -461,6 +493,66 @@ class SshConnector {
       }
       throw AppException.from(e, action: 'Connecting to ${target.label}');
     }
+  }
+
+  /// Opens the way to [target]'s port: through the [previous] hop, its proxy,
+  /// or directly. Cancelling stops the wait at once.
+  Future<SSHSocket> _openSocket(SshTarget target, SSHClient? previous, ConnectCancellation? cancellation) async {
+    final proxy = previous == null ? target.proxy : null;
+    final timeout = target.connectTimeout;
+    try {
+      if (previous != null) {
+        return await _abortable(previous.forwardLocal(target.host, target.port), timeout, cancellation);
+      }
+      if (proxy != null) {
+        final password = proxy.credentialId == null ? null : await vault.readPassword(proxy.credentialId!);
+        final opening = _proxyConnector.connect(
+          proxy: proxy,
+          host: target.host,
+          port: target.port,
+          timeout: timeout,
+          password: password,
+        );
+        return await _abortable(opening, null, cancellation);
+      }
+      return await _abortable(_socketFactory(target.host, target.port, timeout), null, cancellation);
+    } on SSHChannelOpenError catch (e) {
+      throw AppException(
+        FailureKind.network,
+        'The jump host could not reach ${target.host}:${target.port} (${e.description}).',
+      );
+    } on Object catch (e) {
+      if (e is! TimeoutException && !(e is SocketException && _timedOut(e))) rethrow;
+      throw AppException(
+        FailureKind.timeout,
+        proxy == null
+            ? 'Timed out connecting to ${target.host}:${target.port}.'
+            : 'Timed out connecting to ${target.host}:${target.port} through the proxy ${proxy.name}.',
+        hint: 'Check the address and port, firewalls, and your network.',
+      );
+    }
+  }
+
+  static bool _timedOut(SocketException e) => '${e.message} ${e.osError?.message}'.toLowerCase().contains('timed out');
+
+  /// [opening], unless the wait passes [timeout] or the user cancels first.
+  /// A socket that opens after that is closed at once.
+  static Future<SSHSocket> _abortable(Future<SSHSocket> opening, Duration? timeout, ConnectCancellation? cancellation) {
+    final result = Completer<SSHSocket>();
+    void fail(Object error) {
+      if (!result.isCompleted) result.completeError(error);
+    }
+
+    final timer = timeout == null ? null : Timer(timeout, () => fail(TimeoutException('connect', timeout)));
+    opening
+        .then((socket) {
+          if (result.isCompleted) return socket.destroy();
+          result.complete(socket);
+        }, onError: fail)
+        .whenComplete(() => timer?.cancel())
+        .ignore();
+    cancellation?.onCancel(() => fail(AppException(FailureKind.cancelled, 'Connection cancelled.')));
+    return result.future;
   }
 
   /// Turns the library's report of a refused session request into a notice.
@@ -790,15 +882,24 @@ class SshConnector {
 
   Future<List<SSHKeyPair>> _unlock(String keyId, SshKeyMetadata stale, String pem, SshInteraction ui) async {
     SshKeyMetadata? key = await keys.getById(keyId) ?? stale;
-    var passphrase = await vault.readSavedPassphrase(key);
+    AppException? storeError;
+    String? passphrase;
+    try {
+      passphrase = await vault.readSavedPassphrase(key);
+    } on AppException catch (e) {
+      _log.warn('Could not read the saved passphrase', error: redact(e.message));
+      storeError = e;
+    }
     var retry = false;
     for (var i = 0; i < 4; i++) {
       if (passphrase == null) {
         final answer = await ui.requestPassphrase(key!.label, retry: retry);
-        if (answer == null) throw AppException(FailureKind.cancelled, 'Passphrase entry was cancelled.');
+        if (answer == null) {
+          throw storeError ?? AppException(FailureKind.cancelled, 'Passphrase entry was cancelled.');
+        }
         try {
           final pairs = await _decode(pem, answer.value);
-          await vault.storePassphrase(key, answer.value, persist: answer.remember);
+          await _rememberPassphrase(key, answer, ui);
           return pairs;
         } on AppException catch (e) {
           if (e.kind != FailureKind.keyPassphrase) rethrow;
@@ -819,6 +920,18 @@ class SshConnector {
     throw AppException(FailureKind.keyPassphrase, 'The private key passphrase is incorrect.');
   }
 
+  /// A passphrase that cannot be saved still unlocked the key.
+  Future<void> _rememberPassphrase(SshKeyMetadata key, SecretAnswer answer, SshInteraction ui) async {
+    try {
+      await vault.storePassphrase(key, answer.value, persist: answer.remember);
+    } on AppException catch (e) {
+      _log.warn('Could not remember passphrase', error: redact(e.message));
+      if (ui is _GuardedInteraction) {
+        ui.secretNotSaved('The passphrase of "${key.label}" was not saved. ${e.message}');
+      }
+    }
+  }
+
   /// Unlocking an encrypted key (bcrypt-pbkdf) takes a third of a second or
   /// more, so it runs on another isolate and the window keeps drawing.
   Future<List<SSHKeyPair>> _decode(String pem, String passphrase) =>
@@ -830,7 +943,9 @@ class SshConnector {
       _oneAtATime('password:${target.cacheKey}', ui, () => _askPassword(target, ui, auth));
 
   Future<String?> _askPassword(SshTarget target, SshInteraction ui, _AuthState auth) async {
-    final stored = await _storedPassword(target, auth);
+    if (auth.promptCancelled) return null;
+    final secondStep = !_usesKeyboardInteractive(target);
+    final stored = secondStep ? null : await _storedPassword(target, auth);
     if (stored != null) {
       auth.passwordOffered = true;
       return stored;
@@ -842,14 +957,23 @@ class SshConnector {
         username: target.username,
         label: target.label,
         savedPassword: await _savedPasswordLabel(target),
+        canSave: _canSavePassword(target),
+        note: secondStep
+            ? 'The server accepted the key and also asks for a password.'
+            : auth.storeError == null
+            ? null
+            : 'The saved password could not be read. ${auth.storeError!.message}',
       ),
       retry: auth.isRetry,
     );
-    if (answer == null) return null;
+    if (answer == null) {
+      auth.promptCancelled = true;
+      return null;
+    }
     auth.passwordOffered = true;
     auth.passwordToRemember = answer.remember ? answer.value : null;
     auth.sessionPassword = answer.value;
-    await vault.cacheSessionPassword(target.cacheKey, answer.value);
+    if (!secondStep) await vault.cacheSessionPassword(target.cacheKey, answer.value);
     return answer.value;
   }
 
@@ -857,10 +981,16 @@ class SshConnector {
     if (auth.isRetry) return null; // the stored one was just rejected
     if (auth.sessionPassword != null) return auth.sessionPassword;
     if (target.credentialId != null) {
-      final p = await vault.readPassword(target.credentialId!);
-      if (p != null) {
-        auth.usedCredentialId = target.credentialId;
-        return p;
+      try {
+        final p = await vault.readPassword(target.credentialId!);
+        if (p != null) {
+          auth.usedCredentialId = target.credentialId;
+          return p;
+        }
+      } on AppException catch (e) {
+        // A locked or missing credential store: typing it still works.
+        _log.warn('Could not read the saved password', error: redact(e.message));
+        auth.storeError = e;
       }
     }
     return vault.sessionPassword(target.cacheKey);
@@ -873,25 +1003,37 @@ class SshConnector {
     SSHUserInfoRequest req,
   ) async {
     if (req.prompts.isEmpty) return const [];
-    final single = req.prompts.length == 1 ? req.prompts.first : null;
-    if (single != null &&
-        !single.echo &&
-        single.promptText.toLowerCase().contains('password') &&
-        !auth.kbdPasswordUsed) {
+    if (auth.promptCancelled) return null;
+    // The account's password answers its own prompt once, and not after the
+    // password method was accepted: this asks for something else then. One
+    // that method refused is not sent again; the user types another. (A
+    // server without that method turned it away unread: it counts as new.)
+    if (_usesKeyboardInteractive(target) &&
+        !auth.passwordAccepted &&
+        !auth.passwordPromptAnswered &&
+        isAccountPasswordPrompt(req, username: target.username, host: target.host)) {
+      if (auth.passwordRefused) auth.isRetry = true;
       final pw =
           await _storedPassword(target, auth) ??
           (target.authMethod == AuthMethod.password ? await _password(target, ui, auth) : null);
       if (pw != null) {
-        auth.kbdPasswordUsed = true;
-        auth.passwordOffered = true;
+        auth.passwordOffered = auth.passwordPromptAnswered = true;
         return [pw];
       }
+      if (auth.promptCancelled) return null;
     }
-    return ui.keyboardInteractive(
+    final answers = await ui.keyboardInteractive(
       PromptTarget(host: target.host, port: target.port, username: target.username, label: target.label),
       req,
     );
+    answers == null ? auth.promptCancelled = true : auth.promptAnswered = true;
+    return answers;
   }
+
+  /// Whether a password typed for [target] has somewhere to be saved.
+  /// Servers that sign in with a key keep no password.
+  bool _canSavePassword(SshTarget target) =>
+      target.isSaved && _usesKeyboardInteractive(target) && (target.credentialId != null || passwordLinker != null);
 
   /// The name of the saved password that "save" in a prompt would change.
   Future<String?> _savedPasswordLabel(SshTarget target) async {
@@ -904,22 +1046,39 @@ class SshConnector {
     }
   }
 
-  Future<void> _rememberPassword(SshTarget target, String password) async {
-    if (!target.isSaved) return;
+  /// Saves the password the user asked to keep, now that it worked. It
+  /// changes the server's saved password, or makes one and points the server
+  /// at it.
+  Future<void> _rememberPassword(SshTarget target, String password, _GuardedInteraction ui) async {
+    if (!_canSavePassword(target)) return;
     try {
-      if (target.credentialId != null) {
+      final id = target.credentialId;
+      final existing = id == null ? null : await vault.credentials.getById(id);
+      if (existing != null) {
         // A saved password may be shared by several servers: change its
         // secret, not its name or user name, as the connection editor does.
-        final existing = await vault.credentials.getById(target.credentialId!);
         await vault.savePassword(
-          existingId: target.credentialId,
-          label: existing?.label ?? target.label,
-          username: existing?.username ?? target.username,
+          existingId: existing.id,
+          label: existing.label,
+          username: existing.username,
           password: password,
         );
+        return;
       }
-    } on AppException catch (e) {
-      _log.warn('Could not remember password', error: redact(e.message));
+      final linker = passwordLinker;
+      if (linker == null) return;
+      final saved = await vault.savePassword(label: target.label, username: target.username, password: password);
+      var linked = false;
+      try {
+        linked = await linker.link(target, saved.id);
+      } finally {
+        if (!linked) await vault.deleteCredential(saved.id);
+      }
+      if (!linked) ui.secretNotSaved('The password for ${target.label} was not saved: its settings changed meanwhile.');
+    } on Object catch (e) {
+      final failure = AppException.from(e);
+      _log.warn('Could not remember password', error: redact(failure.message));
+      ui.secretNotSaved('The password for ${target.label} was not saved. ${failure.message}');
     }
   }
 
@@ -933,6 +1092,18 @@ class SshConnector {
 /// What the final target's session options report: refusals while a shell
 /// is set up, and what was known before any shell opened.
 class _SessionSetup {
+  _SessionSetup([this._onStage]);
+  final void Function(SshConnectStage stage)? _onStage;
+
+  /// Fingerprint of the final target's host key, once accepted.
+  String? hostKey;
+
+  void hostKeyAccepted(String fingerprint) {
+    // Asked again when keys are renewed later; signing in happens once.
+    if (hostKey == null) _onStage?.call(SshConnectStage.authenticating);
+    hostKey = fingerprint;
+  }
+
   // Synchronous, so a refusal reported while a shell is being set up
   // reaches the shell's listener before the shell call returns.
   // ignore: close_sinks, closed by the connector when the client ends or connecting fails
@@ -940,25 +1111,112 @@ class _SessionSetup {
   final early = <SessionSetupNotice>{};
 }
 
+/// An [SSHClient] that stops offering keyboard-interactive while
+/// [noMorePrompts] says so. A server that refused the only key would
+/// otherwise start asking questions nobody answers, and count one more
+/// failed login.
+class _AuthClient extends SSHClient {
+  _AuthClient(
+    super.socket, {
+    required super.username,
+    required super.ident,
+    required super.algorithms,
+    required super.keepAliveInterval,
+    required super.identities,
+    required super.agentHandler,
+    required super.pipelineChannelRequests,
+    required super.printDebug,
+    required super.onVerifyHostKey,
+    required super.onPasswordRequest,
+    required super.onUserInfoRequest,
+    required super.onUserauthBanner,
+    required this._onAuthTrace,
+    required this._tracing,
+    required this.noMorePrompts,
+  });
+
+  final void Function(String?) _onAuthTrace;
+  final bool Function() _tracing;
+
+  /// Only while signing in: describing every message of a transfer would
+  /// slow it down.
+  @override
+  SSHPrintHandler? get printTrace => _tracing() ? _onAuthTrace : null;
+
+  final bool Function() noMorePrompts;
+
+  @override
+  SSHUserInfoRequestHandler? get onUserInfoRequest => noMorePrompts() ? null : super.onUserInfoRequest;
+}
+
+/// What happened while signing in to one hop, on one connection.
 class _AuthState {
-  _AuthState(this.target, this.isRetry);
-  final SshTarget target;
-  final bool isRetry;
+  _AuthState({this.isRetry = false, this.sessionPassword, this.passwordToRemember});
+
+  /// The state for another attempt. A password the server refused is asked
+  /// again; one it took is used again.
+  _AuthState next({required bool passwordRejected}) => passwordRejected
+      ? _AuthState(isRetry: true)
+      : _AuthState(sessionPassword: sessionPassword, passwordToRemember: passwordToRemember);
+
+  /// The password sent last was refused.
+  bool isRetry;
   bool passwordOffered = false;
-  bool kbdPasswordUsed = false;
+
+  /// Keyboard-interactive asked for the account's password and got it.
+  bool passwordPromptAnswered = false;
+
+  /// The server read the password sent with the password method, and
+  /// refused it.
+  bool passwordRefused = false;
+
+  /// Signing in has begun: the handshake is over.
+  bool started = false;
+
+  /// Signed in.
+  bool done = false;
+
+  /// The user answered, or cancelled, a prompt of this connection other
+  /// than the account's password.
+  bool promptAnswered = false;
+  bool promptCancelled = false;
   String? passwordToRemember;
   String? sessionPassword;
   String? usedKeyId;
   String? usedCredentialId;
   AppException? keyError;
+
+  /// The saved password could not be read.
+  AppException? storeError;
+
+  /// Methods the server took when it wanted more than one.
+  final accepted = <String>{};
+  bool get passwordAccepted => accepted.contains('password');
+
+  /// Which methods the server takes is told only here. [message] may hold
+  /// the password on its way out: nothing of it is kept.
+  void onTrace(String? message) {
+    if (message == null || !passwordOffered || !message.startsWith('<- ')) return;
+    final methods = _failure.firstMatch(message)?.group(1);
+    if (methods != null && methods.split(', ').contains('password')) passwordRefused = true;
+  }
+
+  static final _failure = RegExp(r'SSH_Message_Userauth_Failure\(methodsLeft: \[([^\]]*)\], partialSuccess: false\)$');
+
+  /// The library tells of an accepted step only here.
+  void onDebug(String? message) {
+    if (message == 'SSHClient._tryNextAuthenticationMethod') started = true;
+    const mark = 'Authentication partially succeeded with ';
+    if (message != null && message.startsWith(mark)) accepted.add(message.substring(mark.length).toLowerCase());
+  }
 }
 
-/// Connection timeout that does not count time spent waiting for the user
-/// (host-key confirmation, password prompts).
 class _NoCommonMac implements Exception {
   const _NoCommonMac();
 }
 
+/// Connection timeout that does not count time spent waiting for the user
+/// (host-key confirmation, password prompts).
 class _Watchdog {
   _Watchdog(this.timeout);
   final Duration timeout;
@@ -1020,29 +1278,40 @@ class _PromptGuard {
   }
 }
 
-class _GuardedInteraction implements SshInteraction {
-  _GuardedInteraction(this._inner, this.guard);
+/// Asks with the clocks stopped, and not at all once the user has cancelled.
+class _GuardedInteraction implements SshInteraction, SaveFailureListener {
+  _GuardedInteraction(this._inner, this.guard, [this._cancellation]);
   final SshInteraction _inner;
   final _PromptGuard guard;
+  final ConnectCancellation? _cancellation;
+
+  Future<T> _ask<T>(T cancelled, Future<T> Function() ask) =>
+      _cancellation?.isCancelled == true ? Future.value(cancelled) : guard.run(ask);
 
   @override
   Future<HostKeyDecision> confirmHostKey(HostKeyPromptRequest request) =>
-      guard.run(() => _inner.confirmHostKey(request));
+      _ask(HostKeyDecision.reject, () => _inner.confirmHostKey(request));
 
   @override
   Future<List<String>?> keyboardInteractive(PromptTarget target, SSHUserInfoRequest request) =>
-      guard.run(() => _inner.keyboardInteractive(target, request));
+      _ask(null, () => _inner.keyboardInteractive(target, request));
 
   @override
   Future<SecretAnswer?> requestPassphrase(String keyLabel, {bool retry = false}) =>
-      guard.run(() => _inner.requestPassphrase(keyLabel, retry: retry));
+      _ask(null, () => _inner.requestPassphrase(keyLabel, retry: retry));
 
   @override
   Future<SecretAnswer?> requestPassword(PromptTarget target, {bool retry = false}) =>
-      guard.run(() => _inner.requestPassword(target, retry: retry));
+      _ask(null, () => _inner.requestPassword(target, retry: retry));
 
   @override
-  Future<AgentUseDecision> confirmAgentUse(AgentUseRequest request) => guard.run(() => _inner.confirmAgentUse(request));
+  Future<AgentUseDecision> confirmAgentUse(AgentUseRequest request) =>
+      _ask(AgentUseDecision.deny, () => _inner.confirmAgentUse(request));
+
+  @override
+  void secretNotSaved(String message) {
+    if (_inner case final SaveFailureListener listener) listener.secretNotSaved(message);
+  }
 
   /// The clock stays stopped until the notice is taken away.
   @override

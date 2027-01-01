@@ -6,6 +6,7 @@ import 'package:logging/logging.dart';
 
 import '../../core/errors/app_exception.dart';
 import '../../core/logging/app_logger.dart';
+import 'keep_alive.dart';
 import 'session_setup_notice.dart';
 import 'ssh_target.dart';
 
@@ -13,9 +14,14 @@ final _log = Logger('ssh.connection');
 
 enum SshConnectionState { connected, disconnected }
 
+/// Closes [client] politely, and cuts the socket when that takes too long: on
+/// a dead line the last bytes never leave, and the socket would stay open.
+void closeClient(SSHClient client) =>
+    client.close().timeout(const Duration(seconds: 5)).catchError((Object _) => client.socket.destroy()).ignore();
+
 /// A live, authenticated SSH connection (plus any jump-host connections it
-/// tunnels through). Many terminals, one SFTP client and port forwards can
-/// share it; each user calls [retain]/[release].
+/// tunnels through). Many terminals, SFTP and port forwards can share it;
+/// each user calls [retain]/[release].
 ///
 /// Closing the connection closes every channel on it, which is how forwards
 /// and SFTP are cleaned up automatically when the server goes away.
@@ -27,13 +33,25 @@ class SshConnection {
     required this.jumpClients,
     required this.handshakeLatency,
     this.historyId,
+    this.hostKeyFingerprint,
     Stream<SessionSetupNotice>? notices,
     this.setupNotices = const [],
     this._environment,
   }) : notices = notices ?? const Stream.empty() {
     client.done.then((_) => _onClosed(null), onError: (Object e) => _onClosed(e));
-    _pingTimer = Timer.periodic(const Duration(seconds: 15), (_) => _measureLatency());
-    unawaited(_measureLatency());
+    _keepAlive = KeepAlive(
+      ping: client.ping,
+      received: () => switch (client.socket) {
+        final CountingSocket s => s.received,
+        _ => 0,
+      },
+      interval: target.keepAlive,
+      onLatency: (latency) {
+        _latency = latency;
+        if (!_latencyController.isClosed) _latencyController.add(latency);
+      },
+      onDead: _lose,
+    );
   }
 
   final String id;
@@ -42,6 +60,10 @@ class SshConnection {
   final List<SSHClient> jumpClients;
   final Duration handshakeLatency;
   final String? historyId;
+
+  /// `SHA256:` fingerprint of the host key the server showed and the user
+  /// trusts: tells whether another connection reaches the same server.
+  final String? hostKeyFingerprint;
   final DateTime connectedAt = DateTime.now();
 
   /// Session options the server refused (environment variables, agent
@@ -60,18 +82,23 @@ class SshConnection {
   final _stateController = StreamController<SshConnectionState>.broadcast();
   final _latencyController = StreamController<Duration?>.broadcast();
   final _closed = Completer<AppException?>();
-  Timer? _pingTimer;
+  late final KeepAlive _keepAlive;
   Duration? _latency;
   SshConnectionState _state = SshConnectionState.connected;
-  Future<SftpClient>? _sftp;
+  final _browsing = _SftpChannel();
+  final _transferring = _SftpChannel();
   int _users = 0;
   bool _closing = false;
 
   SshConnectionState get state => _state;
   Stream<SshConnectionState> get states => _stateController.stream;
-  bool get isConnected => _state == SshConnectionState.connected;
 
-  /// Round-trip time of the last keep-alive request.
+  /// Usable now. False from the moment it starts closing, so nobody is
+  /// handed a connection that is about to go.
+  bool get isConnected => _state == SshConnectionState.connected && !_closing;
+
+  /// Round-trip time of the last keep-alive request; null while one goes
+  /// unanswered. With keep-alive off it is measured once, after connecting.
   Duration? get latency => _latency;
   Stream<Duration?> get latencyChanges => _latencyController.stream;
 
@@ -119,13 +146,54 @@ class SshConnection {
     }
   }
 
-  /// One SFTP subsystem channel per connection, created lazily and shared.
-  Future<SftpClient> sftp() {
+  /// The SFTP channel for browsing, opened when first needed and shared.
+  Future<SftpClient> sftp() => _openSftp(_browsing, _transferring);
+
+  /// A second SFTP channel, for file transfers: a long queue of reads and
+  /// writes does not hold up browsing, and a fault in one leaves the other.
+  /// A server that allows only one session for each connection gets both
+  /// over the same.
+  Future<SftpClient> transferSftp() => _openSftp(_transferring, _browsing);
+
+  /// How long a server may take to start SFTP.
+  static const _sftpLimit = Duration(seconds: 30);
+
+  Future<SftpClient> _openSftp(_SftpChannel channel, _SftpChannel other) {
     _ensureOpen();
-    return _sftp ??= client.sftp().catchError((Object e) {
-      _sftp = null;
-      throw AppException.from(e, action: 'Starting SFTP');
+    final open = channel.client;
+    if (open != null) return open;
+    final Future<SftpClient> opening = client.sftp().then((c) async {
+      await c.handshake;
+      return c;
     });
+    late final Future<SftpClient> result;
+    result = opening
+        .timeout(_sftpLimit)
+        .then<SftpClient>(
+          (c) => channel.opened = c,
+          onError: (Object e) {
+            if (identical(channel.client, result)) channel.client = null;
+            // One that opens after all is not used any more.
+            if (e is TimeoutException) opening.then((c) => c.close()).ignore();
+            final shared = other.client;
+            if (e is SSHChannelOpenError && shared != null) return shared;
+            throw AppException.from(e, action: 'Starting SFTP');
+          },
+        );
+    return channel.client = result;
+  }
+
+  /// Tells that [dead] no longer answers (its operations fail with
+  /// [SftpAbortError]): the server ended its SFTP process while the SSH
+  /// connection lives on. The next use opens a new channel.
+  void forgetSftp(SftpClient dead) {
+    for (final channel in [_browsing, _transferring]) {
+      if (!identical(channel.opened, dead)) continue;
+      channel
+        ..client = null
+        ..opened = null;
+      unawaited(dead.close().catchError((Object _) {}));
+    }
   }
 
   /// Runs a short non-interactive command and returns its stdout.
@@ -141,16 +209,19 @@ class SshConnection {
     }
   }
 
-  Future<void> _measureLatency() async {
+  /// Nothing comes back from the server any more: the connection counts as
+  /// lost now, not when the system gives up on it, which can take a quarter
+  /// of an hour.
+  void _lose() {
     if (!isConnected) return;
-    final sw = Stopwatch()..start();
-    try {
-      await client.ping().timeout(const Duration(seconds: 10));
-      _latency = sw.elapsed;
-    } on Object {
-      _latency = null;
-    }
-    if (!_latencyController.isClosed) _latencyController.add(_latency);
+    _onClosed(
+      AppException(
+        FailureKind.disconnected,
+        'The server stopped answering.',
+        hint: 'It did not answer ${_keepAlive.maxUnanswered} keep-alive messages in a row.',
+      ),
+    );
+    closeClient(client);
   }
 
   Future<void> close() async {
@@ -159,14 +230,14 @@ class SshConnection {
     _log.event('Disconnecting', {'connectionId': id, 'host': target.host});
     try {
       // Opening and closing SFTP together get two seconds.
-      await _sftp?.then((s) => s.close()).timeout(const Duration(seconds: 2));
+      await Future.wait([
+        for (final channel in [_browsing, _transferring]) ?channel.client?.then((s) => s.close()),
+      ]).timeout(const Duration(seconds: 2));
     } on Object {
       // The connection is going away regardless.
     }
-    unawaited(client.close());
-    for (final j in jumpClients.reversed) {
-      unawaited(j.close());
-    }
+    closeClient(client);
+    jumpClients.reversed.forEach(closeClient);
   }
 
   /// Ends the connection when the app quits: tells the server it is going
@@ -189,10 +260,8 @@ class SshConnection {
   void _onClosed(Object? error) {
     if (_state == SshConnectionState.disconnected) return;
     _state = SshConnectionState.disconnected;
-    _pingTimer?.cancel();
-    for (final j in jumpClients.reversed) {
-      unawaited(j.close());
-    }
+    _keepAlive.stop();
+    jumpClients.reversed.forEach(closeClient);
     final failure = _closing
         ? null
         : error == null
@@ -206,4 +275,11 @@ class SshConnection {
     _stateController.close();
     _latencyController.close();
   }
+}
+
+class _SftpChannel {
+  Future<SftpClient>? client;
+
+  /// The client once it is open.
+  SftpClient? opened;
 }

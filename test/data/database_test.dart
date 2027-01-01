@@ -12,6 +12,7 @@ import 'package:handu_link/data/database/database_opener.dart';
 import 'package:handu_link/data/migrations/migrations.dart';
 import 'package:handu_link/domain/entities/entities.dart';
 import 'package:handu_link/data/repositories/drift_repositories.dart';
+import 'package:handu_link/data/repositories/drift_transfer_repository.dart';
 
 import 'generated/schema.dart';
 
@@ -171,6 +172,48 @@ void main() {
     expect(await readSetting(r), 'old');
     await r.database.close();
     expect(dir.listSync().where((f) => f.path.contains('.before-restore-')), isNotEmpty);
+  });
+
+  test('a restored backup brings no unfinished transfers with it', () async {
+    var r = await DatabaseOpener.open(dir);
+    final transfers = DriftTransferRepository(r.database);
+    final at = DateTime.utc(2026, 1, 2);
+    Future<void> add(String id, TransferStatus status, {bool discard = false, bool removed = false}) async {
+      await transfers.insert(
+        TransferRecord(
+          id: id,
+          direction: TransferDirection.download,
+          isDirectory: false,
+          localPath: '/home/me/$id',
+          remotePath: '/srv/$id',
+          status: status,
+          server: const TransferServer(label: 'web', host: 'web.example', port: 22, username: 'me'),
+          position: 1,
+          discardPending: discard,
+          removed: removed,
+          createdAt: at,
+          updatedAt: at,
+        ),
+      );
+      await transfers.addFiles(id, [TransferFile(seq: 0, path: '')]);
+    }
+
+    for (final status in TransferStatus.values) {
+      await add(status.name, status);
+    }
+    await add('discard', TransferStatus.completed, discard: true);
+    await add('removed', TransferStatus.completed, removed: true);
+    final backup = p.join(dir.path, 'backup.sqlite');
+    await r.database.backupTo(backup);
+    await r.database.close();
+
+    File(backup).copySync(DatabaseOpener.pendingRestorePath(file.path));
+    r = await DatabaseOpener.open(dir);
+    final after = DriftTransferRepository(r.database);
+    expect((await after.getAll()).map((t) => t.id), ['completed'], reason: 'they would go on from a state long gone');
+    expect(await after.files('completed'), hasLength(1));
+    expect(await after.files('running'), isEmpty);
+    await r.database.close();
   });
 
   test('an invalid pending restore is ignored', () async {
