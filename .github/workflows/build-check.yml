@@ -1,7 +1,7 @@
 name: Build check
 
-# Tests and builds any branch, tag or commit on all four systems, before it
-# goes to main. It runs only when started by hand (Actions → Build check →
+# Tests and builds any branch or tag on all four systems, before it goes to
+# main. It runs only when started by hand (Actions → Build check →
 # Run workflow); no push, pull request or schedule starts it. See
 # docs/RELEASING.md.
 #
@@ -10,24 +10,23 @@ name: Build check
 # debug key. The only things it keeps are its logs and test results, for a
 # few days. The installers it builds are thrown away with the runner.
 #
+# It checks the branch it is started on and has no input for another one. The
+# code it runs can write to the Actions cache, and GitHub keeps what a run on a
+# branch saves away from main. Code from elsewhere, checked by a run on main,
+# would save into main's cache, which the signed release builds read.
+#
 # The steps mirror ci.yml, which release.yml runs on main; keep the two in
 # step. Every action is pinned to the same commit SHA as there.
 # test/unit/workflows_test.dart checks these rules.
 on:
   workflow_dispatch:
-    inputs:
-      ref:
-        description: Branch, tag or commit to check (empty means the branch chosen above)
-        type: string
-        required: false
-        default: ''
 
 permissions:
   contents: read
 
 # A newer run for the same ref replaces one still running.
 concurrency:
-  group: build-check-${{ inputs.ref || github.ref }}
+  group: build-check-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -43,7 +42,7 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { ref: '${{ inputs.ref }}', persist-credentials: false }
+        with: { persist-credentials: false }
       - name: What is checked
         run: |
           mkdir -p logs test-results
@@ -121,7 +120,7 @@ jobs:
           apt-get install -y ca-certificates curl git unzip xz-utils zip file binutils \
             clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libsecret-1-dev rpm desktop-file-utils
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { ref: '${{ inputs.ref }}', persist-credentials: false }
+        with: { persist-credentials: false }
       - name: Install Flutter
         run: |
           mkdir -p logs
@@ -159,7 +158,7 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { ref: '${{ inputs.ref }}', persist-credentials: false }
+        with: { persist-credentials: false }
       - name: Install unzip (the Flutter action needs it; the image lacks it)
         shell: pwsh
         run: choco install unzip --no-progress -y
@@ -243,7 +242,7 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { ref: '${{ inputs.ref }}', persist-credentials: false }
+        with: { persist-credentials: false }
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with: { flutter-version: '${{ env.FLUTTER_VERSION }}', cache: true }
       - run: mkdir -p logs test-results
@@ -282,7 +281,7 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { ref: '${{ inputs.ref }}', persist-credentials: false }
+        with: { persist-credentials: false }
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with: { distribution: temurin, java-version: '21' }
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
