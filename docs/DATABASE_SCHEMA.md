@@ -61,7 +61,7 @@ secret. In the database a secret variable is stored with an empty value.
 | 2 | `activity_events`, `jobs`, `job_logs`, `metric_samples`, `endpoints` and their indexes; the column `connections.execution_policy` | 0.2.0 |
 | 3 | `sftp_connections` and its index | 0.3.0 |
 | 4 | `network_proxies`, `connection_group_settings`, `command_history` and its index; the columns `connections.agent_forwarding`, `proxy_id`, `env_vars`, `agent_key_fingerprint`, `inherited_fields`, `sftp_connections.proxy_id`, `agent_key_fingerprint`, `ssh_keys.certificate`, `certificate_path` | 0.4.0 |
-| 5 | `transfers` and its index, `transfer_files` | next |
+| 5 | `transfers` and its index, `transfer_files` | 0.5.0 |
 
 Rules (`lib/data/migrations/migrations.dart`):
 
@@ -114,7 +114,8 @@ Settings → Backup & data → History:
 
 Settings → Backup & data → Clear connection history removes all of
 `session_history` at once. Transfers are not pruned by date: the transfer list
-keeps the last 200 finished ones and all unfinished ones. A job keeps at most 20,000 log lines of at most
+keeps the last 200 finished ones and all unfinished ones. A failed or cancelled
+one that can still continue from its partial copy is kept longer. A job keeps at most 20,000 log lines of at most
 4,000 characters each.
 
 ## Tables
@@ -292,6 +293,11 @@ Indexes: `idx_snippets_folder` (folder)
 | --- | --- | --- | --- |
 | `key` | TEXT | no | primary key |
 | `value` | TEXT | no |  |
+
+The settings are one JSON document. Two smaller records are kept beside it:
+`groups.terminalProfileSet`, the groups that choose the default terminal
+profile over their parent's, and `app.settings.unreadable`, a copy of a
+settings document that could not be read completely.
 
 ### `activity_events` (v2)
 
@@ -517,7 +523,9 @@ Never included in exports. "Clear all" deletes the rows and the key.
 Uploads and downloads that wait, run, were stopped or recently finished, so
 that an interrupted one continues after a dropped connection, a crash or a
 restart. Holds file names and paths, but no file contents, password or key:
-signing in again uses the saved connection.
+signing in again uses the saved connection. Exports do not contain transfers.
+A database backup does, but all except completed ones are deleted before a
+restored backup is used.
 
 | Column | Type | Null | Notes |
 | --- | --- | --- | --- |

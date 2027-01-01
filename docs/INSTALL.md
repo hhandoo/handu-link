@@ -209,7 +209,7 @@ The app's own updater does this check for you before installing anything.
 ## Updating
 
 The app checks for a new version about once a day and shows a banner when
-there is one. Click **Update now**: it downloads the new version, checks it,
+there is one. Click **Install update**: it downloads the new version, checks it,
 installs it and restarts. Your connections, keys and settings are kept.
 
 You can also install a newer version over the old one by hand, the same way

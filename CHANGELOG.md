@@ -7,6 +7,101 @@ and the app shows them in Settings → About → What's new.
 Add a `## <next version>` section before merging to `main`; leave out
 screenshots, the app does not show them.
 
+## 0.5.0
+
+### Transfers that survive a lost connection
+
+- When the connection drops, the app reconnects by itself and each transfer
+  goes on from where it stopped. This works for saved connections that can
+  sign in without asking you; otherwise the transfer waits and says what it
+  needs.
+- Before it goes on, the app checks that it is the same server and that the
+  source file still has the same size and date, and compares the end of the
+  partial copy with the source. If the source changed, it asks you.
+- Pause and resume a transfer, or all of them. Unfinished transfers are still
+  in the list after the app was closed or crashed.
+- A copy is written to a partial file with a name of its own and gets its real
+  name only when it is complete. A file that is replaced stays as it was until
+  then, on nearly every server.
+- The size of every copy is checked. Settings → SFTP & transfers can also
+  compare SHA-256 checksums, where the server can compute them.
+
+### A Transfers page
+
+- A page of its own lists active, interrupted, paused, queued, failed and
+  completed transfers, with search, details and a button for what each one
+  needs. Drag waiting transfers into order, or give them a priority.
+- When a file is already there, both are shown with size and date. Choose to
+  replace, continue a partial copy, keep both or skip, for one file or for all.
+  With several files you can also replace only the older ones.
+- New settings for transfers, downloads and uploads at once, permissions,
+  checksums and reconnecting.
+- Copying a folder goes on when one of its files fails. Retry copies only what
+  is missing.
+
+### File browser
+
+- Breadcrumbs, back and forward, sorting, a filter, and a search by name in
+  all folders below.
+- Preview text files and pictures, and open a terminal in a folder.
+- Change permissions and owner, for everything inside a folder as well.
+  Moving, deleting and changing permissions show their progress and can be
+  stopped.
+- Edit text files on the server or on this computer, up to 1 MB. Saving keeps
+  line endings and permissions, and asks first when the file changed
+  meanwhile.
+- Compare two folders, or a file with its other copy, and synchronise: you see
+  the plan and choose what is copied. Nothing is deleted unless you turn that
+  on and confirm it.
+
+### Terminal
+
+- A full-screen terminal, selecting text with the keyboard, copying the output
+  of the last command, and settings for one terminal only.
+- Ctrl+click (⌘+click on a Mac) opens web addresses. A link whose text hides
+  its address is shown first.
+- Go to a tab with Ctrl+1 to Ctrl+9. The layout, the active tab and the active
+  pane come back after a restart.
+- A terminal profile can use another color scheme in light mode.
+- A connection lost in a tab you are not looking at is shown, on the tab and
+  in a message.
+
+### Connections and port forwarding
+
+- A server that no longer answers is noticed after three missed keep-alive
+  messages, instead of whenever the system gives up.
+- Dynamic forwards use a new SOCKS5 server in the app, with IPv6, many
+  connections at once and clear errors. A forward that lost its connection
+  starts again the next time that server is connected.
+- Forwards set to start with a terminal now really do.
+- Servers that ask for a key and then a password or a code work. A saved
+  password is used only for a password question, and not sent again after it
+  was refused. A password typed at sign-in can be saved once it has worked.
+- Known hosts can add a key, replace one and mark one as revoked.
+
+### Security
+
+- The app lock counts the time the computer was asleep. The first key or click
+  after that locks the app and does nothing else.
+- Text typed on a phone's on-screen keyboard counts as activity; output from
+  a server does not.
+- Settings that cannot be read are reset one by one instead of all together. A
+  damaged app lock setting counts as on.
+- A restored database backup does not bring back unfinished transfers.
+
+### Fixes
+
+- Linux: typing fast and pressing Enter no longer runs the command before its
+  last letters have arrived.
+- Linux: encryption no longer runs on the thread that draws the window, so
+  transfers are faster and the window stays responsive.
+- Saving that fails is reported, and the setting goes back to what it was.
+- Importing a file skips records it cannot use and says which, instead of
+  refusing the whole file. A connection whose jump host is missing does not
+  connect until you choose one.
+- **Copy ssh command** includes every jump host and quotes names safely.
+- An update that was started goes on when you leave the page.
+
 ## 0.4.4
 
 ### A better app icon on Android and Windows

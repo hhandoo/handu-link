@@ -50,8 +50,13 @@ Nothing is committed or pushed without the maintainer's approval.
 | 2.4 | Service manager | D-01..D-07 | Planned |
 | 2.5 | Log explorer | E-01..E-08 | Planned |
 | 2.6 | Storage | F-01..F-08 | Planned |
-| 2.7 | File manager: history, checksums, resume, preview and editor, filters, comparison, synchronisation | J-06..J-14 | Planned |
+| 2.7 | File manager: history, checksums, resume, preview and editor, filters, comparison, synchronisation | J-06..J-14 | Done for 0.5.0, except a speed limit (J-09), exclusion patterns (J-11) and copying from server to server (J-14) |
 | 2.8 | Overview dashboard with monitoring and resource summaries | UX-02 | Planned |
+
+Some steps of later phases were done early, in 0.4.0: several servers at once
+for snippets (3.4, partly), running Ansible playbooks (3.7, partly), the
+terminal backend seam, Telnet and serial (4.1 to 4.3) and command history
+(UX-10 in 6.7). [FEATURE_MATRIX.md](FEATURE_MATRIX.md) has the details.
 
 ## Phase 3: DevOps
 
@@ -106,5 +111,5 @@ Nothing is committed or pushed without the maintainer's approval.
 | Cloud provider management (Module P) | Local-only requirement |
 | Hosted AI providers | Local-only requirement |
 | Telegram notifications | Hosted third-party service |
-| SSH certificates, FIDO keys, agent forwarding, compression, X11 | Blocked by dartssh2; revisit if the engine gains them or a native engine is adopted |
+| SSH compression, X11 forwarding | Blocked by dartssh2; revisit if the engine gains them or a native engine is adopted. Certificates, security keys and agent forwarding were blocked too, and were added in 0.4.0 on its identity hooks |
 | SQL Server | Blocked: no maintained pure-Dart driver |

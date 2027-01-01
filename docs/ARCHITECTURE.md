@@ -44,7 +44,9 @@ overrides. Tests do the same with an in-memory database and secret store
 | `CommandHistoryRepository` | Encrypted command history for saved SSH connections only (Telnet and serial sessions get no listener). AES-256-GCM per row with the connection id as AAD, a keyed HMAC for repeats, both keys derived by HKDF from one key in the credential store. Checks the settings at each command; reads and writes nothing while the app is locked; deletes under `secure_delete` |
 | `CompletionController`, `completion_engine.dart` | Suggestions from that history and from snippets, on request or while typing; they only type text, never Enter |
 | `MultiRunService` | Runs a snippet on several saved servers, 4 at a time, through `RemoteAccess` with the command policy checked again before each send. Output in memory only, capped at 1 MiB per server |
-| `TransferQueue`, `ForwardingService` | Long-running work on top of a connection |
+| `ForwardingService` | Tunnels on top of a connection. `socks_server.dart` answers SOCKS5 clients (CONNECT only), `tunnel_pipe.dart` moves and counts bytes, `ForwardAutoStarter` starts marked rules, and those lost with their connection, when a server is connected |
+| `KeepAlive` | Asks the server for a sign of life and declares the connection lost after three intervals in which nothing arrived |
+| `TransferQueue` | Uploads and downloads on top of a connection; see [Files and transfers](#files-and-transfers) |
 
 **Connections are shared.** Split panes, SFTP and forwards reuse a live
 connection. Each user calls `retain()`, and the connection closes when the last
@@ -62,6 +64,105 @@ pages, so moving around the app never interrupts a session.
 **Private keys are read late.** The public key is offered first. The private key
 is read and decrypted only after the host key is accepted and the server asks
 for a signature.
+
+**SFTP has two channels.** `SshConnection` opens one for browsing and one for
+transfers, so that a copy does not hold up a listing. A server that allows only
+one session gets both over one channel. A channel that stopped answering is
+replaced without closing the connection.
+
+## Files and transfers
+
+Everything is in `lib/features/sftp/`.
+
+| File | Role |
+| --- | --- |
+| `sftp_session.dart` | The file browser's connection. It lives outside the page, so leaving the page keeps it |
+| `file_source.dart`, `remote_fs.dart` | One interface for the files of this computer and of a server |
+| `file_operations.dart` | Move, delete and change permissions: one job at a time per side, with progress and stop, outside the page |
+| `file_search.dart`, `file_preview.dart`, `directory_size.dart` | Search by name, preview and folder size, over SFTP only |
+| `transfer_queue.dart` | The queue: order, priorities, limits, pause, resume, cancel, loading at start and saving at exit |
+| `transfer_job.dart`, `transfer_upload.dart`, `transfer_download.dart` | One transfer: list the folder, check space and what is at the destination, copy, check, put in place |
+| `transfer_run.dart` | Guards each request of a running job: stops it when asked, and treats a server that is silent for 60 s and does not answer a 15 s ping as lost |
+| `transfer_recovery.dart` | Reconnects, once for each server, with growing waits. Gives the transfers back to the queue, or up |
+| `transfer_connections.dart` | Finds or opens the connection of a transfer. Compares address, user and host key with those it began on, and answers no question when nobody asked |
+| `transfer_partial.dart` | Names of partial copies, and the 64 KiB compared before one is continued |
+| `transfer_checksum.dart` | SHA-256 here and on the server (`sha256sum`, `shasum`, `sha256` or `openssl`), subject to the command policy |
+| `transfer_store.dart` | Collects changes and writes them to the database at most once a second |
+| `transfer_overview.dart`, `transfer_notices.dart`, `lost_servers.dart` | What the page and the messages say. A lost server is told once, whoever noticed it |
+| `folder_compare.dart`, `sync_plan.dart`, `folder_sync.dart` | Compare two folders; turn the differences into a plan (pure); carry it out through the transfer queue, deleting last |
+| `text_file_edit.dart`, `text_content.dart`, `text_diff.dart` | The editor's reading and saving (checksum before saving, private temporary file, rename), line endings and encoding, and the line comparison |
+
+The life of a transfer. The states are `TransferStatus`; the steps inside them
+are `TransferPhase`, which is not stored:
+
+```mermaid
+stateDiagram-v2
+  state "Needs you" as Needs
+  [*] --> Queued: you copy something
+  Queued --> Active: its turn
+  Active --> Completed: copy checked and in place
+  Active --> Paused: Pause
+  Paused --> Queued: Resume
+  Active --> Interrupted: connection lost
+  Interrupted --> Queued: connected again
+  Interrupted --> Needs: question, other server, or tries used up
+  Active --> Needs: source changed, or a file is in the way
+  Needs --> Queued: you answer
+  Active --> Failed: error
+  Active --> Cancelled: Cancel
+
+  state Interrupted {
+    [*] --> Waiting
+    Waiting --> Reconnecting: 2 s, 4 s, 8 s, up to 1 min
+    Reconnecting --> Authenticating: host key is the trusted one
+    Authenticating --> Opening: signed in
+    Opening --> [*]: same server as before
+    Reconnecting --> Waiting: no answer
+    state "Opening SFTP" as Opening
+  }
+  state Active {
+    [*] --> Validating: a partial copy exists
+    [*] --> Copying: nothing there yet
+    Validating --> Copying: source and partial copy match
+    Copying --> Checking: all bytes arrived
+    Checking --> [*]
+  }
+```
+
+"Needs you" is `interrupted` with the phase `needsAttention`, `paused` with
+`needsDecision`, or `failed` with the reason `sourceChanged`. Inside a folder,
+a changed file fails by itself and the rest is copied. Queued, paused and
+interrupted transfers can be cancelled too.
+**Retry** queues a failed or cancelled transfer again.
+
+Rules the engine keeps:
+
+- **Never write to the real name.** Data goes to a partial file made
+  exclusively, with mode 0600, in the destination's folder. The exceptions are an
+  existing file in a folder that is not writable, and a file the user chose to
+  continue.
+- **Trust the files, not the database.** When continuing, the length of the
+  partial file counts, not the number stored. A download is forced to disk every
+  32 MiB. What came after that is searched for blocks of zeros, which a power
+  cut can leave, and then the last 64 KiB are compared with the source; if they
+  differ, the part that was forced is tried. An upload goes back up to 2 MiB,
+  as the last writes may have arrived out of order.
+- **The user agreed to what was seen.** A replacement is checked against the
+  size and date shown when it was agreed to.
+- **Recovery is for a lost connection only.** A wrong password, a full disk or
+  a missing file is not retried.
+
+What happens on the wire after a drop is in
+[SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md#file-transfers).
+
+## Typing on Linux
+
+On Linux a typed letter makes a round trip through the input method before it
+comes back as text, while <kbd>Enter</kbd> acts at once. Typed fast, Enter
+overtook the letters before it. `KeyOrder` (`core/platform/key_order.dart`,
+installed in `bootstrap.dart`) hands on one key at a time, each after the text
+of the one before. The Linux runner also runs Dart on a thread of its own, so
+that encryption does not stop the window.
 
 ## Integrations and local programs
 
@@ -89,7 +190,8 @@ targets. A tablet gets the desktop layout with touch targets.
 
 - **Sessions in the background.** `BackgroundSessions` runs a foreground service
   (`SessionService.kt`) exactly while something is connected, connecting or
-  about to reconnect. Its notification can disconnect everything. Swiping the
+  about to reconnect, interrupted transfers included. **Disconnect all** in
+  its notification also ends the attempts to reconnect. Swiping the
   app away ends the sessions.
 - **Files.** The app sees only its own folder, "Phone files". Files come in
   through the system picker and go out through the system save dialog, so it
@@ -114,7 +216,12 @@ SQLite through Drift, in WAL mode. Migrations live in
   app starts with an empty one and says so.
 - A database from a newer version is refused and left untouched.
 - A restore is swapped in at the next start; the replaced database is kept.
-- JSON imports are atomic, including the secrets they write.
+- A restored backup loses its unfinished transfers before it is used.
+- JSON imports are atomic, including the secrets they write. Records that are
+  not valid are left out and listed.
+- Settings are read field by field: one that is damaged returns to its
+  default, or to the safe value for the app lock and the host key policy. A
+  change that cannot be saved is taken back.
 
 ## Security model
 
@@ -126,14 +233,15 @@ Diagrams: [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md).
 | Android cloud backup | Switched off, so hosts and settings are not copied to Google. Use the app's own encrypted export |
 | No credential store available | Saving fails with an explanation. There is no plaintext fallback |
 | Man in the middle | Every host key is checked. Unknown keys need a decision. A changed key shows a warning with both fingerprints and offers only "abort" or "replace", never "connect once" |
-| Revoked keys | A key marked `@revoked` is rejected on every host |
+| Revoked keys | A key marked as revoked, in an import or on the Known hosts page, is rejected on every host |
 | Secrets in logs and reports | `AppException` messages, log entries and diagnostics pass through `core/security/redaction.dart`. This is a safety net; code must not log secrets to begin with |
 | Log file | The redacted log is also written to `logs/` in the data folder (at most 3 files of 1 MB, off switch and delete button in Settings → Diagnostics). It sits next to the database with the same file permissions, and holds host and user names like the database does. Reports include it only when the user copies or saves one |
 | Exports | Plain exports have no stored secrets (free text the user typed is exported as written). Secrets require encryption: AES-256-GCM with an Argon2id key (19 MiB, 2 passes) |
 | Destructive snippets and pastes | Confirmation for commands that look destructive and for multi-line pastes |
 | Commands the app runs for the user | Each saved server has a policy for commands run without a terminal: ask before changes (default), read-only, or off. It is checked when the user starts the command and again just before it is sent; an approval covers one run, and an import cannot loosen it. See [project/ARCHITECTURE_EVOLUTION.md](project/ARCHITECTURE_EVOLUTION.md) |
 | Text from servers | Names and messages that a server, or other people on it, choose (process names, mount points, SSH greetings, HTTP status text, the error output of a failed command) are shown without control characters or characters that reorder text (`printable` in `core/utilities/format.dart`). Parsers do not let such a name pass for another entry: monitoring output is split at markers carrying a random value per poll, a process line needs more numbers than a name can hold, and df rows are checked against /proc/mounts |
-| Unattended computer | App lock with an Argon2id verifier in the credential store. It hides and blocks the window; sessions keep running and the database is not encrypted. Biometric unlock is allowed only after the passphrase was typed once since start, and only while a passphrase-sealed record in the credential store says it is on |
+| Transfers | Partial files, a check of server, source and partial copy before continuing, and no question or new trust while reconnecting unattended |
+| Unattended computer | App lock with an Argon2id verifier in the credential store. It locks after a time without input, time asleep included. It hides and blocks the window; sessions keep running and the database is not encrypted. Biometric unlock is allowed only after the passphrase was typed once since start, and only while a passphrase-sealed record in the credential store says it is on |
 | Proxies | The proxy carries the first hop; host keys are still checked end to end. Failure is an error, never a direct connection |
 | Agent forwarding | Off by default; Ask confirms each key; the server can list and sign only; signatures go to Activity; forwarding connections are never pooled |
 | Command history | Off by default, per server, encrypted, never in user backups or exports (the pre-upgrade and aside copies of the database keep it, encrypted); Clear all deletes the key |
