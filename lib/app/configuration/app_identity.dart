@@ -15,6 +15,7 @@ class AppIdentity {
   static const repositoryUrl = 'https://github.com/hhandoo/handu-link';
   static const releasesUrl = '$repositoryUrl/releases';
   static const issuesUrl = '$repositoryUrl/issues';
+  static const privacyUrl = '$repositoryUrl/blob/main/PRIVACY.md';
 
   /// The licence of the app itself; its text is the repository's LICENSE.
   static const licenseName = 'Apache License 2.0';
@@ -26,6 +27,13 @@ class AppIdentity {
     'APP_SECRET_NAMESPACE',
     defaultValue: 'io.github.hhandoo.handu_connection_manager',
   );
+
+  /// Whether this is the Google Play build (`--dart-define=APP_STORE=google-play`,
+  /// see tool/build_android.sh). Google Play allows an app to be updated only by
+  /// Google Play, so this build has no updater and never asks GitHub for
+  /// releases. android/app/build.gradle.kts reads the same define and leaves
+  /// out the permission to install apps.
+  static const googlePlay = String.fromEnvironment('APP_STORE') == 'google-play';
 
   static const databaseFileName = 'handu_connection_manager.sqlite';
 

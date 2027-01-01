@@ -50,6 +50,7 @@ app.*.map.json
 # Local test tooling (unpacked OpenSSH server for integration tests)
 .test-tools/
 /dist/
+/dist-play/
 
 # Claude Code's per-machine settings and worktrees (shared settings stay tracked)
 .claude/settings.local.json

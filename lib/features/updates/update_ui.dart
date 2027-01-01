@@ -206,6 +206,12 @@ class UpdateSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(googlePlayProvider)) {
+      return SectionCard(
+        title: 'Updates',
+        child: const Text('Google Play updates this app. The app does not check for new versions itself.').small(),
+      );
+    }
     final settings = ref.watch(settingsProvider);
     final s = ref.watch(updateProvider);
     final controller = ref.read(updateProvider.notifier);

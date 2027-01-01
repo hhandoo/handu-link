@@ -134,6 +134,7 @@ void main() {
           InstallKind.deb: 'handu-link-0.2.0-linux-x64.deb',
           InstallKind.rpm: 'handu-link-0.2.0-linux-x64.rpm',
           InstallKind.tarball: 'handu-link-0.2.0-linux-x64.tar.gz',
+          InstallKind.googlePlay: null,
           InstallKind.manual: null,
         },
       );

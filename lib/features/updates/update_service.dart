@@ -597,6 +597,7 @@ class UpdateInstaller {
           ),
         );
         return InstallOutcome.closeApp;
+      case InstallKind.googlePlay:
       case InstallKind.manual:
         throw StateError('Nothing to install for a manual installation');
     }

@@ -1130,6 +1130,9 @@ their answer.
 
 ## Updates
 
+The app from Google Play is updated by Google Play and has none of the
+following.
+
 The app checks GitHub for a new version about once a day, and shows a banner
 when there is one:
 

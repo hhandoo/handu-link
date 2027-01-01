@@ -263,7 +263,7 @@ lists every network call in the code.
 | Contributing | [CONTRIBUTING.md](CONTRIBUTING.md) · [DEVELOPMENT.md](docs/DEVELOPMENT.md): setup, tests, database changes |
 | How it's built | [ARCHITECTURE.md](docs/ARCHITECTURE.md) · [Security diagrams](docs/SECURITY_ARCHITECTURE.md) · [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md) · [docs/PROTOCOL_ARCHITECTURE.md](docs/PROTOCOL_ARCHITECTURE.md) |
 | Where it's going | [PRODUCT_VISION.md](docs/project/PRODUCT_VISION.md) · [IMPLEMENTATION_ROADMAP.md](docs/project/IMPLEMENTATION_ROADMAP.md) · [FEATURE_MATRIX.md](docs/project/FEATURE_MATRIX.md) · [DEVELOPMENT_STATUS.md](docs/project/DEVELOPMENT_STATUS.md) |
-| Maintainers | [docs/RELEASING.md](docs/RELEASING.md) · [docs/PACKAGING.md](docs/PACKAGING.md) · [docs/BRANDING.md](docs/BRANDING.md) · [docs/COMPLIANCE.md](docs/COMPLIANCE.md) |
+| Maintainers | [docs/RELEASING.md](docs/RELEASING.md) · [docs/GOOGLE_PLAY.md](docs/GOOGLE_PLAY.md) · [docs/PACKAGING.md](docs/PACKAGING.md) · [docs/BRANDING.md](docs/BRANDING.md) · [docs/COMPLIANCE.md](docs/COMPLIANCE.md) |
 
 ## Build it yourself
 

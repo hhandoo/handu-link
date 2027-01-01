@@ -31,7 +31,7 @@ builds everything again, and if anything fails, nothing is published.
 
 `.github/workflows/build-check.yml` runs the same tests and builds as a release
 (format, analyze, every test, then Linux packages, the Windows installer, the
-macOS disk image and the Android APK) on any branch or tag, and
+macOS disk image, the Android APK and the Google Play bundle) on any branch or tag, and
 publishes nothing. Use it before merging into `main`, for example to see the
 first Windows, macOS or Android build of a change you could only try on Linux.
 
@@ -63,6 +63,12 @@ What it does not do, on purpose:
 A green Build check does not publish or approve anything; only a merge into
 `main` releases. `test/unit/workflows_test.dart` checks these rules, and that
 no workflow runs for pull requests or for pushes to other branches.
+
+## Google Play
+
+The Android job also builds the bundle for Google Play. It is kept with the
+release run as the artifact `google-play`, not on the Releases page. Uploading
+it is done by hand; see [GOOGLE_PLAY.md](GOOGLE_PLAY.md).
 
 ## Every release
 
@@ -143,7 +149,8 @@ an open-source project:
   which is what Android needs to install it and to accept updates. Google Play
   Protect still warns about apps it has not seen, from developers it has not
   verified. What ends that, all owner decisions:
-  - publish on Google Play (one-time developer fee), or
+  - publish on Google Play (one-time developer fee; see
+    [GOOGLE_PLAY.md](GOOGLE_PLAY.md)), or
   - register the developer and the package name
     `io.github.hhandoo.handu_connection_manager` with its signing-key
     fingerprint in the Android Developer Console (developer verification), and

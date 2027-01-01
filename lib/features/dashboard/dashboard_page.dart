@@ -9,6 +9,7 @@ import '../../core/errors/app_exception.dart';
 import '../../core/platform/platform_info.dart';
 import '../../core/utilities/format.dart';
 import '../../domain/entities/entities.dart';
+import '../updates/update_providers.dart';
 import '../../shared/shell/app_shortcuts.dart';
 import '../../shared/layout.dart';
 import '../../shared/widgets/common.dart';
@@ -599,7 +600,9 @@ class UpdateCheckNote extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final show = ref.watch(settingsProvider.select((s) => s.checkForUpdates && !s.updateCheckNoticeSeen));
+    final show =
+        !ref.watch(googlePlayProvider) &&
+        ref.watch(settingsProvider.select((s) => s.checkForUpdates && !s.updateCheckNoticeSeen));
     if (!show) return const SizedBox.shrink();
     return Padding(
       padding: EdgeInsets.only(top: top),
