@@ -4,7 +4,7 @@ handuLINK is a program that runs on your device. There is no handuLINK
 account, server, analytics, crash reporting or remote configuration, so the
 developer receives nothing about you or the way you use the app. This page
 says what the app keeps on your device, what it sends over the network, and
-how to remove it. It describes version 0.4 of the app; the
+how to remove it. It describes version 0.5 of the app; the
 [network list](docs/NETWORK_OPERATIONS.md) and [SECURITY.md](SECURITY.md)
 give the technical detail.
 
@@ -15,14 +15,23 @@ give the technical detail.
 | When | Where it goes | What is sent |
 | --- | --- | --- |
 | About once a day, and when you press **Check now** (Settings → About; on by default, the first check a minute after the app starts) | `api.github.com`, for the latest release of this app | A request with the fixed user agent `handuLINK-Update`. Nothing in it identifies you, your computer or your installation, but GitHub sees your IP address and the time, as with any web request. Turn **Check for new versions** off to stop it |
-| When you press **Update now** | `github.com` release downloads | The download request. The file is checked against the release's checksums before it is installed |
+| When you press **Install update** | `github.com` release downloads | The download request. The file is checked against the release's checksums before it is installed |
 | When you connect, browse files, run a tunnel, monitor a server or check an endpoint | The servers, proxies and endpoints you saved | What the protocol needs: your user name and the credential you chose for SSH, the commands you type, the files you transfer. Every SSH server sees the client name `handuLINK`, and endpoint checks use the user agent `handuLINK-Check`. Telnet and serial lines are unencrypted |
 | When you import from a cloud provider or run Ansible | The `aws`, `doctl`, `az` or `ansible` programs installed on your computer, with your own sign-in | Read-only listing commands for cloud import, with the tools' own telemetry turned off; the playbook you chose for Ansible |
-| When you open a link (About page, an endpoint, a release page) | Your browser or mail app | The link |
+| When you open a link (About page, an endpoint, a release page, an address in a terminal) | Your browser | The link |
 | When you copy, save or export something | Your clipboard, or the file you choose | Exactly what you copied or exported |
 
-The app reconnects on its own after a dropped connection (Settings, on by
-default), to the same server.
+After a dropped connection the app reconnects on its own, to the same server,
+for two things. Both are on by default and can be turned off:
+
+- **Terminals**: Settings → General → **Reconnect automatically**.
+- **Interrupted transfers** of saved connections, with the saved login:
+  Settings → SFTP & transfers → **Reconnect by itself**. It gives up after 10
+  tries. With **Continue after a restart** (off by default) it also reconnects
+  after the app starts, once it is unlocked.
+
+If you disconnect yourself, the app does not reconnect. On Android,
+**Disconnect all** in the notification also ends these attempts.
 
 ## What the app keeps on your device
 
@@ -37,6 +46,8 @@ with your system's disk encryption and account password.
 | Settings, including the open tabs and layout | Until you change them | | Settings |
 | Connection history (which server, address, port and user name, when) | 90 days, the same as activity; kept after the connection is deleted until then | On | Settings → History → **Clear connection history** |
 | Activity (what you did and what the app did, such as connections, transfers and changes; it can contain host names, user names and file paths) | 90 days (Settings → History → **Keep activity for**) | On | Settings → History: turn off **Record activity**; **Clear history** on the Activity page |
+| The transfer list: names and full paths of the files on both sides, sizes, dates, the server's name, address, user name and host key fingerprint, results and errors. Never what is in a file, and no password | The last 200 finished transfers, and every unfinished one. Not limited by time | On | **Clear** on the Transfers page, or **Remove from the list** for one. When a folder was copied completely, its list of files is deleted at once |
+| Partial copies of unfinished transfers (`….handulink-part`), beside their destination on this device or on the server | Until the transfer is complete | | Remove the transfer from the list |
 | Output of commands the app ran for you (server tasks), with secrets removed | 30 days after they finish | On | Deleted automatically |
 | Server monitor readings | 7 days (Settings → History) | Only for servers you monitor | Deleted automatically |
 | Typed command history | Up to 1,000 commands per server, 90 days | **Off**; only for servers you choose | **Clear all history…**, which also deletes its key |
@@ -71,7 +82,7 @@ under the name `io.github.hhandoo.handu_connection_manager`:
   as written. To include secrets, the export must be encrypted with a
   passphrase of at least 12 characters (AES-256-GCM, Argon2id).
 - **Back up database** copies the whole database except typed command
-  history: activity and connection history are included.
+  history: activity, connection history and the transfer list are included.
 - **Diagnostics** builds a report from the log, with secrets removed. It still
   contains the database path, host names, user names, connection names and
   file paths. It leaves your device only if you copy or save it; read it
@@ -107,6 +118,9 @@ whether it matched; no biometric data reaches the app.
   clipboard history and sync tools can keep it.
 - On Android, the app does not block screenshots or screen recording, and the
   recent-apps screen can show a picture of a terminal before the lock hides it.
+- The text editor keeps a server's file in memory only. Opening a downloaded
+  file hands it to another program, which may keep its own list of recent
+  files.
 - The servers you connect to keep their own logs (for example of your logins
   and commands). The app cannot see or remove them.
 
