@@ -11,6 +11,7 @@ import 'package:shadcn_flutter/shadcn_flutter.dart';
 import '../core/errors/app_exception.dart';
 import '../core/logging/app_logger.dart';
 import '../core/platform/platform_info.dart';
+import '../core/utilities/format.dart';
 import '../domain/entities/app_settings.dart';
 import '../features/ansible/ansible_session.dart';
 import '../features/launch/launch_links.dart';
@@ -26,6 +27,7 @@ import 'configuration/app_identity.dart';
 import 'providers.dart';
 import 'router.dart';
 import 'theme/app_theme.dart';
+import 'unsaved_edits.dart';
 
 final _log = Logger('app');
 
@@ -122,8 +124,9 @@ class _HanduLinkAppState extends ConsumerState<HanduLinkApp> {
 
   /// The app is closing (window closed, Quit, an update): the window goes at
   /// once, and servers are told the connections are ending, without waiting
-  /// for their answer. The exit itself is never refused.
+  /// for their answer. Only text that is not saved can hold it up.
   Future<AppExitResponse> _onExitRequested() async {
+    if (!await _mayLoseEdits()) return AppExitResponse.cancel;
     final took = Stopwatch()..start();
     await AppWindow.hide();
     final manager = ref.read(connectionManagerProvider);
@@ -154,6 +157,27 @@ class _HanduLinkAppState extends ConsumerState<HanduLinkApp> {
       // The log is not worth waiting for.
     }
     return AppExitResponse.exit;
+  }
+
+  /// Asks before text in an open editor is lost. While the app is locked the
+  /// question waits behind the lock, unless nothing can open that lock.
+  Future<bool> _mayLoseEdits() async {
+    final edits = ref.read(unsavedEditsProvider);
+    final context = rootNavigatorKey.currentContext;
+    if (edits.isEmpty || context == null || ref.read(appLockProvider).passphraseMissing) return true;
+    if (edits.asking.value) return false;
+    edits.asking.value = true;
+    try {
+      return await confirmDialog(
+        context,
+        title: 'Quit without saving?',
+        message: 'Your changes to ${edits.names.map((n) => '"${printable(n)}"').join(', ')} will be lost.',
+        confirmLabel: 'Quit without saving',
+        destructive: true,
+      );
+    } finally {
+      if (mounted) edits.asking.value = false;
+    }
   }
 
   @override

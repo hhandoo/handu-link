@@ -25,12 +25,14 @@ import '../directory_size.dart';
 import '../file_operations.dart';
 import '../file_sort.dart';
 import '../file_source.dart';
+import '../text_content.dart';
 import 'directory_size_panel.dart';
 import 'file_operation_bar.dart';
 import 'file_preview_dialog.dart';
 import 'file_rows.dart';
 import 'file_search_dialog.dart';
 import 'path_bar.dart';
+import 'text_editor_dialog.dart';
 import 'permissions_dialog.dart';
 import 'transfer_conflicts.dart' show thisDevice;
 
@@ -575,6 +577,20 @@ class FilePaneState extends ConsumerState<FilePane> {
     _tap(e);
   }
 
+  /// Whether editing is offered: larger files are only shown. The size of a
+  /// link is not that of its target, so a link may turn out to be too large.
+  bool _canEdit(FileEntry e) => _canPreview(e) && (e.isSymlink || (e.size ?? 0) <= TextContent.maxBytes);
+
+  Future<void> _edit(FileEntry e) async {
+    final src = widget.source;
+    if (src == null || !_canPreview(e)) return;
+    final saved = await showTextEditor(context, src, e, where: widget.titleDetail);
+    if (!mounted) return;
+    if (saved) refresh();
+    // The keyboard goes on where it was in the list.
+    _focus.requestFocus();
+  }
+
   void _tap(FileEntry e) {
     final keyboard = HardwareKeyboard.instance;
     setState(() {
@@ -996,6 +1012,7 @@ class FilePaneState extends ConsumerState<FilePane> {
       ],
       if (one != null && _canPreview(one)) ...[
         _item(LucideIcons.eye, 'Preview', () => _preview(one)),
+        if (_canEdit(one)) _item(LucideIcons.filePen, 'Edit', () => _edit(one)),
         if (widget.onCompareFile case final compare?)
           _item(
             LucideIcons.fileDiff,
@@ -1247,6 +1264,9 @@ class FilePaneState extends ConsumerState<FilePane> {
       LogicalKeyboardKey.backspace => _up,
       LogicalKeyboardKey.f2 => () {
         if (selection case [final only]) _rename(only);
+      },
+      LogicalKeyboardKey.f4 when !alt => () {
+        if (selection case [final only]) unawaited(_edit(only));
       },
       LogicalKeyboardKey.f5 => refresh,
       LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter => () {

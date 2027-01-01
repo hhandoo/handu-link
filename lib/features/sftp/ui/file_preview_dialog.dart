@@ -11,14 +11,16 @@ import '../file_preview.dart';
 import '../file_source.dart';
 import '../folder_walk.dart';
 
-/// Shows the start of a text file or a picture, read only.
-Future<void> showFilePreview(BuildContext context, FileSource source, FileEntry entry) =>
-    showAppDialog<void>(context, (_) => _FilePreviewDialog(source: source, entry: entry));
+/// Shows the start of a text file or a picture, read only. [note] says why
+/// that is all, when something else was asked for.
+Future<void> showFilePreview(BuildContext context, FileSource source, FileEntry entry, {String? note}) =>
+    showAppDialog<void>(context, (_) => _FilePreviewDialog(source: source, entry: entry, note: note));
 
 class _FilePreviewDialog extends StatefulWidget {
-  const _FilePreviewDialog({required this.source, required this.entry});
+  const _FilePreviewDialog({required this.source, required this.entry, this.note});
   final FileSource source;
   final FileEntry entry;
+  final String? note;
 
   @override
   State<_FilePreviewDialog> createState() => _FilePreviewDialogState();
@@ -62,7 +64,6 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
   @override
   Widget build(BuildContext context) {
     final e = widget.entry;
-    final cs = Theme.of(context).colorScheme;
     final error = _error;
     final height = MediaQuery.sizeOf(context).height * 0.6;
     final facts = [
@@ -80,43 +81,57 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
           OutlineButton(onPressed: () => copyText(context, text, 'Text copied'), child: const Text('Copy text')),
         PrimaryButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Close')),
       ],
-      child: error != null
-          ? ErrorPanel(message: error.message, hint: error.hint, onRetry: () => unawaited(_load()))
-          : switch (_preview) {
-              null => const SizedBox(height: 160, child: LoadingState()),
-              NoPreview(:final reason) => Padding(
-                padding: const EdgeInsets.symmetric(vertical: Space.lg),
-                child: Text(reason).muted(),
-              ),
-              ImagePreview(:final image) => ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: height),
-                child: Semantics(
-                  image: true,
-                  label: 'Picture ${printable(e.name)}',
-                  child: RawImage(image: image, fit: BoxFit.scaleDown),
-                ),
-              ),
-              TextPreview(:final text, :final cut) => Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (cut)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: Space.sm),
-                      child: Text('The first ${formatBytes(PreviewLimits.text)} of the file.').small().muted(),
-                    ),
-                  Container(
-                    height: height,
-                    decoration: BoxDecoration(
-                      border: Border.all(color: cs.border),
-                      borderRadius: BorderRadius.circular(Theme.of(context).radiusMd),
-                    ),
-                    child: _TextLines(text: text),
-                  ),
-                ],
-              ),
-            },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        spacing: Space.md,
+        children: [
+          if (widget.note case final note?) NoticePanel(message: note),
+          _content(context, error, height),
+        ],
+      ),
     );
+  }
+
+  Widget _content(BuildContext context, AppException? error, double height) {
+    final e = widget.entry;
+    final cs = Theme.of(context).colorScheme;
+    return error != null
+        ? ErrorPanel(message: error.message, hint: error.hint, onRetry: () => unawaited(_load()))
+        : switch (_preview) {
+            null => const SizedBox(height: 160, child: LoadingState()),
+            NoPreview(:final reason) => Padding(
+              padding: const EdgeInsets.symmetric(vertical: Space.lg),
+              child: Text(reason).muted(),
+            ),
+            ImagePreview(:final image) => ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: height),
+              child: Semantics(
+                image: true,
+                label: 'Picture ${printable(e.name)}',
+                child: RawImage(image: image, fit: BoxFit.scaleDown),
+              ),
+            ),
+            TextPreview(:final text, :final cut) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (cut)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: Space.sm),
+                    child: Text('The first ${formatBytes(PreviewLimits.text)} of the file.').small().muted(),
+                  ),
+                Container(
+                  height: height,
+                  decoration: BoxDecoration(
+                    border: Border.all(color: cs.border),
+                    borderRadius: BorderRadius.circular(Theme.of(context).radiusMd),
+                  ),
+                  child: _TextLines(text: text),
+                ),
+              ],
+            ),
+          };
   }
 }
 
