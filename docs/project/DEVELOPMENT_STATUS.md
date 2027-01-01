@@ -140,10 +140,10 @@ Known limits of this version:
 
 - No speed limit for transfers, no copying from server to server, no exclusion
   patterns, no scheduled synchronising.
-- A connection or transfer begun as a quick connection cannot be reopened by
-  the app.
-- After the app is killed, a download may fetch again up to about 45 MB that
-  had arrived but was not surely on the disk.
+- A transfer over a quick connection is not reconnected by the app; connect
+  again yourself.
+- Downloads are forced to disk every 32 MiB. After a power cut, what came
+  after that may have to be fetched again.
 - An upload sets permissions and time by the file's name. In a folder that
   others can write to, without the sticky bit, somebody could swap the file in that moment.
 - The editor is slow above about 250 KB.

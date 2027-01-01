@@ -129,18 +129,24 @@ stateDiagram-v2
   }
 ```
 
-"Needs you" is `interrupted` with the phase `needsAttention`, or `paused` with
-`needsDecision`. Queued, paused and interrupted transfers can be cancelled too.
+"Needs you" is `interrupted` with the phase `needsAttention`, `paused` with
+`needsDecision`, or `failed` with the reason `sourceChanged`. Inside a folder,
+a changed file fails by itself and the rest is copied. Queued, paused and
+interrupted transfers can be cancelled too.
 **Retry** queues a failed or cancelled transfer again.
 
 Rules the engine keeps:
 
 - **Never write to the real name.** Data goes to a partial file made
-  exclusively, with mode 0600, in the destination's folder. The exception is
-  an existing file in a folder that is not writable.
+  exclusively, with mode 0600, in the destination's folder. The exceptions are an
+  existing file in a folder that is not writable, and a file the user chose to
+  continue.
 - **Trust the files, not the database.** When continuing, the length of the
-  partial file counts, not the number stored. Downloads are forced to disk
-  every 32 MiB, and after a crash only what was forced is relied on.
+  partial file counts, not the number stored. A download is forced to disk every
+  32 MiB. What came after that is searched for blocks of zeros, which a power
+  cut can leave, and then the last 64 KiB are compared with the source; if they
+  differ, the part that was forced is tried. An upload goes back up to 2 MiB,
+  as the last writes may have arrived out of order.
 - **The user agreed to what was seen.** A replacement is checked against the
   size and date shown when it was agreed to.
 - **Recovery is for a lost connection only.** A wrong password, a full disk or

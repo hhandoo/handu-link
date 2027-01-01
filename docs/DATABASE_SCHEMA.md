@@ -524,8 +524,8 @@ Uploads and downloads that wait, run, were stopped or recently finished, so
 that an interrupted one continues after a dropped connection, a crash or a
 restart. Holds file names and paths, but no file contents, password or key:
 signing in again uses the saved connection. Exports do not contain transfers.
-A database backup does, but its unfinished ones are deleted before a restored
-backup is used.
+A database backup does, but all except completed ones are deleted before a
+restored backup is used.
 
 | Column | Type | Null | Notes |
 | --- | --- | --- | --- |

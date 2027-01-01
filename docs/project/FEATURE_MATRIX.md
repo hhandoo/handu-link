@@ -245,7 +245,7 @@ hardware, or a platform CI does not run).
 | J-03 | Permission editor, owner and group display | — | — | Implemented (owner can be changed by number; both for whole folders) | All | I, W |
 | J-04 | Confirmation before replacing existing files | — | — | Implemented (both files shown with size and date; a choice for each file or for all) | All | W |
 | J-05 | Drag and drop | — | — | Implemented (desktop) | L M W | M |
-| J-06 | Transfer history (persistent) | P1 | CORE-05 | Implemented (Transfers page; the last 200 finished ones and all unfinished ones, in the database) | All | U |
+| J-06 | Transfer history (persistent) | P1 | CORE-05 | Implemented (Transfers page; the last 200 finished ones and all that can still go on, in the database) | All | U |
 | J-07 | Checksum verification after transfer (SHA-256 on both sides) | P1 | CORE-02 | Implemented (off by default; needs a checksum program on the server, otherwise only the size is checked and the details say so) | All | I (sshd) |
 | J-08 | Resume interrupted transfers | P1 | J-06 | Implemented (after a dropped connection, a pause or a restart; server, source and partial copy are checked first). Tested against OpenSSH on Linux only. Files written in place cannot resume | All | I (sshd) |
 | J-09 | Bandwidth limit | P1 | — | Planned | All | U |
