@@ -326,6 +326,10 @@ jobs:
           echo "REQUIRE_RELEASE_KEY=1" >> "$GITHUB_ENV"
       - run: tool/build_android.sh
       - run: tool/package_android.sh
+      # The same app for Google Play, without the in-app updater. Kept with the
+      # run for the owner to upload; it is not part of the GitHub release.
+      - run: tool/build_android.sh play
+      - run: tool/package_play.sh
       - name: Remove the release key
         if: always()
         run: rm -f android/key.properties "$RUNNER_TEMP/release.p12"
@@ -334,3 +338,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: inputs.version != ''
         with: { name: android, path: dist/, if-no-files-found: error }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.version != ''
+        with: { name: google-play, path: dist-play/, if-no-files-found: error }

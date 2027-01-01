@@ -10,7 +10,9 @@ give the technical detail.
 
 ## What leaves your device
 
-**Only what you ask for, plus one update check.**
+**Only what you ask for, plus one update check.** The app from Google Play has
+no update check: Google Play updates it, so the first two rows below do not
+apply to it.
 
 | When | Where it goes | What is sent |
 | --- | --- | --- |
@@ -105,7 +107,7 @@ whether it matched; no biometric data reaches the app.
 
 | System | What the app may ask for |
 | --- | --- |
-| Android | Internet; a foreground service and notifications, to keep sessions open in the background (notifications are marked private on the lock screen); installing packages, only for its own updates; biometrics, only if you turn on biometric unlock. No storage, location, contacts or camera permission |
+| Android | Internet; a foreground service and notifications, to keep sessions open in the background (notifications are marked private on the lock screen); installing packages, only for its own updates (not in the app from Google Play); biometrics, only if you turn on biometric unlock. No storage, location, contacts or camera permission |
 | macOS | Local network access, the first time you connect to a server on your network, and Touch ID if you turn on biometric unlock. The app is not sandboxed |
 | Linux | None. At start it asks the session bus whether a Secret Service is running. The `.deb` and `.rpm` register `handulink://` links, which do nothing until you turn them on |
 | Windows | None |
@@ -126,13 +128,17 @@ whether it matched; no biometric data reaches the app.
 
 ## Removing your data
 
-Uninstalling removes the program but not your data. To remove that too:
+On Android, uninstalling removes everything the app keeps, including the
+**Phone files** folder and its secrets. Only files you saved elsewhere remain.
+
+On a computer, uninstalling removes the program but not your data. To remove
+that too:
 
 1. Delete the data folder shown in **Settings → Backup & data** (on Windows
    this also removes the secrets file).
 2. Delete the entries named `io.github.hhandoo.handu_connection_manager` from
    your credential store (Keychain Access on macOS, Seahorse or KWallet
-   Manager on Linux). On Android, uninstalling removes them.
+   Manager on Linux).
 3. Delete any exports, backups or reports you saved elsewhere.
 
 ## Questions

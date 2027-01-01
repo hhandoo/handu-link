@@ -1,3 +1,4 @@
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -21,6 +22,13 @@ fun versionCodeOf(name: String): Int {
     require(minor < 100 && patch < 100) { "Minor and patch versions must stay below 100: $name" }
     return major * 10000 + minor * 100 + patch
 }
+
+// The Google Play build, made with `--dart-define=APP_STORE=google-play`. Google
+// Play alone may update an app it installed, so this build leaves out the
+// updater: the Dart code reads the same define (AppIdentity.googlePlay), and
+// src/googlePlay takes the place of src/direct below.
+val googlePlay = (findProperty("dart-defines") as String? ?: "").split(',').filter { it.isNotEmpty() }
+    .any { String(Base64.getDecoder().decode(it)) == "APP_STORE=google-play" }
 
 android {
     namespace = "io.github.hhandoo.handu_link"
@@ -49,6 +57,12 @@ android {
                 keyPassword = keyProperties.getProperty("keyPassword")
             }
         }
+    }
+
+    sourceSets {
+        getByName("main").kotlin.directories.add(if (googlePlay) "src/googlePlay/kotlin" else "src/direct/kotlin")
+        // Takes the install permission and the updates FileProvider out again.
+        if (googlePlay) getByName("release").manifest.srcFile("src/googlePlay/AndroidManifest.xml")
     }
 
     buildTypes {

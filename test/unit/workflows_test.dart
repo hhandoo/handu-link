@@ -221,6 +221,8 @@ void main() {
         'tool/package_macos.sh',
         'tool/build_android.sh',
         'tool/package_android.sh',
+        'tool/build_android.sh play',
+        'tool/package_play.sh',
       ]) {
         expect(text, contains(command));
       }

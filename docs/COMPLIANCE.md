@@ -70,7 +70,8 @@ No dependency is paid, and none needs an account or a network service.
 5. **Store distribution.** The app is distributed from GitHub releases. A
    store listing (Google Play, Microsoft Store, Mac App Store) would bring
    its own requirements, such as a privacy policy URL and data-safety forms;
-   [PRIVACY.md](../PRIVACY.md) has the facts they ask for.
+   [PRIVACY.md](../PRIVACY.md) has the facts they ask for, and
+   [GOOGLE_PLAY.md](GOOGLE_PLAY.md) has drafts for Google Play.
 
 ## Product claims
 

@@ -11,6 +11,7 @@ import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../../app/configuration/app_identity.dart';
 import '../../app/providers.dart';
 import '../../core/errors/app_exception.dart';
 import '../../core/logging/app_logger.dart';
@@ -20,7 +21,16 @@ import 'update_service.dart';
 final _log = Logger('updates');
 
 final releaseSourceProvider = Provider<ReleaseSource>((ref) => GitHubReleaseSource());
-final installKindProvider = Provider<InstallKind>((ref) => detectInstallKind());
+
+/// Whether this is the Google Play build, which Google Play alone updates: it
+/// neither asks GitHub for releases nor offers downloads.
+final googlePlayProvider = Provider<bool>((ref) => AppIdentity.googlePlay);
+
+/// Read only when an update is to be shown or installed: finding out may
+/// write a test file beside the app.
+final installKindProvider = Provider<InstallKind>(
+  (ref) => ref.watch(googlePlayProvider) ? InstallKind.googlePlay : detectInstallKind(),
+);
 final updateInstallerProvider = Provider<UpdateInstaller>(
   (ref) => UpdateInstaller(failureMarker: ref.watch(updateFailureMarkerProvider)),
 );
@@ -147,6 +157,7 @@ class UpdateController extends Notifier<UpdateState> {
   /// Starts the automatic checks, when the setting is on.
   void start() {
     _timer?.cancel();
+    if (ref.read(googlePlayProvider)) return;
     _timer = Timer(firstDelay, _automatic);
   }
 
@@ -176,7 +187,7 @@ class UpdateController extends Notifier<UpdateState> {
   /// Asks for the latest release. An automatic check fails quietly (it is
   /// logged) and does not announce a version the user skipped.
   Future<void> check({bool manual = true}) async {
-    if (state.phase == UpdatePhase.checking || state.phase.busy) return;
+    if (ref.read(googlePlayProvider) || state.phase == UpdatePhase.checking || state.phase.busy) return;
     // A failed update stays reported until dismissed, or a newer version is
     // offered in its place.
     final failed = state.lastInstallFailed;

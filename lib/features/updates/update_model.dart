@@ -161,6 +161,10 @@ enum InstallKind {
   /// Linux archive; its folder replaces the folder the app runs from.
   tarball('.tar.gz'),
 
+  /// From Google Play, which alone may update it: the app neither checks for
+  /// new versions nor installs them.
+  googlePlay(''),
+
   /// Run from source, or installed some other way: the release page is
   /// opened instead.
   manual('');
@@ -168,7 +172,7 @@ enum InstallKind {
   const InstallKind(this.suffix);
   final String suffix;
 
-  bool get canInstall => this != manual;
+  bool get canInstall => this != manual && this != googlePlay;
 }
 
 /// The file of [release] for [kind], or null when it has none.
