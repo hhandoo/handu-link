@@ -20,6 +20,7 @@ import 'package:handu_link/features/ssh/ssh_target.dart';
 import 'package:handu_link/shared/dialogs/app_dialogs.dart';
 import 'package:handu_link/shared/widgets/common.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart';
+import 'package:path/path.dart' as p;
 
 import '../support/app_harness.dart';
 import '../support/fonts.dart';
@@ -142,7 +143,7 @@ void main() {
     // Back: the folder and its listing are there in the first frame.
     rootNavigatorKey.currentContext!.go('/sftp');
     await tester.pump();
-    expect(local().currentDir, '${dir.path}/logs');
+    expect(local().currentDir, p.join(dir.path, 'logs'));
     expect(find.text('today.log'), findsOneWidget);
     expect(find.byType(LoadingState), findsNothing);
     await settleFiles(tester);
