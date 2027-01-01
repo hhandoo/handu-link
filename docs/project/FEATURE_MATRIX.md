@@ -68,7 +68,7 @@ hardware, or a platform CI does not run).
 | LO-06 | No telemetry, analytics or crash uploads | P0 | — | Implemented | All | Network inventory test (package deny list) |
 | LO-07 | Every outbound network operation listed in docs/NETWORK_OPERATIONS.md and enforced by a test | P0 | — | Implemented | All | U (network_inventory_test) |
 | LO-08 | No automatic downloads or network calls at startup; the daily update check (on by default at the owner's request, can be turned off) waits a minute after start and downloads nothing by itself | P0 | — | Implemented | All | W (offline_startup_test, update_banner_test), U |
-| LO-12 | In-app updates: check GitHub's latest release, announce it, and on "Update now" download it, verify it against the release's SHA256SUMS and replace the installed version (Windows installer, macOS app, AppImage, .deb/.rpm with the administrator's password, Linux archive, Android installer) | P0 | LO-08 | Partially implemented: check, announcement, download and checksum tested; replacing the installed version is written for each package but not yet tried on a real installation of each system | All | U, W |
+| LO-12 | In-app updates: check GitHub's latest release, announce it, and on "Install update" download it, verify it against the release's SHA256SUMS and replace the installed version (Windows installer, macOS app, AppImage, .deb/.rpm with the administrator's password, Linux archive, Android installer) | P0 | LO-08 | Partially implemented: check, announcement, download and checksum tested; replacing the installed version is written for each package but not yet tried on a real installation of each system | All | U, W |
 | LO-09 | Network operations report clearly when the network is unavailable | P0 | — | Implemented for SSH; each module adds its own | All | U, W |
 | LO-10 | Encrypted local backup and restore (export file) | P0 | — | Implemented | All | U |
 | LO-11 | Errors logged locally; diagnostics exported only by the user | P0 | CORE-12 | Implemented | All | U |
@@ -78,21 +78,21 @@ hardware, or a platform CI does not run).
 | ID | Feature | Pri | Depends on | Status | Platforms | Tests |
 | --- | --- | --- | --- | --- | --- | --- |
 | A-01 | Connection profiles: groups, tags, favourites, environments, notes, metadata | — | — | Implemented | All | U, W |
-| A-02 | Password, private-key and keyboard-interactive authentication | — | — | Implemented (keyboard-interactive tested by hand) | All | I (sshd) |
+| A-02 | Password, private-key and keyboard-interactive authentication | — | — | Implemented (also several steps, such as a key and then a code; a saved password answers only a question for the account's password) | All | I (sshd) |
 | A-03 | SSH agent (Unix socket; Windows OpenSSH pipe) | — | — | Implemented; Pageant unsupported | L M W; A unsupported | I (ssh-agent) |
 | A-04 | ProxyJump and multi-hop jump hosts, cycle detection | — | — | Implemented | All | U, I (sshd) |
-| A-05 | Keepalive interval and connect timeout per connection | — | — | Implemented | All | U |
+| A-05 | Keepalive interval and connect timeout per connection | — | — | Implemented (three intervals without a sign of the server end the connection) | All | U |
 | A-06 | Connection health checks (reachability, latency, auth result) | P1 | CORE-01 | Implemented on demand ("Check reachability": connect time and SSH version without logging in; through jump hosts the first hop is checked and the result says so; login results come from the connection history). No background checks | All | U, W, I (sshd, fake servers) |
-| A-07 | Reconnection policies (backoff, attempts, retryable errors only) | P0 | CORE-01 | Implemented for terminals (`ReconnectPolicy`: 2 s doubling to at most 1 min, ±20 % jitter, attempts from Settings; never after a rejected login or host key) and manual reconnect | All | U |
+| A-07 | Reconnection policies (backoff, attempts, retryable errors only) | P0 | CORE-01 | Implemented for terminals (`ReconnectPolicy`: 2 s doubling to at most 1 min, ±20 % jitter, attempts from Settings; never after a rejected login or host key), for interrupted transfers (the same policy, 10 tries by default, without questions) and manual reconnect | All | U |
 | A-08 | Multiple authentication identities per connection (fallback order) | P1 | — | Planned | All | U, I (sshd) |
-| A-09 | Per-connection environment variables for shells | P1 | — | Planned (server must `AcceptEnv`; startup command works today) | All | I (sshd) |
+| A-09 | Per-connection environment variables for shells | P1 | — | Implemented in 0.4.0 (the server must allow them with `AcceptEnv`) | All | I (sshd) |
 | A-10 | ssh_config import, reporting unsupported directives | — | — | Implemented | All | U |
 | A-11 | OpenSSH-compatible export (ssh_config) | — | — | Implemented | All | U |
-| A-12 | Known-hosts management and import | — | — | Implemented | All | U, W |
+| A-12 | Known-hosts management and import | — | — | Implemented (import, add, replace, revoke, remove; `@cert-authority` lines are not supported) | All | U, W |
 | A-13 | Key generation (Ed25519, ECDSA, RSA) and inspection (fingerprint, type, bits) | — | — | Implemented | All | U |
-| A-14 | SSH certificates | P2 | SSH engine | Blocked: dartssh2 has no certificate authentication | — | — |
-| A-15 | FIDO2/security keys | P2 | SSH engine | Blocked: dartssh2 does not support `sk-*` keys | — | — |
-| A-16 | Agent forwarding | P2 | SSH engine | Blocked: dartssh2 has no agent channel | — | — |
+| A-14 | SSH certificates | P2 | SSH engine | Implemented in 0.4.0 for user certificates, on the identity hooks of dartssh2. Host certificates are not supported | — | — |
+| A-15 | FIDO2/security keys | P2 | SSH engine | Implemented in 0.4.0 through the SSH agent only; not on Android | — | — |
+| A-16 | Agent forwarding | P2 | SSH engine | Implemented in 0.4.0 (off, ask, on); not on Android | — | — |
 | A-17 | Compression, X11 forwarding | P3 | SSH engine | Blocked: not in dartssh2 | — | — |
 | A-18 | Quick connect, connection history, favourites, recent | — | — | Implemented | All | W |
 
@@ -104,10 +104,10 @@ hardware, or a platform CI does not run).
 | A-21 | SFTP adapter (wraps the existing stack) | P0 | CORE-01 | Implemented (SFTP connections are saved on their own in `sftp_connections`, over the existing stack; files can also be browsed over an SSH connection) | All | U, I (sshd) |
 | A-22 | HTTP/HTTPS endpoint adapter: status, latency, certificate, pinned self-signed certificates | P0 | CORE-01 | Implemented (one direct GET; status, response time, server, redirect target; certificate details; a refused certificate can be trusted by its SHA-256 after confirmation, compared with the server's own certificate before the request is sent) | All | U, W, I (local HTTP and TLS servers, openssl certificates) |
 | A-23 | Saved non-SSH endpoints (`endpoints` table) | P0 | CORE-05 | Implemented for HTTP and HTTPS (Endpoints page: add, edit, delete, check, check all, open in the browser; in backups; addresses with passwords or tokens are refused). Tags, groups and reaching an endpoint through an SSH connection are not in the editor yet | All | U, W |
-| A-24 | Telnet adapter and terminal, with an unencrypted-connection warning | P2 | CORE-01, terminal backend seam | Planned | All | U, I (fake server) |
+| A-24 | Telnet adapter and terminal, with an unencrypted-connection warning | P2 | CORE-01, terminal backend seam | Implemented in 0.4.0 | All | U, I (fake server) |
 | A-25 | VNC client (RFB 3.8; None and VNC authentication; Raw, CopyRect) | P2 | CORE-01 | Planned | All | U, I (fake server), M |
 | A-26 | RDP through the system client (generated `.rdp` file or `xfreerdp` arguments) | P2 | CORE-07 | Planned | L M W; A unsupported | U, M |
-| A-27 | Serial connections (`stty` + device file) | P2 | CORE-07, terminal backend seam | Planned | L M; W A unsupported | U, M |
+| A-27 | Serial connections | P2 | CORE-07, terminal backend seam | Implemented in 0.4.0 (termios on Linux and macOS, Win32 on Windows) | L M W; A unsupported | U, M |
 | A-28 | Mosh | P3 | Q-01 | Blocked: needs a local terminal (Q-01) and `mosh-client` | L M; W A unsupported | M |
 
 ## Module B: Server monitoring
@@ -240,19 +240,19 @@ hardware, or a platform CI does not run).
 
 | ID | Feature | Pri | Depends on | Status | Platforms | Tests |
 | --- | --- | --- | --- | --- | --- | --- |
-| J-01 | Local and remote browsers, two panes | — | — | Implemented | All | I, W |
-| J-02 | Recursive transfers, transfer queue, bounded concurrency, cancel | — | — | Implemented | All | I (sshd) |
-| J-03 | Permission editor, owner and group display | — | — | Implemented | All | I, W |
-| J-04 | Confirmation before replacing existing files | — | — | Implemented | All | W |
+| J-01 | Local and remote browsers, two panes | — | — | Implemented (path buttons, back and forward, sorting) | All | I, W |
+| J-02 | Recursive transfers, transfer queue, bounded concurrency, cancel | — | — | Implemented (pause, resume, order, priorities; separate limits for uploads and downloads) | All | I (sshd) |
+| J-03 | Permission editor, owner and group display | — | — | Implemented (owner can be changed by number; both for whole folders) | All | I, W |
+| J-04 | Confirmation before replacing existing files | — | — | Implemented (both files shown with size and date; a choice for each file or for all) | All | W |
 | J-05 | Drag and drop | — | — | Implemented (desktop) | L M W | M |
-| J-06 | Transfer history (persistent) | P1 | CORE-05 | Planned | All | U |
-| J-07 | Checksum verification after transfer (SHA-256 on both sides) | P1 | CORE-02 | Planned | All | I (sshd) |
-| J-08 | Resume interrupted transfers | P1 | J-06 | Planned | All | I (sshd) |
+| J-06 | Transfer history (persistent) | P1 | CORE-05 | Implemented (Transfers page; the last 200 finished ones and all unfinished ones, in the database) | All | U |
+| J-07 | Checksum verification after transfer (SHA-256 on both sides) | P1 | CORE-02 | Implemented (off by default; needs a checksum program on the server, otherwise only the size is checked and the details say so) | All | I (sshd) |
+| J-08 | Resume interrupted transfers | P1 | J-06 | Implemented (after a dropped connection, a pause or a restart; server, source and partial copy are checked first). Tested against OpenSSH on Linux only. Files written in place cannot resume | All | I (sshd) |
 | J-09 | Bandwidth limit | P1 | — | Planned | All | U |
-| J-10 | File preview and text editor | P1 | — | Planned | All | I, W |
-| J-11 | Search, filters, exclusion patterns | P1 | — | Planned | All | U, W |
-| J-12 | Directory comparison | P1 | J-07 | Planned | All | U, I |
-| J-13 | Synchronisation: one-way and two-way, dry run first, conflicts shown, never silent overwrite | P1 | J-12 | Planned | All | U, I |
+| J-10 | File preview and text editor | P1 | — | Implemented (text and pictures; editor for UTF-8 text up to 1 MiB) | All | I, W |
+| J-11 | Search, filters, exclusion patterns | P1 | — | Partially implemented (filter of a folder, search by name below it; no exclusion patterns) | All | U, W |
+| J-12 | Directory comparison | P1 | J-07 | Implemented (size and time, or SHA-256; line comparison of text files up to 1 MiB) | All | U, I |
+| J-13 | Synchronisation: one-way and two-way, dry run first, conflicts shown, never silent overwrite | P1 | J-12 | Implemented (plan first; deleting is off by default and confirmed; one at a time) | All | U, I |
 | J-14 | Remote-to-remote transfers (through the app) | P1 | J-02 | Planned | All | I |
 | J-15 | Three-pane layout | P2 | J-01 | Planned | L M W | W |
 | J-16 | Scheduled synchronisation | P2 | J-13, L-04 | Planned | All | U |
@@ -274,18 +274,18 @@ hardware, or a platform CI does not run).
 | K-10 | DNS configuration (servers) | P1 | CORE-02 | Planned | All | U |
 | K-11 | Socket statistics (`ss`) | P1 | CORE-02 | Planned | All | U |
 | K-12 | Bandwidth measurement between this computer and a server over SSH | P2 | CORE-02 | Planned | All | I |
-| K-13 | Local, remote and dynamic (SOCKS5) forwarding, start/stop, auto-start | — | — | Implemented | All | I (sshd) |
+| K-13 | Local, remote and dynamic (SOCKS5) forwarding, start/stop, auto-start | — | — | Implemented (the app's own SOCKS5 server, CONNECT only; open and total connections and bytes) | All | I (sshd) |
 | K-14 | Tunnel groups | P1 | K-13 | Planned | All | U, W |
-| K-15 | Tunnel health and auto-reconnect | P1 | K-13, A-07 | Planned | All | U, I |
+| K-15 | Tunnel health and auto-reconnect | P1 | K-13, A-07 | Partially implemented (a forward whose connection was lost starts again when the server is next connected; it does not reconnect by itself, and there is no health check) | All | U, I |
 | K-16 | Tunnel history | P1 | W-01 | Planned | All | U |
 
 ## Module L: Automation
 
 | ID | Feature | Pri | Depends on | Status | Platforms | Tests |
 | --- | --- | --- | --- | --- | --- | --- |
-| L-01 | Run a command on selected servers (never all by default), bounded concurrency | P1 | CORE-02, CORE-10 | Planned | All | U, I (sshd) |
-| L-02 | Per-server output, aggregated results, live status | P1 | L-01 | Planned | All | W |
-| L-03 | Retry failed servers, cancel, per-run timeout | P1 | L-01 | Planned | All | U |
+| L-01 | Run a command on selected servers (never all by default), bounded concurrency | P1 | CORE-02, CORE-10 | Implemented in 0.4.0 for snippets (4 at a time) | All | U, I (sshd) |
+| L-02 | Per-server output, aggregated results, live status | P1 | L-01 | Implemented in 0.4.0 | All | W |
+| L-03 | Retry failed servers, cancel, per-run timeout | P1 | L-01 | Partially implemented (re-run failed and stop all) | All | U |
 | L-04 | Export execution reports | P1 | L-01 | Planned | All | U |
 | L-05 | Script library: Bash, Python, PowerShell, SQL | P1 | CORE-05 | Planned | All | U, W |
 | L-06 | Script versions, parameters, environment variables | P1 | L-05 | Planned | All | U |
@@ -293,7 +293,7 @@ hardware, or a platform CI does not run).
 | L-08 | Scheduler (cron expressions) for scripts, commands, health checks, syncs, backups | P1 | CORE-04 | Planned (runs while the app is open) | All; (A) while in foreground | U |
 | L-09 | Workflow builder with nodes (connect, command, health, file read/upload/download, connectivity, disk, condition, delay, retry, notify, report) | P2 | L-01, L-05 | Planned | L M W; (A) view only | U, W |
 | L-10 | Workflow validation, dry run, history, retry, cancel | P2 | L-09 | Planned | All | U |
-| L-11 | Ansible: inventories, playbooks, run, output, status (installed `ansible-playbook`) | P2 | CORE-03 | Planned | L M; W through WSL; A unsupported | U, I (when installed) |
+| L-11 | Ansible: inventories, playbooks, run, output, status (installed `ansible-playbook`) | P2 | CORE-03 | Partially implemented in 0.4.0 (run a playbook on saved servers, with live output; key and agent logins only, no inventory management) | L M; W through WSL; A unsupported | U, I (when installed) |
 | L-12 | Snippets with placeholders and destructive-command confirmation | — | — | Implemented | All | U, W |
 
 ## Module M: Local AI assistant (optional)
@@ -368,7 +368,7 @@ hardware, or a platform CI does not run).
 | S-01 | Passwords and private keys in the OS credential store | — | — | Implemented | All | U |
 | S-02 | Credential references from connections | — | — | Implemented | All | U |
 | S-03 | Encrypted export and import | — | — | Implemented | All | U |
-| S-04 | App lock | — | — | Implemented | All | U, W |
+| S-04 | App lock | — | — | Implemented (time asleep counts) | All | U, W |
 | S-05 | No secrets in logs (redaction) | — | — | Implemented | All | U |
 | S-06 | Database credentials | P1 | I-01 | Planned | All | U |
 | S-07 | API tokens and other secrets (generic secret type) | P1 | — | Planned | All | U |
@@ -424,20 +424,20 @@ hardware, or a platform CI does not run).
 | UX-02 | Overview dashboard: connections, active sessions, unreachable servers, monitored servers, resource summaries, containers, transfers, activity, alerts | P1 | B, W | Partially implemented (SSH and SFTP connections, active sessions, running transfers, favourites, failures in the last 24 hours, recent activity) | All | W |
 | UX-03 | Customisable dashboard widgets | P2 | UX-02 | Planned | All | W |
 | UX-04 | Command palette reaching every page and action | — | — | Implemented; extended with each page | All | W |
-| UX-05 | Keyboard shortcuts | — | — | Implemented | L M W | W |
+| UX-05 | Keyboard shortcuts | — | — | Implemented (terminal, tabs, file browser, editor and transfer list; only the palette's key can be changed) | L M W | W |
 | UX-06 | Dark and light themes | — | — | Implemented | All | W |
 | UX-07 | Data tables, empty states, loading skeletons, context menus | P0 | CORE-13 | Implemented (sortable, keyboard-driven table that builds only visible rows; skeletons on first load) | All | W |
 | UX-08 | Accessibility: labels, focus order, contrast | P1 | — | Partially implemented | All | W, M |
-| UX-09 | Terminal: sessions, splits, search, scrollback, shortcuts, context menu, copy and paste | — | — | Implemented | All | W |
-| UX-10 | Terminal command history (per connection) | P2 | — | Planned | All | U |
+| UX-09 | Terminal: sessions, splits, search, scrollback, shortcuts, context menu, copy and paste | — | — | Implemented (also links, keyboard selection, copying the last output, full-screen terminal, settings for one terminal) | All | W |
+| UX-10 | Terminal command history (per connection) | P2 | — | Implemented in 0.4.0 (encrypted, off by default, for servers you choose) | All | U |
 
 ## Reliability and security
 
 | ID | Feature | Pri | Depends on | Status | Platforms | Tests |
 | --- | --- | --- | --- | --- | --- | --- |
 | REL-01 | Many saved servers without connecting them; virtualised lists | — | — | Implemented | All | W |
-| REL-02 | Timeouts, exponential backoff, retry only for retryable errors | P0 | CORE-01 | Implemented for SSH (connect timeouts, terminal reconnect policy) and checks (10 s) | All | U |
-| REL-03 | Crash recovery: interrupted jobs reported; database integrity check and recovery | P0 | CORE-04 | Implemented (database integrity check and recovery; background jobs were removed after 0.3.0) | All | U, W |
+| REL-02 | Timeouts, exponential backoff, retry only for retryable errors | P0 | CORE-01 | Implemented for SSH (connect timeouts, keep-alive, terminal and transfer reconnect policy), transfers (a silent server is noticed after 60 s and a ping) and checks (10 s) | All | U |
+| REL-03 | Crash recovery: interrupted jobs reported; database integrity check and recovery | P0 | CORE-04 | Implemented (database integrity check and recovery; unfinished transfers are kept and can resume; damaged settings are reset one by one; background jobs were removed after 0.3.0) | All | U, W |
 | REL-04 | Graceful shutdown: sessions closed | P0 | — | Implemented (on an exit request: connections closed, at most a few seconds, exit never refused; a hard kill is handled by REL-03) | Desktop (exit request); All (recovery) | U, W |
 | SEC-01 | Host-key verification always on | — | — | Implemented | All | I |
 | SEC-02 | TLS certificate verification always on (HTTP, databases, Kubernetes); pinning instead of bypass | P0 | A-22 | Implemented for HTTP(S) endpoints (verification cannot be turned off; pins are per endpoint, shown with their fingerprint before they are saved, recorded in the activity history). Databases and Kubernetes follow with their modules | All | U, I |

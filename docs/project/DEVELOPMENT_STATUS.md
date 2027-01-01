@@ -1,11 +1,11 @@
 # Development status
 
-Last updated: 2026-12-20, version 0.3.2.
+Last updated: 2027-01-01, with the changes for version 0.5.0.
 
 **Summary:** every feature below is implemented on Linux, macOS, Windows and
 Android. Linux and Android have been used by hand as well as tested. The macOS
 and Windows builds pass their tests and package in CI, but nobody has used them
-on a real computer yet. Released versions: 0.1.0 to 0.3.2
+on a real computer yet. Released versions: 0.1.0 to 0.4.4
 ([releases](https://github.com/hhandoo/handu-link/releases)).
 
 Work toward the infrastructure workstation ([PRODUCT_VISION.md](PRODUCT_VISION.md))
@@ -14,6 +14,12 @@ is under way: phase 1 steps 1.1 to 1.11 and phase 2 steps 2.1 and 2.2 of
 "Phase 1 foundations" and "Phase 2" below. It was released in 0.2.0, but the
 running app has not been tried by hand yet (only through automated tests and
 their screenshots); [FEATURE_MATRIX.md](FEATURE_MATRIX.md) tracks every row.
+
+Version 0.4.0 added group settings, proxies, environment variables, agent
+forwarding, certificates, security keys, Telnet, serial, command history,
+snippets on several servers, Ansible, cloud import and launch links
+([CHANGELOG.md](../../CHANGELOG.md), [PLAN_0.4.0.md](PLAN_0.4.0.md)). What the
+next version adds is under [Version 0.5.0](#version-050).
 
 ## Checks
 
@@ -45,7 +51,7 @@ OpenSSH server.
 | Public-key login (plain and encrypted keys), ssh-agent, jump hosts | Tested |
 | Wrong password, wrong passphrase, timeout, refused, server disconnect | Tested |
 | Successful password login | Tested in CI |
-| Keyboard-interactive login | Implemented, not tested |
+| Keyboard-interactive login, and a key followed by a second step | Tested |
 | Host keys: unknown, changed, strict policy, accept once | Tested |
 | Terminal: PTY size, resize, UTF-8, exit, `less`, `top`, `nano`, `vi` | Tested |
 | Tabs, split panes, find, shared connections | Tested |
@@ -54,7 +60,7 @@ OpenSSH server.
 | SFTP connections saved separately from SSH connections (database version 3): list, search, favorites, editor, test connection, backups | Tested (unit, widget, OpenSSH) |
 | Folder size on request: progress, cancel, unreadable folders, symlink loops, cached results | Tested (unit, widget, OpenSSH) |
 | Terminal clipboard: <kbd>Ctrl</kbd>+<kbd>C</kbd> copies a selection or interrupts, <kbd>Ctrl</kbd>+<kbd>V</kbd>, context menu, toolbar | Tested (unit, widget). macOS shortcuts tested only as key logic |
-| Transfer panel views, retry, time left; transfers at once from Settings | Retry and limits tested as units; the panel checked in widget tests of every page |
+| Transfers | See [Version 0.5.0](#version-050) |
 | Forwarding: local, remote, SOCKS5 | Tested |
 | Connections, groups, tags, history, import and export | Tested |
 | Saving secrets | Tested with GNOME Keyring and by hand on Android. KWallet, macOS Keychain and Windows **not tested** |
@@ -95,7 +101,7 @@ OpenSSH server.
 | Server Monitor page (step 2.2, Infrastructure → Server monitor, or "Monitor" on a connection): an overview of up to 8 watched servers with their figures, sparklines and fullest disk; a server's page with tiles, CPU, memory, network and load charts, System and Processors cards, disks, interfaces with errors and drops, temperatures, and a sortable process table that is read only while it is open | Tested (unit with fake time, widget at desktop and phone sizes in dark and light, OpenSSH); looked at in screenshots |
 | Polling: every 2 to 60 seconds (default 5), one poll at a time per server. Nothing is polled while the app is hidden or minimised, after leaving the page, or while paused; a server set to Off is never connected. Network failures are retried after 5 s, doubling to a minute; a refused login or host key stops polling until Retry | Tested (unit with fake time, widget, OpenSSH) |
 | History, comparison and export: one averaged sample a minute per polled server in the local database, kept 7 days by default (Settings); charts for 1 hour to 7 days; up to 4 servers compared on one chart from saved history, without connecting; the live window or a range exported as CSV, JSON or a Markdown summary, saved where the user chooses, with figures and the server name only | Tested (unit, widget) |
-| Updates (Settings → About → Updates): about once a day, starting a minute after the app opens, the app asks GitHub for the latest release and shows a banner when it is newer ("Update now", "What's new", "Later", "Skip this version"; "Check now" in Settings; the check can be turned off). "Update now" downloads the file for this kind of installation, checks it against the release's SHA256SUMS, and puts it in place: the Windows installer runs silently and restarts the app; on macOS the app bundle, on Linux the AppImage or the archive's folder is replaced after the app closes, and the new version starts; .deb and .rpm installs ask for the administrator's password; Android hands the APK to the system installer. A copy run from source opens the release page instead | Check, banner, skipping, download and checksum tested (unit, widget). **Replacing the installed version has not been tried on any real installation yet**; it needs a published release to try against |
+| Updates (Settings → About → Updates): about once a day, starting a minute after the app opens, the app asks GitHub for the latest release and shows a banner when it is newer ("Install update", "What's new", "Later", "Skip this version"; "Check now" in Settings; the check can be turned off). "Install update" downloads the file for this kind of installation, checks it against the release's SHA256SUMS, and puts it in place: the Windows installer runs silently and restarts the app; on macOS the app bundle, on Linux the AppImage or the archive's folder is replaced after the app closes, and the new version starts; .deb and .rpm installs ask for the administrator's password; Android hands the APK to the system installer. A copy run from source opens the release page instead | Check, banner, skipping, download and checksum tested (unit, widget). **Replacing the installed version has not been tried on any real installation yet**; it needs a published release to try against |
 | Fixed: the first lines of a failed command's error output were shown in error messages as the server sent them; characters that reorder text or move the cursor are now replaced, as for other text from servers | Tested (unit) |
 | A server set to Off is not polled. The scripts are read-only, read no command lines or environments, and run under time and size limits; `df` cannot hang a poll | Tested (unit, OpenSSH) |
 | Names that other people on a server choose cannot pass for other entries: a program that renames itself with a line break cannot pose as another process or hide one, and a FUSE mount point cannot add a made-up disk row. Text from servers (process names, mount points, SSH greetings, HTTP status text) is shown without control characters or characters that reorder text | Tested (unit, and a process renamed on this computer) |
@@ -105,6 +111,44 @@ transfers, port forwards, credential and key changes, connection changes,
 export, import and database backup, endpoint changes and checks, reachability
 checks, and certificates trusted or forgotten. Typed terminal input is never
 recorded.
+
+## Version 0.5.0
+
+Written and tested on Linux. "Tested" means automated tests there, with
+OpenSSH where a server is involved. **Nothing in this section has been run on
+Windows, macOS or a real Android phone.**
+
+| Area | State |
+| --- | --- |
+| Transfers that resume after a dropped connection, a pause, a crash or a restart (schema v5) | Tested (unit, widget, and whole transfers against OpenSSH behind a relay that cuts the line) |
+| Checks before continuing (server, source, last 64 KiB) and after copying (size, optional SHA-256) | Tested |
+| Partial files and replacing in one step; servers without `posix-rename` | Tested. A connection lost exactly between the two renames of such a server was not tested |
+| Transfers page, conflict dialog, messages | Tested (widget) |
+| Full disk | The check of free space is tested; filling a server's disk for real was not tried |
+| File browser: path buttons, sorting, filter, search, preview, permissions, owner | Tested |
+| Comparing and synchronising folders | Tested |
+| Text editor | Tested. ACLs and extended attributes are not kept |
+| Terminal: links, keyboard selection, full-screen terminal, settings for one terminal, restored layout | Tested |
+| Own SOCKS5 server, forwards that start again, keep-alive that notices a dead line, sign-in in several steps | Tested |
+| Known hosts: add, replace, revoke | Tested |
+| App lock after sleep, tolerant settings, stricter import | Tested with a simulated clock, not by putting a computer to sleep |
+| Linux: letters typed before Enter keep their order; Dart on a thread of its own | Tested. Not tried with input methods for Chinese, Japanese or Korean |
+| Android: the service stays alive while a transfer waits to reconnect | Tested only as Dart code |
+| Opening a finished download with another program | The question before programs is tested; handing over the file was not |
+
+Known limits of this version:
+
+- No speed limit for transfers, no copying from server to server, no exclusion
+  patterns, no scheduled synchronising.
+- A connection or transfer begun as a quick connection cannot be reopened by
+  the app.
+- After the app is killed, a download may fetch again up to about 45 MB that
+  had arrived but was not surely on the disk.
+- An upload sets permissions and time by the file's name. In a folder that
+  others can write to, somebody could swap the file in that moment.
+- The editor is slow above about 250 KB.
+- On servers that allow one session for each connection, browsing and
+  transfers share a channel.
 
 ## Not done
 
@@ -120,7 +164,8 @@ recorded.
 
 - The SSH library does not support compression. The preference is saved and
   exported, and the editor says that it has no effect.
-- No SSH certificates, FIDO security keys, agent forwarding or X11 forwarding.
+- No X11 forwarding and no host certificates. Security keys work only through
+  an SSH agent.
 - App lock hides the window. Sessions keep running, and the database (hosts and
   user names, no secrets) is not encrypted.
 - Android: some phone makers stop background apps anyway to save battery. If
