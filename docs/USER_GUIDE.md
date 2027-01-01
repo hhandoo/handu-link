@@ -399,9 +399,9 @@ for when every server you use is already known.
     <kbd>Ctrl</kbd>+<kbd>Insert</kbd> and <kbd>Shift</kbd>+<kbd>Insert</kbd> work too.
     On a Mac use <kbd>⌘</kbd>+<kbd>C</kbd>, <kbd>⌘</kbd>+<kbd>V</kbd> and
     <kbd>⌘</kbd>+<kbd>A</kbd>.
-  - Right-click opens a menu with only what applies: Copy (with a selection),
-    Paste, Copy current command, Open link, Select all, Find, Clear, splits,
-    Reconnect and Disconnect.
+  - Right-click opens a menu with only what applies, such as Copy (with a
+    selection), Paste, **Open link**, Find, the splits and **Settings of this
+    terminal**.
   - Pasting several lines asks first, so a stray paste can't run commands you
     didn't mean to. A single pasted line waits for <kbd>Enter</kbd>.
   - Settings → Terminal can copy text as soon as you select it.
@@ -645,8 +645,9 @@ computer for it.
 **Edit** in a file's menu (<kbd>F4</kbd>) opens a text file of up to 1 MB, on the
 server or on this computer. <kbd>Ctrl</kbd>+<kbd>S</kbd> saves, <kbd>Ctrl</kbd>+<kbd>F</kbd> finds.
 
-- Line endings, permissions and links are kept, and the owner and group where
-  the server allows it.
+- Line endings, permissions, owner and group are kept, and a link stays a link.
+  If the server does not allow that, or the file has several names (hard
+  links), the app asks how to save.
 - Before saving, the app checks that the file is still the one you opened. If
   it changed, you choose: **Overwrite**, **Reload**, **Save as…** or
   **Cancel**.
@@ -684,8 +685,9 @@ every step, and nothing has been changed yet. Steps that would put an older
 file in place of a newer one start unticked.
 
 - **Nothing is deleted** unless you tick **Also delete what is only on …** and
-  confirm it. Those files are then gone for good. If a folder could not be
-  read, a copy failed or you stopped it, nothing is deleted.
+  confirm it. Those files are then gone for good. Deleting comes last: if a
+  folder could not be read, a copy failed or you stopped it before that,
+  nothing is deleted. **Both ways** never deletes.
 - Each file and folder is looked at again just before it is changed. What
   changed since the comparison is left alone and reported. SFTP cannot rule
   out a change in the very moment between the two.
@@ -770,8 +772,8 @@ connect again.
 
 Unfinished transfers are still in the list after you close the app, or after a
 crash or a power cut. They wait for **Resume**, unless **Continue after a
-restart** is on. After a crash some of the last data is copied again, as only
-what was surely on the disk counts.
+restart** is on. The end of the partial copy is checked first, so after a crash
+or a power cut some of the last data may be copied again.
 
 ### Partial files
 
@@ -801,7 +803,7 @@ and date, and which is newer:
 | Choice | What it does |
 | --- | --- |
 | **Replace** | The new copy takes its place, once it is complete |
-| **Replace if older** | Only if the file there is older than the source |
+| **Replace if older** | Only if the file there is older than the source. Offered when there are several files |
 | **Continue it** | For a shorter copy of the same file: adds what is missing, if the part that is there matches |
 | **Keep both** | The copy gets a numbered name |
 | **Skip** | Leaves the file alone |
@@ -847,10 +849,13 @@ Settings → SFTP & transfers:
 
 Good to know:
 
-- Links to folders, broken links, devices and pipes in a folder are left out,
-  and the details list them. A link to a file is copied as that file.
+- When you download a folder, a link to a file is copied as that file. Links to
+  folders and broken links are left out. When you upload a folder, all links
+  in it are left out. So are devices and pipes, both ways. The details list
+  what was left out.
 - A folder can have at most 100,000 items, 64 levels deep.
-- The list keeps the last 200 finished transfers; unfinished ones always stay.
+- The list keeps the last 200 finished transfers. Unfinished ones stay, and so
+  do failed or cancelled ones with a partial copy to go on from.
 - There is no speed limit setting, and files cannot be copied straight from
   one server to another.
 - Resuming was tested with real OpenSSH servers, on Linux. On Windows, macOS
@@ -1230,7 +1235,7 @@ Settings → Keyboard shortcuts shows the same list for your system.
 | --- | --- |
 | Connections, groups, snippets, tunnels, known hosts, history, settings | A SQLite database in the app's data folder. Settings → Backup & data shows its exact path |
 | Passwords, private keys, passphrases, proxy passwords, secret variables, the command history key | Your system's credential store only: the macOS Keychain, the Secret Service on Linux (GNOME Keyring, KWallet, KeePassXC), Android storage encrypted with a key in Android's Keystore, or on Windows a file in the app's data folder encrypted with DPAPI for your Windows account |
-| The transfer list | In the database: names, paths and servers, until 200 newer finished transfers push an entry out or you clear it |
+| The transfer list | In the database: names, paths and servers, the last 200 finished ones and all that can still go on, until you clear them |
 | Partial copies of unfinished transfers | Beside the destination of each, named `….handulink-part` |
 | Command history (when turned on) | Encrypted, in the database; never in the backups or exports you make (the app's own safety copies of the database keep it, encrypted) |
 | Log files | `logs/` next to the database, at most 3 files of 1 MB, with secrets removed. Settings → Diagnostics turns them off or deletes them |

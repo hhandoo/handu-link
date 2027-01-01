@@ -32,8 +32,8 @@ screenshots, the app does not show them.
   completed transfers, with search, details and a button for what each one
   needs. Drag waiting transfers into order, or give them a priority.
 - When a file is already there, both are shown with size and date. Choose to
-  replace, replace only if older, continue a partial copy, keep both or skip,
-  for one file or for all.
+  replace, continue a partial copy, keep both or skip, for one file or for all.
+  With several files you can also replace only the older ones.
 - New settings for transfers, downloads and uploads at once, permissions,
   checksums and reconnecting.
 - Copying a folder goes on when one of its files fails. Retry copies only what

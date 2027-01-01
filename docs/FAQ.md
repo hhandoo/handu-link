@@ -244,9 +244,9 @@ Allow the app's notification, and in Android's battery settings set the app to
 reconnects when you return to it. Interrupted transfers keep what has arrived.
 
 **What does "Disconnect all" in the notification do?**
-It closes every connection and stops attempts to reconnect. Transfers that
-were running or waiting to reconnect are kept in the list, and go on when you
-resume them or connect to their server again.
+It closes every terminal and connection and stops attempts to reconnect.
+Transfers that were running or waiting to reconnect are kept in the list, and
+go on when you resume them or connect to their server again.
 
 **How do I press Esc, Tab or arrow keys?**
 Use the row of extra keys above the keyboard. <kbd>Ctrl</kbd> and
