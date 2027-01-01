@@ -145,7 +145,7 @@ Known limits of this version:
 - After the app is killed, a download may fetch again up to about 45 MB that
   had arrived but was not surely on the disk.
 - An upload sets permissions and time by the file's name. In a folder that
-  others can write to, somebody could swap the file in that moment.
+  others can write to, without the sticky bit, somebody could swap the file in that moment.
 - The editor is slow above about 250 KB.
 - On servers that allow one session for each connection, browsing and
   transfers share a channel.

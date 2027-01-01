@@ -88,8 +88,8 @@ code makes is listed in [docs/NETWORK_OPERATIONS.md](docs/NETWORK_OPERATIONS.md)
   the replacement there is a short moment in which another program's change
   could be lost. This holds for transfers, the editor and synchronising.
 - After an upload, permissions and date are set by the file's name. In a
-  folder that other users may write to, such as `/tmp`, one of them could swap
-  the file in that moment.
+  folder that all users may write to and that lacks the sticky bit (`/tmp` has
+  it), one of them could swap the file in that moment.
 - Where a file's folder is not writable, an upload or a save writes into the
   file itself. If it stops half way, the file is incomplete.
 - The editor does not carry over access lists (ACLs), extended attributes or
@@ -100,6 +100,8 @@ code makes is listed in [docs/NETWORK_OPERATIONS.md](docs/NETWORK_OPERATIONS.md)
   listens on `127.0.0.1`.
 - The resume, editing and comparing code was tested against OpenSSH on Linux.
   It has not been tried by hand on Windows, macOS or an Android phone.
+- Deleting a saved connection that others use as their jump host makes those
+  connect directly from then on (a group's jump host shows as "not set").
 - A Telnet line, and a serial cable, carry everything you type in the clear.
 - Deleted command history can survive in copies the app does not control
   until **Clear all history…** deletes its key.
