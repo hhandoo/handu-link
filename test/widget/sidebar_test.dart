@@ -134,7 +134,7 @@ void main() {
   testApp('the phone menu folds the same sections', (tester) async {
     final env = await pumpApp(
       tester,
-      size: const Size(400, 820),
+      size: const Size(400, 880),
       settings: const AppSettings(collapsedNavSections: {'automation'}),
     );
     await tester.tap(find.descendant(of: find.byType(PhoneTopBar), matching: find.byIcon(LucideIcons.menu)));

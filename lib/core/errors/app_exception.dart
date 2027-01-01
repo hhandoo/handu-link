@@ -67,6 +67,14 @@ class AppException implements Exception {
       if (os.toLowerCase().contains('address already in use')) {
         return AppException(FailureKind.portInUse, '${prefix}port is already in use', cause: error);
       }
+      if (_isCutOff(error.osError, os)) {
+        return AppException(
+          FailureKind.network,
+          '${action == null ? 'The' : '${prefix}the'} network or the other side cut the connection.',
+          cause: error,
+          hint: 'Check your network, then connect again.',
+        );
+      }
       return AppException(
         FailureKind.network,
         '$prefix$os',
@@ -131,5 +139,13 @@ class AppException implements Exception {
       return AppException(FailureKind.validation, '$prefix${error.message}', cause: error);
     }
     return AppException(FailureKind.unknown, '$prefix$error', cause: error);
+  }
+
+  /// A connection that stood and was broken: "Broken pipe" and the like.
+  /// Windows says it in its own language, so there the code tells.
+  static bool _isCutOff(OSError? os, String text) {
+    if (Platform.isWindows && const [109, 232, 10053, 10054].contains(os?.errorCode)) return true;
+    final said = text.toLowerCase();
+    return const ['broken pipe', 'connection reset', 'connection abort'].any(said.contains);
   }
 }

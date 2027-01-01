@@ -46,18 +46,19 @@ class KnownHost {
   final DateTime createdAt;
   final DateTime? lastSeenAt;
 
-  KnownHost copyWith({DateTime? Function()? lastSeenAt, String? comment}) => KnownHost(
-    id: id,
-    hostPattern: hostPattern,
-    keyType: keyType,
-    fingerprint: fingerprint,
-    publicKeyBase64: publicKeyBase64,
-    comment: comment ?? this.comment,
-    source: source,
-    revoked: revoked,
-    createdAt: createdAt,
-    lastSeenAt: lastSeenAt != null ? lastSeenAt() : this.lastSeenAt,
-  );
+  KnownHost copyWith({DateTime? Function()? lastSeenAt, String? comment, String? hostPattern, bool? revoked}) =>
+      KnownHost(
+        id: id,
+        hostPattern: hostPattern ?? this.hostPattern,
+        keyType: keyType,
+        fingerprint: fingerprint,
+        publicKeyBase64: publicKeyBase64,
+        comment: comment ?? this.comment,
+        source: source,
+        revoked: revoked ?? this.revoked,
+        createdAt: createdAt,
+        lastSeenAt: lastSeenAt != null ? lastSeenAt() : this.lastSeenAt,
+      );
 
   Map<String, Object?> toJson() => {
     'id': id,

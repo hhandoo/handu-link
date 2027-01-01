@@ -8,6 +8,8 @@ library;
 
 import 'dart:convert';
 
+import '../utilities/format.dart';
+
 final _plain = RegExp(r'^[A-Za-z0-9_@%+=:,./-]+$');
 
 /// Quotes [value] for a POSIX shell (sh, bash, zsh, dash).
@@ -40,6 +42,23 @@ String loginShellCommand(String script) {
       r's=$(echo "$b" | base64 -d 2>/dev/null || echo "$b" | base64 -D) && eval "$s"'
       "'";
 }
+
+/// The line that takes an interactive shell to [folder], for typing into a
+/// terminal, or an [ArgumentError] when no line is safe for every shell.
+/// Check [canTypeFolder] first.
+String changeFolderCommand(String folder) {
+  if (!canTypeFolder(folder)) throw ArgumentError.value(printable(folder), 'folder', 'cannot be typed safely');
+  return 'cd -- ${shellQuote(folder)}';
+}
+
+/// Whether [folder] can be typed into whatever shell the account has.
+///
+/// Folder names come from the server. A control character is a key press to
+/// a terminal (Ctrl+C, Enter) whatever quotes are around it; fish reads a
+/// backslash inside single quotes as an escape, and csh expands "!" there.
+bool canTypeFolder(String folder) => folder.startsWith('/') && !_untypeable.hasMatch(folder);
+
+final _untypeable = RegExp(r'[\x00-\x1f\x7f-\x9f\\!]');
 
 void _rejectNul(String value) {
   if (value.contains('\u0000')) {

@@ -22,6 +22,7 @@ import 'package:handu_link/features/ssh/ssh_interaction.dart';
 import 'package:handu_link/features/ssh/ssh_target.dart';
 import 'package:handu_link/features/terminal/terminal_session.dart';
 
+import '../support/freezable_link.dart';
 import '../support/test_env.dart';
 import '../support/test_sshd.dart';
 
@@ -229,9 +230,26 @@ void main() {
     }
   });
 
-  test('cancelling the password prompt fails with authentication error, not a crash', () async {
+  test('cancelling the password prompt is not recorded as a failed login', () async {
+    await saveProfile('p', auth: AuthMethod.password);
     final ui = ScriptedInteraction(passwords: [null]);
-    await expectLater(env.connector.connect(target(auth: AuthMethod.password), ui), throwsA(isA<AppException>()));
+    await expectLater(
+      env.connector.connect(target(auth: AuthMethod.password, profileId: 'p'), ui),
+      throwsA(isA<AppException>().having((e) => e.kind, 'kind', FailureKind.cancelled)),
+    );
+    expect(await env.history.forConnection('p'), isEmpty);
+    final events = await env.activity.query(const ActivityFilter());
+    expect(events.where((e) => e.outcome == ActivityOutcome.failure), isEmpty);
+
+    // One the server has refused stays a failed login, whatever comes after.
+    await expectLater(
+      env.connector.connect(
+        target(auth: AuthMethod.password, profileId: 'p'),
+        ScriptedInteraction(passwords: ['wrong', null]),
+      ),
+      throwsA(isA<AppException>().having((e) => e.kind, 'kind', FailureKind.authentication)),
+    );
+    expect((await env.history.forConnection('p')).single.outcome, SessionOutcome.failed);
   });
 
   test('encrypted key: correct passphrase works and is not stored unless asked', () async {
@@ -797,7 +815,7 @@ void main() {
   });
 
   test('quitting the app waits for no server, even one that stopped answering', () async {
-    final link = await _FreezableLink.start(sshd.port);
+    final link = await FreezableLink.start(sshd.port);
     addTearDown(link.close);
     final conn = await env.connector.connect(target(port: link.port), ScriptedInteraction());
     // In use, as in a session (dartssh2 leaves the start of SFTP unawaited,
@@ -814,7 +832,7 @@ void main() {
   });
 
   test('quitting the app tells a server that answers that the connection is ending', () async {
-    final link = await _FreezableLink.start(sshd.port);
+    final link = await FreezableLink.start(sshd.port);
     addTearDown(link.close);
     final conn = await env.manager.connect(target(port: link.port), ScriptedInteraction());
     await (await conn.sftp()).absolute('.');
@@ -874,53 +892,5 @@ Future<void> _waitFor(bool Function() condition, {Duration timeout = const Durat
   while (!condition()) {
     if (DateTime.now().isAfter(deadline)) throw TimeoutException('condition not met');
     await Future<void>.delayed(const Duration(milliseconds: 50));
-  }
-}
-
-/// A TCP relay to the test server that can stop passing data either way, as
-/// a dead network would, while both sockets stay open.
-class _FreezableLink {
-  _FreezableLink._(this._server, this._target);
-
-  final ServerSocket _server;
-  final int _target;
-  final _sockets = <Socket>[];
-  final _serverClosed = Completer<void>();
-  bool frozen = false;
-
-  int get port => _server.port;
-
-  /// Completes when the SSH server closes its side.
-  Future<void> get serverClosed => _serverClosed.future;
-
-  static Future<_FreezableLink> start(int target) async {
-    final link = _FreezableLink._(await ServerSocket.bind(InternetAddress.loopbackIPv4, 0), target);
-    link._server.listen(link._relay);
-    return link;
-  }
-
-  Future<void> _relay(Socket client) async {
-    final upstream = await Socket.connect(InternetAddress.loopbackIPv4, _target);
-    _sockets.addAll([client, upstream]);
-    client.listen(
-      (data) => frozen ? null : upstream.add(data),
-      onDone: () => frozen ? null : upstream.close(),
-      onError: (Object _) {},
-    );
-    upstream.listen(
-      (data) => frozen ? null : client.add(data),
-      onDone: () {
-        if (!_serverClosed.isCompleted) _serverClosed.complete();
-        client.destroy();
-      },
-      onError: (Object _) {},
-    );
-  }
-
-  Future<void> close() async {
-    for (final s in _sockets) {
-      s.destroy();
-    }
-    await _server.close();
   }
 }

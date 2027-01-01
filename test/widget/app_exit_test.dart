@@ -2,12 +2,17 @@ import 'dart:async';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:handu_link/app/providers.dart';
 import 'package:handu_link/features/ansible/ansible_session.dart';
 import 'package:handu_link/features/ssh/connection_manager.dart';
+import 'package:handu_link/features/ssh/ssh_target.dart';
+import 'package:handu_link/features/terminal/ui/terminal_workspace.dart';
+import 'package:handu_link/features/terminal/workspace_controller.dart';
 
 import '../support/app_harness.dart';
+import '../support/fake_terminal.dart';
 
 /// Never finishes ending its connections, like servers that stopped answering.
 class _StuckManager extends ConnectionManager {
@@ -66,6 +71,30 @@ void main() {
 
     await tester.pump(const Duration(milliseconds: 650));
     expect(answer, AppExitResponse.exit, reason: 'quits even though the connections did not finish');
+    await finish(tester, env);
+  });
+
+  testWidgets('a tab opened just before closing is in the saved layout', (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('window_manager'),
+      (_) async => null,
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('window_manager'), null),
+    );
+    final env = await pumpApp(
+      tester,
+      location: '/terminal',
+      overrides: [sshConnectorProvider.overrideWithValue(FakeConnector())],
+    );
+    final ws = ProviderScope.containerOf(tester.element(find.byType(TerminalWorkspace)));
+    ws
+        .read(workspaceProvider.notifier)
+        .openTarget(const SshTarget(profileId: 'web', label: 'web', host: 'web.lan', username: 'u'));
+    final answer = await tester.runAsync(tester.binding.handleRequestAppExit);
+    expect(answer, AppExitResponse.exit);
+    final saved = await tester.runAsync(() => env.settings.read('workspace.layout'));
+    expect(saved, contains('"profileId":"web"'));
     await finish(tester, env);
   });
 }

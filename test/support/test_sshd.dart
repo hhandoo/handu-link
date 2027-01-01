@@ -20,6 +20,9 @@ class TestSshd {
   final _log = StringBuffer();
 
   String get user => Platform.environment['USER'] ?? Platform.environment['LOGNAME'] ?? 'root';
+
+  /// The listening server process.
+  int get pid => _process!.pid;
   String get log => _log.toString();
   String get hostKeyPath => p.join(dir.path, 'host_ed25519');
   String get authorizedKeys => p.join(dir.path, 'authorized_keys');
@@ -150,7 +153,34 @@ class TestSshd {
     throw StateError('sshd did not start:\n$log');
   }
 
+  final _frozen = <int>{};
+
+  /// Stops the server and the processes of its connections where they are
+  /// (SIGSTOP): the sockets stay open and the system still acknowledges
+  /// what arrives, but nothing answers. [thaw] continues them.
+  Future<void> freeze() async {
+    final proc = _process;
+    if (proc == null) return;
+    var level = [proc.pid];
+    while (level.isNotEmpty) {
+      for (final pid in level) {
+        _frozen.add(pid);
+        Process.killPid(pid, ProcessSignal.sigstop);
+      }
+      final children = await Process.run('pgrep', ['-P', level.join(',')]);
+      level = [for (final line in (children.stdout as String).split('\n')) ?int.tryParse(line)];
+    }
+  }
+
+  void thaw() {
+    for (final pid in _frozen) {
+      Process.killPid(pid, ProcessSignal.sigcont);
+    }
+    _frozen.clear();
+  }
+
   Future<void> stop() async {
+    thaw();
     final proc = _process;
     _process = null;
     if (proc == null) return;

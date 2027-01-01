@@ -10,12 +10,15 @@ import '../../../core/platform/platform_info.dart';
 import '../../../core/utilities/format.dart';
 import '../../../domain/entities/entities.dart';
 import '../../../shared/dialogs/app_dialogs.dart';
+import '../../../shared/dialogs/delete_route_dialog.dart';
 import '../../../shared/layout.dart';
 import '../../../shared/widgets/common.dart';
 import '../../protocols/ui/reachability_dialog.dart';
 import '../../terminal/workspace_controller.dart';
+import '../../cloud/cloud_import_plan.dart';
 import '../../launch/launch_links.dart';
 import '../../launch/launch_request.dart';
+import '../ssh_command.dart';
 import 'connection_editor.dart';
 
 Future<void> connectProfile(BuildContext context, WidgetRef ref, ConnectionProfile p) =>
@@ -30,74 +33,94 @@ Future<void> editProfile(BuildContext context, WidgetRef ref, ConnectionProfile 
   await showConnectionEditor(context, ref, existing: stored);
 }
 
-/// The `ssh` command that reaches [p] as it is used (group settings
-/// applied): port, user and jump hosts. Options the command line cannot
-/// carry (a saved proxy, environment variables) are left out.
-String sshCommandFor(ConnectionProfile p, {ConnectionProfile? savedJump}) {
-  String hop(String user, String host, int port) =>
-      '${user.isEmpty ? '' : '$user@'}${host.contains(':') ? '[$host]' : host}${port == 22 ? '' : ':$port'}';
-  final jump = savedJump != null
-      ? hop(savedJump.username, savedJump.host, savedJump.port)
-      : p.proxyJump.trim().isEmpty
-      ? null
-      : p.proxyJump.trim();
-  return [
-    'ssh',
-    if (p.port != 22) '-p ${p.port}',
-    if (jump != null) '-J $jump',
-    if (p.agentForwarding == AgentForwarding.on) '-A',
-    '${p.username}@${p.host}',
-  ].join(' ');
-}
-
-/// The `ssh` command for [p] with its group's settings and saved jump host.
+/// The `ssh` command for [p] with its group's settings and jump hosts.
 Future<String> sshCommandOf(WidgetRef ref, ConnectionProfile p) async {
-  final load = ref.read(effectiveProfileLoaderProvider);
-  final effective = await load(p.id) ?? p;
-  final jump = effective.jumpHostId == null ? null : await load(effective.jumpHostId!);
-  return sshCommandFor(effective, savedJump: jump);
+  final resolver = ref.read(targetResolverProvider);
+  final settings = ref.read(settingsProvider);
+  final stored = await ref.read(connectionRepositoryProvider).getById(p.id) ?? p;
+  return sshCommandFor(await resolver.resolve(stored, settings));
 }
 
 Future<void> duplicateProfile(BuildContext context, WidgetRef ref, ConnectionProfile shown) async {
   final p = await ref.read(connectionRepositoryProvider).getById(shown.id) ?? shown;
   if (!context.mounted) return;
-  final now = DateTime.now();
-  await showConnectionEditor(
-    context,
-    ref,
-    template: p.copyWith(
-      id: const Uuid().v4(),
-      name: '${p.name} (copy)',
-      createdAt: now,
-      updatedAt: now,
-      lastConnectedAt: () => null,
-      connectCount: 0,
-      favorite: false,
-    ),
-  );
+  await showConnectionEditor(context, ref, template: duplicateOf(p, DateTime.now()));
 }
 
+/// A new connection with the settings of [p] and none of its history.
+ConnectionProfile duplicateOf(ConnectionProfile p, DateTime now) => p.copyWith(
+  id: const Uuid().v4(),
+  name: '${p.name} (copy)',
+  // The copy is the user's own, not the server the cloud lists: an import
+  // would otherwise count it as that one.
+  metadata: {
+    for (final MapEntry(:key, :value) in p.metadata.entries)
+      if (!CloudMetadata.isCloudKey(key)) key: value,
+  },
+  createdAt: now,
+  updatedAt: now,
+  lastConnectedAt: () => null,
+  connectCount: 0,
+  favorite: false,
+);
+
+/// Deletes [p] after asking. Like a proxy in use, one that is the jump host
+/// of others goes only after the user picks where they go: through another
+/// connection or, explicitly, directly.
 Future<void> deleteProfile(BuildContext context, WidgetRef ref, ConnectionProfile p) async {
-  final ok = await confirmDialog(
+  const message =
+      'The connection and its port-forwarding rules are removed. Its session history and activity stay, '
+      'without the link; clear them in Settings → Backup & data. '
+      'Saved passwords and keys stay under Credentials and SSH keys.';
+  final found = await guarded(
     context,
-    title: 'Delete "${p.name}"?',
-    message:
-        'The connection and its port-forwarding rules are removed. Its session history and activity stay, '
-        'without the link; clear them in Settings → Backup & data. '
-        'Saved passwords and keys stay under Credentials and SSH keys.',
-    confirmLabel: 'Delete',
-    destructive: true,
+    () async => (
+      usage: await ref.read(connectionRepositoryProvider).jumpHostUsage(p.id),
+      others: await ref.read(groupServiceProvider).jumpHostReplacements(p.id, ref.read(settingsProvider)),
+    ),
   );
-  if (!ok || !context.mounted) return;
+  if (found == null || !context.mounted) return;
+  RouteReplacement? choice;
+  if (found.usage.isEmpty) {
+    final ok = await confirmDialog(
+      context,
+      title: 'Delete "${p.name}"?',
+      message: message,
+      confirmLabel: 'Delete',
+      destructive: true,
+    );
+    if (!ok) return;
+  } else {
+    choice = await showAppDialog<RouteReplacement>(
+      context,
+      (_) => DeleteRouteDialog(
+        title: 'Delete the jump host "${p.name}"?',
+        confirmLabel: 'Delete',
+        usage: found.usage,
+        others: {for (final c in found.others) c.id: '${c.name} (${c.displayAddress})'},
+        directLabel: 'No jump host: connect directly',
+        directHelp: 'They will connect to their servers straight from this computer.',
+        note: message,
+      ),
+    );
+    if (choice == null) return;
+  }
+  if (!context.mounted) return;
   final activity = ref.read(activityRecorderProvider);
   await guarded(context, () async {
-    await ref.read(credentialVaultProvider).deleteConnection(p.id);
+    await ref
+        .read(credentialVaultProvider)
+        .deleteConnection(p.id, reassign: choice == null ? null : (replacementId: choice.id));
     await activity.record(
       ActivityCategory.configuration,
       'connection_deleted',
       outcome: ActivityOutcome.success,
       summary: 'Deleted the connection "${p.name}"',
       target: p.displayAddress,
+      details: {
+        if (choice != null) 'moved': found.usage.total,
+        if (choice != null) 'to': choice.id == null ? 'direct' : 'jump host',
+      },
     );
   });
 }

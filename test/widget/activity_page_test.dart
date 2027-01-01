@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -58,6 +60,34 @@ void main() {
     await container.read(settingsProvider.notifier).update((s) => s.copyWith(recordActivity: false));
     await settle(tester);
     expect(find.textContaining('Recording is turned off'), findsOneWidget);
+    await finish(tester, env);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets('an export has every matching event, not only the newest on the page', (tester) async {
+    final picker = SavingFilePicker.install(tester);
+    final env = await pumpApp(
+      tester,
+      location: '/activity',
+      before: (env) => env.db.transaction(() async {
+        for (var i = 0; i < 520; i++) {
+          await env.activity.add(
+            ActivityEvent(
+              at: DateTime.now().subtract(Duration(seconds: i)),
+              category: ActivityCategory.connection,
+              action: 'connect',
+              outcome: ActivityOutcome.success,
+              summary: 'Event number $i.',
+            ),
+          );
+        }
+      }),
+    );
+    await tester.tap(find.text('Export…'));
+    await settle(tester);
+    expect(find.textContaining('520 events'), findsOneWidget);
+    await tester.tap(find.widgetWithText(PrimaryButton, 'CSV'));
+    await settle(tester);
+    expect(File(picker.saved.single).readAsStringSync(), contains('Event number 519.'));
     await finish(tester, env);
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 

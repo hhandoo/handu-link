@@ -1,4 +1,6 @@
+import '../../core/security/validators.dart';
 import '../../domain/entities/entities.dart';
+import '../../domain/services/ssh_config_parser.dart';
 
 /// Writes connections as an OpenSSH config. Contains no secrets.
 class SshConfigExporter {
@@ -15,10 +17,10 @@ class SshConfigExporter {
       v.trim().replaceAll(RegExp(r'[^A-Za-z0-9._-]+'), '-').replaceAll(RegExp(r'^-+|-+$'), '');
 
   /// A value ssh_config reads as one word: in double quotes when it has
-  /// spaces or quotes, with `"` and `\` escaped.
+  /// spaces, quotes or a backslash, with `"` and `\` escaped.
   static String _quoted(String v) {
     final clean = _value(v);
-    if (clean.isNotEmpty && !RegExp(r'[\s"\\#]').hasMatch(clean)) return clean;
+    if (clean.isNotEmpty && !RegExp(r'''[\s"'\\#]''').hasMatch(clean)) return clean;
     return '"${clean.replaceAll(r'\', r'\\').replaceAll('"', r'\"')}"';
   }
 
@@ -30,6 +32,31 @@ class SshConfigExporter {
       if (p.proxyId != null) p.name,
   ];
 
+  /// The ProxyJump value of [p]: the alias of its saved jump host, or its
+  /// own list with the hops that name a connection written as that
+  /// connection's alias (ssh knows no others). Null when it goes through
+  /// none, through one that is not here, or with a user name ssh would run.
+  static String? _jump(ConnectionProfile p, List<ConnectionProfile> profiles, Map<String, String> aliases) {
+    if (p.jumpHostId != null) return aliases[p.jumpHostId];
+    if (p.proxyJump.trim().isEmpty) return null;
+    final byName = {
+      for (final c in profiles.reversed)
+        if (c.id != p.id) c.name: aliases[c.id]!,
+    };
+    try {
+      final hops = JumpHop.parseList(p.proxyJump, isSavedName: byName.containsKey);
+      if (hops.any((h) => h.user != null && !Validators.isOpenSshJumpUser(h.user!))) return null;
+      return [
+        for (final hop in hops)
+          '${hop.user == null ? '' : '${hop.user}@'}'
+              '${byName[hop.host] ?? (hop.host.contains(':') ? '[${hop.host}]' : hop.host)}'
+              '${hop.port == 22 ? '' : ':${hop.port}'}',
+      ].join(',');
+    } on FormatException {
+      return null;
+    }
+  }
+
   /// [profiles] as Host blocks. A connection that goes through a saved
   /// proxy (its own or its group's) gets `ProxyCommand false` before any
   /// other route line, so `ssh <alias>` fails instead of connecting
@@ -40,7 +67,6 @@ class SshConfigExporter {
     List<SshKeyMetadata> keys, {
     List<NetworkProxy> proxies = const [],
   }) {
-    final byId = {for (final p in profiles) p.id: p};
     final aliases = <String, String>{};
     final used = <String>{};
     for (final p in profiles) {
@@ -60,8 +86,8 @@ class SshConfigExporter {
       b
         ..writeln()
         ..writeln('Host ${aliases[p.id]}')
-        ..writeln('    HostName ${_value(p.host)}')
-        ..writeln('    User ${_value(p.username)}');
+        ..writeln('    HostName ${_value(p.host)}');
+      if (_value(p.username).isNotEmpty) b.writeln('    User ${_quoted(p.username)}');
       if (p.port != 22) b.writeln('    Port ${p.port}');
       if (p.proxyId case final proxyId?) {
         final proxy = proxies.where((x) => x.id == proxyId).firstOrNull;
@@ -75,9 +101,14 @@ class SshConfigExporter {
           ..writeln('    # Until then ssh refuses to connect rather than connect directly.')
           ..writeln('    ProxyCommand false');
       }
-      final jump = p.jumpHostId != null ? aliases[p.jumpHostId] : (p.proxyJump.isEmpty ? null : p.proxyJump);
-      if (jump != null && (p.jumpHostId == null || byId.containsKey(p.jumpHostId))) {
-        b.writeln('    ProxyJump ${_value(jump)}');
+      final jumps = p.jumpHostId != null || p.proxyJump.trim().isNotEmpty;
+      if (_jump(p, profiles, aliases) case final jump?) {
+        b.writeln('    ProxyJump $jump');
+      } else if (jumps) {
+        b
+          ..writeln('    # handuLINK reaches this host through a jump host that could not be exported.')
+          ..writeln('    # Set it with ProxyJump and remove the next line; until then ssh refuses to connect.')
+          ..writeln('    ProxyCommand false');
       }
       if (p.keepAliveSeconds > 0) b.writeln('    ServerAliveInterval ${p.keepAliveSeconds}');
       b.writeln('    ConnectTimeout ${p.connectTimeoutSeconds}');

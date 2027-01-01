@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart';
@@ -41,6 +42,42 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('a tooltip goes when its button is pressed, and does not come over the menu', (tester) async {
+    await pump(
+      tester,
+      MenuIconButton(
+        tooltip: 'More for web',
+        items: () => const [MenuButton(child: Text('Rename'))],
+      ),
+    );
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: const Offset(900, 500));
+    final at = tester.getCenter(find.byType(MenuIconButton));
+    // The popups keep a ticker running, so there is no settling here.
+    Future<void> pass(int milliseconds) async {
+      for (var t = 0; t < milliseconds; t += 50) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    // Pressed once the tooltip is up, and before it is.
+    for (final rest in const [1000, 200]) {
+      await mouse.moveTo(at);
+      await pass(rest);
+      expect(find.text('More for web'), rest == 1000 ? findsOneWidget : findsNothing);
+      await mouse.down(at);
+      await mouse.up();
+      await pass(1000);
+      expect(find.text('Rename'), findsOneWidget);
+      expect(find.text('More for web'), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await mouse.moveTo(const Offset(900, 500));
+      await pass(1000);
+      expect(find.text('Rename'), findsNothing);
+    }
+  }, variant: linux);
 
   group('ErrorPanel', () {
     testWidgets('is announced as it appears, with its hint, and keeps Retry a button', (tester) async {

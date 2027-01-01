@@ -21,6 +21,7 @@ import '../../domain/protocols/protocol.dart';
 import '../../domain/services/connection_settings_resolver.dart';
 import '../../domain/services/known_hosts.dart';
 import '../../domain/services/ssh_certificate.dart';
+import '../../domain/services/ssh_config_parser.dart';
 import '../../domain/services/ssh_key_codec.dart';
 import '../activity/activity_recorder.dart';
 import '../credentials/credential_vault.dart';
@@ -225,6 +226,11 @@ class BackupService {
   /// Records exports and imports (never their content) in the local
   /// activity history.
   final ActivityRecorder? activity;
+
+  /// The ProxyJump of a record whose jump host an import could not provide.
+  /// No such server can exist (RFC 2606), so it does not connect at all,
+  /// rather than directly, which its jump host may be there to prevent.
+  static const missingJumpHost = 'jump-host-not-imported.invalid';
 
   /// Runs an import atomically (Drift's `db.transaction`).
   final Future<ImportSummary> Function(Future<ImportSummary> Function() action) transaction;
@@ -773,6 +779,19 @@ class BackupService {
   /// file's secrets is ever written as one.
   static final _envRef = RegExp(r'^(connection|group)\.[A-Za-z0-9_-]{1,128}\.env\.[A-Za-z0-9_-]{1,64}$');
 
+  /// What is wrong with a ProxyJump text, or null; hops may name one of
+  /// [connectionNames].
+  static String? _badJump(String proxyJump, Set<String> connectionNames) {
+    try {
+      JumpHop.parseList(proxyJump, isSavedName: connectionNames.contains);
+      return null;
+    } on FormatException {
+      return 'Its ProxyJump value is not valid.';
+    }
+  }
+
+  static const maxNameLength = ConnectionProfile.maxNameLength;
+
   /// Whether a record id can name secrets (see [SecretScope]).
   static bool _usableId(String id) => RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(id);
 
@@ -843,6 +862,13 @@ class BackupService {
       return true;
     }
 
+    /// [value] as a name the database takes.
+    String named(String value, String fallback) {
+      final v = value.trim();
+      if (v.isEmpty) return fallback;
+      return v.length <= maxNameLength ? v : v.substring(0, maxNameLength);
+    }
+
     final localGroups = {for (final g in await groups.getAll()) g.id};
     final fileGroups = {for (final g in file.groups) g.id};
     final writtenGroups = <String>{};
@@ -851,7 +877,8 @@ class BackupService {
       writtenGroups.add(g.id);
       final parent = g.parentId;
       final orphan = parent != null && !fileGroups.contains(parent) && !localGroups.contains(parent);
-      await groups.upsert(orphan ? g.copyWith(parentId: () => null) : g);
+      final fixed = g.copyWith(name: named(g.name, 'Imported group'));
+      await groups.upsert(orphan ? fixed.copyWith(parentId: () => null) : fixed);
       summary.groups++;
     }
 
@@ -879,7 +906,7 @@ class BackupService {
       await credentials.upsert(
         CredentialMetadata(
           id: c.id,
-          label: c.label,
+          label: named(c.label, 'Imported credential'),
           username: c.username,
           secretRef: ref,
           createdAt: local?.createdAt ?? now,
@@ -914,11 +941,24 @@ class BackupService {
       if (k.fingerprint != info.fingerprint || !_samePublicKey(k.publicKey, info.publicKey)) {
         summary.warnings.add('"${k.label}": the file named another public key; the one from the key itself is used.');
       }
+      final passphraseRef = CredentialVault.passphraseRef(k.id);
+      // The same key again keeps the passphrase remembered for it here: an
+      // export has none when it was not saved at that time.
+      final sameKey =
+          local != null &&
+          local.privateKeyRef == privateRef &&
+          local.passphraseRef == passphraseRef &&
+          (await secrets.read(privateRef))?.trim() == k.pem;
       await writeSecret(privateRef, k.pem);
       String? passRef;
       if (k.passphrase != null) {
-        passRef = CredentialVault.passphraseRef(k.id);
+        passRef = passphraseRef;
         await writeSecret(passRef, k.passphrase!);
+      } else if (sameKey) {
+        passRef = passphraseRef;
+      } else if (local != null) {
+        // The key saved here is replaced: its passphrase opens nothing now.
+        forgetSecret(passphraseRef);
       }
       var certificate = k.certificate?.trim();
       if (certificate != null && (certificate.isEmpty || certificate.length > maxCertificateLength)) {
@@ -952,7 +992,7 @@ class BackupService {
       await keys.upsert(
         SshKeyMetadata(
           id: k.id,
-          label: k.label,
+          label: named(k.label, 'Imported key'),
           algorithm: info.algorithm,
           publicKey: info.publicKey,
           fingerprint: info.fingerprint,
@@ -1004,7 +1044,7 @@ class BackupService {
         if (keep(local != null)) continue;
         final sameTarget =
             local != null && _sameTarget(local.host, local.port, local.username, x.host, x.port, x.username);
-        var fixed = x;
+        var fixed = x.copyWith(name: named(x.name, 'Imported proxy'));
         final cred = x.credentialId;
         if (cred != null &&
             !(allCreds.contains(cred) &&
@@ -1082,6 +1122,20 @@ class BackupService {
         '$owner: skipped, its proxy was not in the file. Import the proxy too, or add the record again by hand.';
 
     final localConnections = {for (final c in await connections.getAll()) c.id: c};
+    final connectionNames = {for (final c in localConnections.values) c.name, for (final c in file.connections) c.name};
+
+    /// Why a record cannot be saved with this address, or null: the checks of
+    /// the editors. A host or user such as `-oProxyCommand=…` would be an
+    /// option to every ssh command made from it.
+    String? badAddress(String host, int port, String username, {String proxyJump = ''}) {
+      if (Validators.sshHost(host) case final problem?) return problem;
+      if (Validators.port(port) case final problem?) return problem;
+      if (username.trim().isNotEmpty) {
+        if (Validators.sshUsername(username) case final problem?) return problem;
+      }
+      return _badJump(proxyJump, connectionNames);
+    }
+
     final written = <String>{};
     // First pass without jump hosts (they may reference later rows).
     for (final p in file.connections) {
@@ -1095,10 +1149,25 @@ class BackupService {
         summary.warnings.add(proxyMissing('"${p.name}"'));
         continue;
       }
+      if (badAddress(p.host, p.port, p.username, proxyJump: p.proxyJump) case final problem?
+          when local == null || replace) {
+        summary.warnings.add('"${named(p.name, 'A connection')}": skipped. $problem');
+        continue;
+      }
       if (keep(local != null)) continue;
       final sameTarget =
           local != null && _sameTarget(local.host, local.port, local.username, p.host, p.port, p.username);
-      var fixed = p.copyWith(jumpHostId: () => null);
+      var fixed = p.copyWith(
+        name: named(p.name, p.host.trim()),
+        host: p.host.trim(),
+        username: p.username.trim(),
+        connectTimeoutSeconds: p.connectTimeoutSeconds.clamp(1, 300),
+        keepAliveSeconds: p.keepAliveSeconds.clamp(0, 3600),
+        jumpHostId: () => null,
+        // How this computer used the connection is not the file's to say.
+        lastConnectedAt: local == null ? null : () => local.lastConnectedAt,
+        connectCount: local?.connectCount,
+      );
       final cred = p.credentialId;
       if (cred != null &&
           !(allCreds.contains(cred) &&
@@ -1182,9 +1251,16 @@ class BackupService {
       summary.connections++;
     }
     for (final p in file.connections.where((p) => p.jumpHostId != null && written.contains(p.id))) {
-      if (!written.contains(p.jumpHostId) && !localConnections.containsKey(p.jumpHostId)) continue;
       final current = await connections.getById(p.id);
-      if (current != null) await connections.upsert(current.copyWith(jumpHostId: () => p.jumpHostId));
+      if (current == null) continue;
+      if (written.contains(p.jumpHostId) || localConnections.containsKey(p.jumpHostId)) {
+        await connections.upsert(current.copyWith(jumpHostId: () => p.jumpHostId));
+        continue;
+      }
+      await connections.upsert(current.copyWith(proxyJump: missingJumpHost));
+      summary.warnings.add(
+        '"${p.name}": its jump host was not imported, so it cannot connect until you choose another, or none.',
+      );
     }
 
     final settingsWritten = await _importGroupSettings(
@@ -1274,7 +1350,7 @@ class BackupService {
       if (keep(localSnippets.contains(s.id))) continue;
       final command = s.command.replaceAll(_controlCharacters, '');
       if (command != s.command) cleaned++;
-      await snippets.upsert(s.copyWith(command: command));
+      await snippets.upsert(s.copyWith(name: named(s.name, 'Imported snippet'), command: command));
       summary.snippets++;
     }
     if (cleaned > 0) {
@@ -1305,7 +1381,7 @@ class BackupService {
         if (keep(local != null)) continue;
         final sameTarget =
             local != null && _sameTarget(local.host, local.port, local.username, e.host, e.port, e.username);
-        var fixed = e;
+        var fixed = e.copyWith(name: named(e.name, e.host.trim()));
         // A pinned certificate is accepted even where the system would refuse
         // it, so like a host key it needs the user's trust in the file, unless
         // the same pin is saved here for the same server.
@@ -1348,14 +1424,26 @@ class BackupService {
           continue;
         }
         final local = localSftp[e.id];
+        if (badAddress(e.host, e.port, e.username) case final problem? when local == null || replace) {
+          summary.warnings.add('SFTP "${named(e.name, 'server')}": skipped. $problem');
+          continue;
+        }
         if (e.proxyId != null && !allProxies.contains(e.proxyId) && (local == null || replace)) {
           summary.warnings.add(proxyMissing('SFTP "${e.name}"'));
+          continue;
+        }
+        // The same for its jump host: without it, it would connect directly.
+        if (e.jumpHostId != null && (local == null || replace) && await connections.getById(e.jumpHostId!) == null) {
+          summary.warnings.add(
+            'SFTP "${named(e.name, 'server')}": skipped, its jump host was not imported. '
+            'Import that connection too, or add the server again by hand.',
+          );
           continue;
         }
         if (keep(local != null)) continue;
         final sameTarget =
             local != null && _sameTarget(local.host, local.port, local.username, e.host, e.port, e.username);
-        var fixed = e;
+        var fixed = e.copyWith(name: named(e.name, e.host.trim()));
         final cred = e.credentialId;
         if (cred != null &&
             !(allCreds.contains(cred) &&
@@ -1370,13 +1458,9 @@ class BackupService {
           summary.warnings.add(keyWarning('SFTP "${e.name}"', key));
         }
         if (e.groupId != null && !existingGroups.contains(e.groupId)) fixed = fixed.copyWith(groupId: () => null);
-        if (e.jumpHostId != null && await connections.getById(e.jumpHostId!) == null) {
-          fixed = fixed.copyWith(jumpHostId: () => null);
-        }
         // Overwriting local files without asking is the user's own choice,
         // not one a file makes for them.
-        if (e.conflictPolicy == TransferConflictPolicy.overwrite &&
-            local?.conflictPolicy != TransferConflictPolicy.overwrite) {
+        if (e.conflictPolicy.replacesUnasked && local?.conflictPolicy != e.conflictPolicy) {
           final policy = local?.conflictPolicy ?? TransferConflictPolicy.ask;
           fixed = fixed.copyWith(conflictPolicy: policy);
           summary.warnings.add(
@@ -1434,8 +1518,20 @@ class BackupService {
         );
         continue;
       }
+      final user = d.username ?? '';
+      final problem =
+          (user.trim().isEmpty ? null : Validators.sshUsername(user)) ??
+          _badJump(d.proxyJump ?? '', {for (final c in await connections.getAll()) c.name});
+      if (problem != null && (mine == null || replace)) {
+        summary.warnings.add('$owner: its settings were skipped. $problem');
+        continue;
+      }
       if (keep(mine != null)) continue;
-      var fixed = d;
+      var fixed = d.copyWith(
+        connectTimeoutSeconds: d.connectTimeoutSeconds == null ? null : () => d.connectTimeoutSeconds!.clamp(1, 300),
+        keepAliveSeconds: d.keepAliveSeconds == null ? null : () => d.keepAliveSeconds!.clamp(0, 3600),
+        port: d.port == null || Validators.port(d.port!) == null ? null : () => null,
+      );
       // A group's password or key goes to every server that inherits it, so
       // only one the file itself holds, or the one already set here, is kept.
       final cred = d.credentialId;
@@ -1452,7 +1548,10 @@ class BackupService {
         fixed = fixed.copyWith(terminalProfileId: () => null);
       }
       if (d.jumpHostId != null && await connections.getById(d.jumpHostId!) == null) {
-        fixed = fixed.copyWith(jumpHostId: () => null);
+        fixed = fixed.copyWith(jumpHostId: () => null, proxyJump: () => missingJumpHost);
+        summary.warnings.add(
+          '$owner: its jump host was not imported, so its servers cannot connect until you choose another, or none.',
+        );
       }
       final forwarding = mine?.agentForwarding ?? AgentForwarding.off;
       if (d.agentForwarding != null && d.agentForwarding!.allowsMoreThan(forwarding)) {

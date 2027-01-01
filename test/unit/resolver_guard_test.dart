@@ -31,9 +31,11 @@ void main() {
     'lib/features/ssh/ssh_connector.dart',
     'lib/features/ssh/connection_manager.dart',
     'lib/features/ssh/session_setup_notice.dart',
+    'lib/features/connections/ssh_command.dart',
     'lib/features/terminal/session_origin.dart',
     'lib/features/terminal/terminal_session.dart',
     'lib/features/terminal/ui/terminal_workspace.dart',
+    'lib/features/terminal/ui/session_settings_dialog.dart',
     'lib/features/terminal/workspace_controller.dart',
     // Given profiles from effectiveProfileLoaderProvider.
     'lib/features/server_monitoring/server_monitor.dart',
@@ -47,6 +49,9 @@ void main() {
     // confirmation show those.
     'lib/features/snippets/multi_run/multi_run_service.dart',
     'lib/features/snippets/multi_run/multi_run_dialog.dart',
+    // Reads the SshTarget of an open connection; the policy it asks for comes
+    // from effectiveProfileLoaderProvider (transferConnectionsProvider).
+    'lib/features/sftp/transfer_connections.dart',
     // SFTP records take no group settings.
     'lib/features/sftp/ui/sftp_editor.dart',
   };

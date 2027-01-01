@@ -81,7 +81,10 @@ If the server is only reachable through another one, set that one as the
 
 **My connection drops when idle**
 Lower **Keep-alive** in the connection's editor (or Settings → SSH for all
-servers) from its default of 30 seconds, for example to 15 seconds.
+servers) from its default of 30 seconds, for example to 15 seconds. The app
+also uses these messages to notice a dead connection: after three intervals
+without a sign of the server it counts as lost. With `0` no messages are sent,
+and a dead connection may go unnoticed for many minutes.
 
 **Can I connect through a bastion / jump host?**
 Yes: set **Jump host** in the connection's editor. Jump hosts can be chained,
@@ -119,9 +122,17 @@ OK, and check Activity, which records every signature.
 
 **Ctrl+C, Ctrl+W or Ctrl+R don't do what the app does / do what the shell does**
 On Windows and Linux, app shortcuts use <kbd>Ctrl</kbd>+<kbd>Shift</kbd> so that
-plain <kbd>Ctrl</kbd> keys reach your programs. Copy is
-<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> and paste
-<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>.
+plain <kbd>Ctrl</kbd> keys reach your programs. There are three exceptions:
+<kbd>Ctrl</kbd>+<kbd>C</kbd> copies while text is selected and interrupts
+otherwise, <kbd>Ctrl</kbd>+<kbd>V</kbd> pastes (Settings → Terminal turns that
+off), and <kbd>Ctrl</kbd>+<kbd>1</kbd> to <kbd>9</kbd> go to a tab that exists.
+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> and <kbd>V</kbd> always copy and
+paste.
+
+**How do I open a link, or select text without the mouse?**
+Hold <kbd>Ctrl</kbd> (<kbd>⌘</kbd> on a Mac) and click the address. Press
+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> to select with the arrow keys.
+See [Terminals](USER_GUIDE.md#terminals).
 
 **Characters look wrong, or lines wrap oddly**
 Make sure the server's locale is UTF-8 (`locale` should show `UTF-8`). Inside
@@ -138,7 +149,31 @@ commands. Settings → Terminal turns this off.
 The app agrees on the fastest encryption that both sides support: on Windows
 AES-GCM, which Windows speeds up, and elsewhere ChaCha20-Poly1305, or AES-CTR
 on servers without it (some FIPS setups). Many small files go faster with
-more transfers at once: Settings → SFTP & transfers.
+more transfers at once: Settings → SFTP & transfers. Checking copies with
+SHA-256 reads every file again, so it takes longer.
+
+**The connection dropped in the middle of a large file. Is it lost?**
+No. What has arrived is kept, and the app reconnects and goes on from there.
+If the row says **Sign in…** or **Check key…**, it needs you for that. See
+[When the connection drops](USER_GUIDE.md#when-the-connection-drops).
+
+**A transfer waits and does not reconnect**
+The app reconnects by itself only to saved connections that can sign in
+without a question. A password that is not saved, a one-time code, a security
+key, a quick connection, a new host key or a changed address all wait for you.
+It also stops after 10 tries; **Resume** starts again.
+
+**What are the `.handulink-part` files?**
+Partial copies of transfers that are not finished. Leave them while the
+transfer is in the list: it continues from them. They are removed when the
+copy is complete, or when you remove the transfer. If the transfer is no
+longer in any list, for example after you deleted the app's data, you can
+delete them. See [Partial files](USER_GUIDE.md#partial-files).
+
+**A transfer says the source changed**
+The file is no longer the one the partial copy came from, so adding to it
+would give a broken file. Click **Decide…** to restart with the new version,
+or to keep or discard what you have.
 
 ## Linux
 
@@ -206,7 +241,12 @@ is missing.
 **Sessions disconnect when the screen is off**
 Allow the app's notification, and in Android's battery settings set the app to
 **Unrestricted**. Some phone makers stop background apps aggressively; the app
-reconnects when you return to it.
+reconnects when you return to it. Interrupted transfers keep what has arrived.
+
+**What does "Disconnect all" in the notification do?**
+It closes every terminal and connection and stops attempts to reconnect.
+Transfers that were running or waiting to reconnect are kept in the list, and
+go on when you resume them or connect to their server again.
 
 **How do I press Esc, Tab or arrow keys?**
 Use the row of extra keys above the keyboard. <kbd>Ctrl</kbd> and
@@ -214,7 +254,7 @@ Use the row of extra keys above the keyboard. <kbd>Ctrl</kbd> and
 
 ## Updates
 
-**The update banner says "Download" instead of "Update now"**
+**The update banner says "Download update" instead of "Install update"**
 The app couldn't tell how it was installed (for example, a copy you built
 yourself), so it opens the release page for you to download the right file.
 

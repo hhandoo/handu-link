@@ -282,7 +282,7 @@ void main() {
   testWidgets('find searches as you type, and a long scrollback once typing pauses', (tester) async {
     final (env, s) = await open(tester);
     final container = ProviderScope.containerOf(tester.element(find.byType(TerminalWorkspace)));
-    container.read(terminalViewStateProvider.notifier).toggleFind(s.id);
+    container.read(terminalViewStateProvider.notifier).openFind(s.id);
     await settle(tester);
     final field = find.descendant(of: find.byType(TerminalPane), matching: find.byType(TextField));
 

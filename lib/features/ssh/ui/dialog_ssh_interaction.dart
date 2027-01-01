@@ -13,7 +13,7 @@ import '../ssh_interaction.dart';
 
 /// [SshInteraction] implemented with modal dialogs on the root navigator.
 /// Prompts are serialised so concurrent connections never stack dialogs.
-class DialogSshInteraction implements SshInteraction {
+class DialogSshInteraction implements SshInteraction, SaveFailureListener {
   DialogSshInteraction(this._navigatorKey);
   final GlobalKey<NavigatorState> _navigatorKey;
   Future<void> _queue = Future.value();
@@ -55,7 +55,9 @@ class DialogSshInteraction implements SshInteraction {
             ? 'The server rejected the password for ${target.display}. Try again.'
             : 'Enter the password for ${target.display}.',
         label: 'Password',
+        note: target.note,
         rememberLabel: switch (target.savedPassword) {
+          _ when !target.canSave => null,
           final saved? => 'Update the saved password "$saved" for every server that uses it',
           null => 'Save in ${_storeName()}',
         },
@@ -64,6 +66,12 @@ class DialogSshInteraction implements SshInteraction {
       dismissible: false,
     ),
   );
+
+  @override
+  void secretNotSaved(String message) {
+    final context = _navigatorKey.currentContext;
+    if (context != null && context.mounted) showError(context, AppException(FailureKind.storage, message));
+  }
 
   @override
   Future<SecretAnswer?> requestPassphrase(String keyLabel, {bool retry = false}) => _serial(
@@ -414,12 +422,16 @@ class _SecretDialog extends StatefulWidget {
     required this.message,
     required this.label,
     required this.rememberLabel,
+    this.note,
     this.error = false,
   });
   final String title;
   final String message;
   final String label;
-  final String rememberLabel;
+  final String? note;
+
+  /// The checkbox that saves the answer; none when it cannot be saved.
+  final String? rememberLabel;
   final bool error;
 
   @override
@@ -457,6 +469,7 @@ class _SecretDialogState extends State<_SecretDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(widget.message).small(),
+          if (widget.note != null) ...[const SizedBox(height: Space.sm), Text(widget.note!).xSmall().muted()],
           const SizedBox(height: Space.md),
           TextField(
             controller: _controller,
@@ -469,12 +482,14 @@ class _SecretDialogState extends State<_SecretDialog> {
             onSubmitted: (_) => _submit(),
             features: const [InputFeature.passwordToggle()],
           ),
-          const SizedBox(height: Space.md),
-          Checkbox(
-            state: _remember ? CheckboxState.checked : CheckboxState.unchecked,
-            onChanged: (s) => setState(() => _remember = s == CheckboxState.checked),
-            trailing: Flexible(child: Text(widget.rememberLabel).small()),
-          ),
+          if (widget.rememberLabel case final label?) ...[
+            const SizedBox(height: Space.md),
+            Checkbox(
+              state: _remember ? CheckboxState.checked : CheckboxState.unchecked,
+              onChanged: (s) => setState(() => _remember = s == CheckboxState.checked),
+              trailing: Flexible(child: Text(label).small()),
+            ),
+          ],
         ],
       ),
     );

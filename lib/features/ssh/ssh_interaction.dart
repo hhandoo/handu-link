@@ -37,7 +37,15 @@ class HostKeyPromptRequest {
 }
 
 class PromptTarget {
-  const PromptTarget({required this.host, required this.port, required this.username, this.label, this.savedPassword});
+  const PromptTarget({
+    required this.host,
+    required this.port,
+    required this.username,
+    this.label,
+    this.savedPassword,
+    this.canSave = true,
+    this.note,
+  });
   final String host;
   final int port;
   final String username;
@@ -46,6 +54,13 @@ class PromptTarget {
   /// The name of the saved password that "save" would change, when this
   /// server already has one. Other servers may use it too.
   final String? savedPassword;
+
+  /// Whether an answer can be saved at all. Not for a server that is not
+  /// saved itself, or for a sudo password.
+  final bool canSave;
+
+  /// Why the user is asked, when a saved password should have answered.
+  final String? note;
 
   String get display => label ?? '$username@$host${port == 22 ? '' : ':$port'}';
 }
@@ -96,6 +111,13 @@ class SecurityKeyRequest {
   final String server;
   final String keyComment;
   final String fingerprint;
+}
+
+/// What an [SshInteraction] can also implement to tell the user that a
+/// password or passphrase they asked to save was not. The login itself
+/// worked.
+abstract interface class SaveFailureListener {
+  void secretNotSaved(String message);
 }
 
 /// Everything the SSH layer needs to ask the user. The UI implements this

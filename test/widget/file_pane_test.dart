@@ -48,6 +48,8 @@ class _SlowSource implements FileSource {
   @override
   bool get hasPermissions => false;
   @override
+  bool get hasOwners => false;
+  @override
   String get cacheId => isRemote ? 'slow' : 'slow-local';
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -79,6 +81,8 @@ class _RecordingSource implements FileSource {
   String? get root => null;
   @override
   bool get hasPermissions => false;
+  @override
+  bool get hasOwners => false;
   @override
   String get cacheId => 'recording-$isRemote';
   @override
@@ -116,6 +120,8 @@ class _DeletingSource implements FileSource {
   String? get root => null;
   @override
   bool get hasPermissions => false;
+  @override
+  bool get hasOwners => false;
   @override
   String get cacheId => 'deleting';
   @override
@@ -237,6 +243,8 @@ void main() {
     await tester.pump();
     FilePaneState pane() => tester.state<FilePaneState>(find.byType(FilePane));
     Future<void> open(String dir) async {
+      await tester.tap(find.byIcon(LucideIcons.pencilLine));
+      await tester.pump();
       await tester.enterText(find.descendant(of: find.byType(FilePane), matching: find.byType(TextField)), dir);
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
@@ -344,6 +352,8 @@ void main() {
     await tester.tap(find.text('a.txt'));
     await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 50));
 
+    await tester.tap(find.byIcon(LucideIcons.pencilLine));
+    await tester.pump();
     await tester.enterText(pathField(), '/etc');
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
@@ -353,6 +363,10 @@ void main() {
     await tester.pump();
     expect(find.byType(AppDialog), findsNothing, reason: 'Delete in the field does not offer to delete files');
     expect(pane().currentDir, '/', reason: 'Backspace in the field does not go to the parent folder');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(pathField(), findsNothing, reason: 'Escape goes back to the folder buttons');
+    expect(pane().currentDir, '/');
 
     // In the list, the keys still act on the files.
     await tester.tap(find.text('etc'));
@@ -377,6 +391,9 @@ void main() {
       '/': ['etc', 'a.txt'],
     });
     final env = await pumpPane(tester, src);
+    expect(find.bySemanticsLabel('This folder, /'), findsOneWidget);
+    await tester.tap(find.byIcon(LucideIcons.pencilLine));
+    await tester.pump();
     expect(find.text('Folder path'), findsOneWidget, reason: 'shown as a placeholder once the field is empty');
     expect(tester.getSemantics(find.bySemanticsLabel('Folder path')), isSemantics(isTextField: true));
 

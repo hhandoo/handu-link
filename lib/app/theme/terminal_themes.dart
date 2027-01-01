@@ -254,7 +254,23 @@ class TerminalThemes {
     ),
   ];
 
+  /// The scheme for light mode until the user picks another.
+  static const defaultLight = 'handu-light';
+
   static TerminalThemeSpec byId(String id) => all.firstWhere((t) => t.id == id, orElse: () => all.first);
+
+  /// The scheme [profile] shows. The default profile follows the app's
+  /// light and dark mode when a scheme for light mode is set; a profile of
+  /// its own always keeps its scheme.
+  static TerminalThemeSpec forProfile(
+    TerminalProfile profile, {
+    required String? lightThemeId,
+    required Brightness brightness,
+  }) => byId(
+    lightThemeId != null && profile.id == TerminalProfile.defaultId && brightness == Brightness.light
+        ? lightThemeId
+        : profile.themeId,
+  );
 
   /// Platform default monospace stacks; xterm falls back through them.
   static String defaultFontFamily() {

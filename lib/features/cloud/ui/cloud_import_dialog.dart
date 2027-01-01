@@ -143,10 +143,10 @@ class _CloudImportDialogState extends ConsumerState<CloudImportDialog> {
         ..clear()
         ..addAll([
           for (final r in _rows)
-            if (r.status == CloudRowStatus.newServer) r.server!.id,
+            if (r.status == CloudRowStatus.newServer) r.id,
         ]);
     }
-    _ticked.removeWhere((id) => !_rows.any((r) => r.actionable && r.server?.id == id));
+    _ticked.removeWhere((id) => !_rows.any((r) => r.actionable && r.id == id));
   }
 
   CloudImportOptions get _options => CloudImportOptions(
@@ -164,7 +164,7 @@ class _CloudImportDialogState extends ConsumerState<CloudImportDialog> {
     if (problem != null) return;
     final rows = [
       for (final r in _rows)
-        if (r.actionable && _ticked.contains(r.server?.id)) r,
+        if (r.actionable && _ticked.contains(r.id)) r,
     ];
     final service = ref.read(cloudImportServiceProvider);
     final result = await _work(
@@ -291,7 +291,7 @@ class _CloudImportDialogState extends ConsumerState<CloudImportDialog> {
     final keys = ref.watch(sshKeysProvider).value ?? const <SshKeyMetadata>[];
     final listing = _listing!;
     final selectable = _rows.where((r) => r.actionable).toList();
-    final ticked = selectable.where((r) => _ticked.contains(r.server!.id)).toList();
+    final ticked = selectable.where((r) => _ticked.contains(r.id)).toList();
     final creating = ticked.where((r) => r.status == CloudRowStatus.newServer).length;
     final updating = ticked.length - creating;
     final label = [if (creating > 0) 'Import $creating', if (updating > 0) 'update $updating'].join(', ');
@@ -338,10 +338,10 @@ class _CloudImportDialogState extends ConsumerState<CloudImportDialog> {
                   for (final r in _rows)
                     _ServerRow(
                       row: r,
-                      ticked: r.server != null && _ticked.contains(r.server!.id),
+                      ticked: r.server != null && _ticked.contains(r.id),
                       onTick: !r.actionable || _busy
                           ? null
-                          : (v) => setState(() => v ? _ticked.add(r.server!.id) : _ticked.remove(r.server!.id)),
+                          : (v) => setState(() => v ? _ticked.add(r.id) : _ticked.remove(r.id)),
                     ),
                 ],
               ),

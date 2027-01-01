@@ -322,6 +322,82 @@ void main() {
       await finish(tester, env);
     });
 
+    testWidgets('the tab and pane that were in use are in use again', (tester) async {
+      final (env, ws) = await open(tester, before: profiles);
+      final web = (await tester.runAsync(() => env.connections.getById('web')))!;
+      final db = (await tester.runAsync(() => env.connections.getById('db')))!;
+      await tester.runAsync(() => ws.openProfile(web));
+      await settleAll(tester);
+      await tester.runAsync(() => ws.openProfile(db));
+      await settleAll(tester);
+      ws.splitFocused(SplitAxis.horizontal);
+      await tester.runAsync(() => ws.openProfile(web));
+      await settleAll(tester);
+      ws.activateIndex(1);
+      // Saved without another change to the layout, and at once on exit.
+      await tester.runAsync(ws.flush);
+      final raw = (await tester.runAsync(() => env.settings.read('workspace.layout')))!;
+      ws.closeAll();
+      await settleAll(tester);
+      await tester.runAsync(() => env.settings.write('workspace.layout', raw));
+
+      await tester.runAsync(ws.restore);
+      await settleAll(tester);
+      expect(ws.state.activeTab, same(ws.state.tabs[1]));
+      expect(ws.state.tabs[1].focusedSessionId, ws.state.tabs[1].leaves.last.sessionId);
+      await finish(tester, env);
+    });
+
+    testWidgets('a connection that cannot be set up is left out and named; the others come back', (tester) async {
+      final (env, ws) = await open(
+        tester,
+        before: (env) async {
+          await profiles(env);
+          await env.connections.upsert(_profile('web', 'Web').copyWith(proxyJump: 'old:notaport'));
+        },
+      );
+      Map<String, Object?> tab(String id) => {
+        'id': id,
+        'root': {'type': 'leaf', 'id': 'l$id', 'session': 's$id', 'profileId': id},
+      };
+      await tester.runAsync(
+        () => env.settings.write(
+          'workspace.layout',
+          jsonEncode({
+            'tabs': [tab('web'), tab('db')],
+          }),
+        ),
+      );
+      final restored = await tester.runAsync(ws.restore);
+      await settleAll(tester);
+      expect(restored, 1);
+      expect(ws.focusedSession!.target!.profileId, 'db');
+      expect(ws.notRestored.keys, ['Web']);
+      await finish(tester, env);
+    });
+
+    testWidgets('a server that does not answer holds up no tab', (tester) async {
+      final (env, ws) = await open(tester, before: profiles);
+      connector.hold = true;
+      await tester.runAsync(
+        () => env.settings.write(
+          'workspace.layout',
+          jsonEncode({
+            'tabs': [
+              {
+                'id': 't',
+                'root': {'type': 'leaf', 'id': 'l', 'session': 's', 'profileId': 'db'},
+              },
+            ],
+          }),
+        ),
+      );
+      expect(await tester.runAsync(ws.restore), 1);
+      await settle(tester);
+      expect(ws.focusedSession!.status, TerminalStatus.connecting);
+      await finish(tester, env);
+    });
+
     testWidgets('a layout from an older version and one naming a deleted connection restore', (tester) async {
       final (env, ws) = await open(
         tester,

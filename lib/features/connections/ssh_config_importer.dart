@@ -156,7 +156,12 @@ class SshConfigImporter {
           }
         }
       }
-      final keepAlive = h.serverAliveInterval ?? settings.keepAliveSeconds;
+      final keepAlive = (h.serverAliveInterval ?? settings.keepAliveSeconds).clamp(0, 3600);
+      // 0 is "no limit" to ssh; the app always has one.
+      final timeout = switch (h.connectTimeout) {
+        null || 0 => settings.connectTimeoutSeconds,
+        final v => v.clamp(1, 300),
+      };
       var user = h.user ?? (settings.defaultUsername.isEmpty ? PlatformInfo.localUserName : settings.defaultUsername);
       if (user.isEmpty) {
         user = 'root';
@@ -166,10 +171,13 @@ class SshConfigImporter {
       }
       final id = _uuid.v4();
       created[h.alias] = id;
-      await connections.upsert(
+      final variables = _environment(h, result);
+      Future<void> save(List<ConnectionEnvVar> envVars) => connections.upsert(
         ConnectionProfile(
           id: id,
-          name: h.alias,
+          name: h.alias.length > ConnectionProfile.maxNameLength
+              ? h.alias.substring(0, ConnectionProfile.maxNameLength)
+              : h.alias,
           host: h.effectiveHost,
           port: h.port ?? 22,
           username: user,
@@ -178,7 +186,7 @@ class SshConfigImporter {
               ? AuthMethod.publicKey
               : (PlatformInfo.hasSshAgent ? AuthMethod.agent : AuthMethod.password),
           keyId: keyId,
-          connectTimeoutSeconds: h.connectTimeout ?? settings.connectTimeoutSeconds,
+          connectTimeoutSeconds: timeout,
           keepAliveSeconds: keepAlive,
           compression: h.compression ?? false,
           proxyJump: h.proxyJump ?? '',
@@ -187,10 +195,26 @@ class SshConfigImporter {
             if (h.serverAliveCountMax != null) 'ServerAliveCountMax': '${h.serverAliveCountMax}',
             if (h.preferredAuthentications != null) 'PreferredAuthentications': h.preferredAuthentications!,
           },
+          envVars: envVars,
           createdAt: now,
           updatedAt: now,
         ),
       );
+      if (variables.any((v) => v.secret)) {
+        try {
+          await vault.withEnvVars(SecretScope.connection(id), variables, previous: const [], save: save);
+        } on AppException catch (e) {
+          // No credential store: the rest of the file is still worth having.
+          final plain = [
+            for (final v in variables)
+              if (!v.secret) v,
+          ];
+          result.warnings.add('${h.alias}: the SetEnv variables with secret names were not imported. ${e.message}');
+          await save(plain);
+        }
+      } else {
+        await save(variables);
+      }
       result.created++;
       for (final w in h.warnings) {
         result.warnings.add('${h.alias}: $w');
@@ -229,6 +253,32 @@ class SshConfigImporter {
       if (profile != null) await connections.upsert(profile.copyWith(jumpHostId: () => targetId, proxyJump: ''));
     }
     return result;
+  }
+
+  /// A variable whose name says its value is a secret.
+  static final _secretName = RegExp('pass|secret|token|key|credential|auth', caseSensitive: false);
+
+  /// The `SetEnv` variables of [h] the app can keep. Values that look like
+  /// secrets by their name go to the credential store, not the database.
+  static List<ConnectionEnvVar> _environment(SshConfigHost h, SshConfigImportResult result) {
+    final out = <ConnectionEnvVar>[];
+    for (final (name, value) in h.environment) {
+      final v = ConnectionEnvVar(
+        id: _uuid.v4(),
+        name: name,
+        value: value,
+        secret: value.isNotEmpty && _secretName.hasMatch(name),
+      );
+      final problem = v.validate();
+      if (problem != null || out.length >= ConnectionEnvVar.maxCount) {
+        result.warnings.add(
+          '${h.alias}: the SetEnv variable $name was not imported. ${problem ?? 'There are too many.'}',
+        );
+      } else if (out.every((o) => o.name != name)) {
+        out.add(v);
+      }
+    }
+    return out;
   }
 
   /// Null when the key cannot be read without its passphrase (an encrypted

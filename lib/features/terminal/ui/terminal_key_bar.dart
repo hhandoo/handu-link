@@ -105,11 +105,7 @@ class TerminalKeyBar extends ConsumerWidget {
   }
 
   Future<void> _copy(BuildContext context, TerminalSession session) async {
-    final selection = session.controller.selection;
-    if (selection == null) return;
-    await Clipboard.setData(ClipboardData(text: session.terminal.buffer.getText(selection)));
-    session.controller.clearSelection();
-    if (context.mounted) showSuccess(context, 'Copied');
+    if (await copyTerminalSelection(session, clear: true) && context.mounted) showSuccess(context, 'Copied');
   }
 }
 

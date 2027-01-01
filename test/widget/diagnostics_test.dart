@@ -5,10 +5,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:handu_link/app/providers.dart';
 import 'package:handu_link/app/startup_failure.dart';
+import 'package:handu_link/core/errors/app_exception.dart';
 import 'package:handu_link/core/logging/app_logger.dart';
 import 'package:handu_link/core/logging/log_file.dart';
 import 'package:handu_link/core/security/private_files.dart';
 import 'package:handu_link/domain/entities/entities.dart';
+import 'package:handu_link/domain/interfaces/secret_store.dart';
 import 'package:handu_link/shared/widgets/common.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
@@ -16,6 +18,7 @@ import 'package:shadcn_flutter/shadcn_flutter.dart';
 
 import '../support/app_harness.dart';
 import '../support/fonts.dart';
+import '../support/lock_fakes.dart';
 import '../support/saving_file_picker.dart';
 import '../support/test_env.dart';
 
@@ -87,6 +90,35 @@ void main() {
     }
     expect(picker.saved.single, endsWith('handu-link-diagnostics.txt'));
     if (PrivateFiles.applies) expect(await picker.modeOfSaved(tester), 0x180);
+    await finish(tester, env);
+  });
+
+  testApp('a health check that fails says so and can be run again', (tester) async {
+    final env = await pumpApp(
+      tester,
+      location: '/settings?section=diagnostics',
+      size: const Size(1360, 1400),
+      secrets: _BrokenStore(),
+      overrides: [logFileProvider.overrideWithValue(file)],
+    );
+    await tester.tap(find.text('Run checks'));
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.textContaining('The check failed: The keyring is locked.'), findsOneWidget);
+    expect(find.text('Run checks'), findsOneWidget);
+    await finish(tester, env);
+  });
+
+  testApp('a report that cannot be saved says so', (tester) async {
+    final picker = SavingFilePicker.install(tester);
+    Directory(picker.folder).deleteSync(recursive: true);
+    final env = await open(tester);
+    await tester.tap(find.text('Save report…'));
+    await pumpUntil(tester, find.textContaining('could not be saved'));
+    expect(find.textContaining('could not be saved'), findsOneWidget);
+    Directory(picker.folder).createSync();
     await finish(tester, env);
   });
 
@@ -214,4 +246,10 @@ void main() {
     expectNoOverflow(tester);
     await finish(tester, env);
   });
+}
+
+class _BrokenStore extends FlakySecretStore {
+  @override
+  Future<SecretStoreStatus> probe() =>
+      throw AppException(FailureKind.secureStorageUnavailable, 'The keyring is locked.');
 }

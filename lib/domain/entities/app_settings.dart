@@ -8,6 +8,17 @@ T _enum<T extends Enum>(List<T> values, Object? v, T fallback) =>
 
 enum ThemePreference { system, dark, light }
 
+/// What the file browser sorts by. Folders always come first.
+enum FileSortKey {
+  name('Name'),
+  size('Size'),
+  modified('Modified'),
+  type('Type');
+
+  const FileSortKey(this.label);
+  final String label;
+}
+
 enum StartupBehavior {
   dashboard('Show dashboard'),
   restoreWorkspace('Restore previous workspace');
@@ -74,6 +85,7 @@ class AppSettings {
     this.autoReconnect = true,
     this.autoReconnectAttempts = 3,
     this.terminal = const TerminalProfile(id: TerminalProfile.defaultId, name: 'Default'),
+    this.terminalLightThemeId,
     this.bellMode = BellMode.visual,
     this.copyOnSelect = false,
     this.rightClickPaste = false,
@@ -84,7 +96,20 @@ class AppSettings {
     this.sftpConflictPolicy = TransferConflictPolicy.ask,
     this.sftpPreserveTimestamps = true,
     this.sftpShowHiddenFiles = false,
+    this.localShowHiddenFiles = false,
+    this.fileSortKey = FileSortKey.name,
+    this.fileSortDescending = false,
     this.transferConcurrency = 2,
+    this.transferMaxDownloads = 2,
+    this.transferMaxUploads = 2,
+    this.transferAutoReconnect = true,
+    this.transferReconnectAttempts = 10,
+    this.transferReconnectDelaySeconds = 2,
+    this.transferAutoResume = true,
+    this.transferResumeAtStart = false,
+    this.transferKeepFailed = true,
+    this.transferVerifyChecksum = false,
+    this.transferPreservePermissions = false,
     this.defaultPort = 22,
     this.defaultUsername = '',
     this.connectTimeoutSeconds = 15,
@@ -136,6 +161,11 @@ class AppSettings {
   /// [monitorIntervalSeconds] while the monitor is open.
   static const maxMonitoredServers = 8;
 
+  /// Limits of the transfer settings.
+  static const maxTransfersAtOnce = 8;
+  static const maxTransferReconnectAttempts = 100;
+  static const maxTransferReconnectDelaySeconds = 300;
+
   /// Refresh intervals the monitor offers, in seconds.
   static const monitorIntervals = [2, 5, 10, 30, 60];
 
@@ -156,6 +186,11 @@ class AppSettings {
 
   /// The default terminal profile.
   final TerminalProfile terminal;
+
+  /// The color scheme of terminals on the default profile while the app is
+  /// in light mode; the profile's own is then the one for dark mode. Null
+  /// uses the profile's in both.
+  final String? terminalLightThemeId;
   final BellMode bellMode;
   final bool copyOnSelect;
 
@@ -187,8 +222,47 @@ class AppSettings {
   /// Show dot files in the file browser by default.
   final bool sftpShowHiddenFiles;
 
+  /// Whether the file browser's local side shows dot files: as last left.
+  final bool localShowHiddenFiles;
+
+  /// The order last chosen in the file browser.
+  final FileSortKey fileSortKey;
+  final bool fileSortDescending;
+
   /// How many transfers run at once; the rest wait in the queue.
   final int transferConcurrency;
+
+  /// How many downloads, and how many uploads, run at once, within
+  /// [transferConcurrency].
+  final int transferMaxDownloads;
+  final int transferMaxUploads;
+
+  /// After a dropped connection, sign in again with the saved connection and
+  /// go on, trying [transferReconnectAttempts] times: the wait starts at
+  /// [transferReconnectDelaySeconds] and doubles up to a minute.
+  final bool transferAutoReconnect;
+  final int transferReconnectAttempts;
+  final int transferReconnectDelaySeconds;
+
+  /// Continue interrupted transfers once their server is connected again,
+  /// without being told to.
+  final bool transferAutoResume;
+
+  /// Continue the transfers the last session left unfinished when the app
+  /// starts (after it is unlocked).
+  final bool transferResumeAtStart;
+
+  /// Keep failed transfers in the list, to look at and try again. When off,
+  /// one that fails is taken off the list and its partial file deleted.
+  final bool transferKeepFailed;
+
+  /// Compare SHA-256 checksums after copying, where the server can compute
+  /// them. Reads every file a second time.
+  final bool transferVerifyChecksum;
+
+  /// Give copies exactly the permissions of their source.
+  final bool transferPreservePermissions;
+
   final int defaultPort;
   final String defaultUsername;
   final int connectTimeoutSeconds;
@@ -196,6 +270,8 @@ class AppSettings {
   final bool compression;
   final HostKeyPolicy hostKeyPolicy;
   final bool appLockEnabled;
+
+  /// Minutes without input before the app locks; 0 never locks by itself.
   final int autoLockMinutes;
   final bool encryptBackupsByDefault;
 
@@ -288,6 +364,7 @@ class AppSettings {
     bool? autoReconnect,
     int? autoReconnectAttempts,
     TerminalProfile? terminal,
+    String? Function()? terminalLightThemeId,
     BellMode? bellMode,
     bool? copyOnSelect,
     bool? rightClickPaste,
@@ -298,7 +375,20 @@ class AppSettings {
     TransferConflictPolicy? sftpConflictPolicy,
     bool? sftpPreserveTimestamps,
     bool? sftpShowHiddenFiles,
+    bool? localShowHiddenFiles,
+    FileSortKey? fileSortKey,
+    bool? fileSortDescending,
     int? transferConcurrency,
+    int? transferMaxDownloads,
+    int? transferMaxUploads,
+    bool? transferAutoReconnect,
+    int? transferReconnectAttempts,
+    int? transferReconnectDelaySeconds,
+    bool? transferAutoResume,
+    bool? transferResumeAtStart,
+    bool? transferKeepFailed,
+    bool? transferVerifyChecksum,
+    bool? transferPreservePermissions,
     int? defaultPort,
     String? defaultUsername,
     int? connectTimeoutSeconds,
@@ -341,6 +431,7 @@ class AppSettings {
     autoReconnect: autoReconnect ?? this.autoReconnect,
     autoReconnectAttempts: autoReconnectAttempts ?? this.autoReconnectAttempts,
     terminal: terminal ?? this.terminal,
+    terminalLightThemeId: terminalLightThemeId != null ? terminalLightThemeId() : this.terminalLightThemeId,
     bellMode: bellMode ?? this.bellMode,
     copyOnSelect: copyOnSelect ?? this.copyOnSelect,
     rightClickPaste: rightClickPaste ?? this.rightClickPaste,
@@ -351,7 +442,20 @@ class AppSettings {
     sftpConflictPolicy: sftpConflictPolicy ?? this.sftpConflictPolicy,
     sftpPreserveTimestamps: sftpPreserveTimestamps ?? this.sftpPreserveTimestamps,
     sftpShowHiddenFiles: sftpShowHiddenFiles ?? this.sftpShowHiddenFiles,
+    localShowHiddenFiles: localShowHiddenFiles ?? this.localShowHiddenFiles,
+    fileSortKey: fileSortKey ?? this.fileSortKey,
+    fileSortDescending: fileSortDescending ?? this.fileSortDescending,
     transferConcurrency: transferConcurrency ?? this.transferConcurrency,
+    transferMaxDownloads: transferMaxDownloads ?? this.transferMaxDownloads,
+    transferMaxUploads: transferMaxUploads ?? this.transferMaxUploads,
+    transferAutoReconnect: transferAutoReconnect ?? this.transferAutoReconnect,
+    transferReconnectAttempts: transferReconnectAttempts ?? this.transferReconnectAttempts,
+    transferReconnectDelaySeconds: transferReconnectDelaySeconds ?? this.transferReconnectDelaySeconds,
+    transferAutoResume: transferAutoResume ?? this.transferAutoResume,
+    transferResumeAtStart: transferResumeAtStart ?? this.transferResumeAtStart,
+    transferKeepFailed: transferKeepFailed ?? this.transferKeepFailed,
+    transferVerifyChecksum: transferVerifyChecksum ?? this.transferVerifyChecksum,
+    transferPreservePermissions: transferPreservePermissions ?? this.transferPreservePermissions,
     defaultPort: defaultPort ?? this.defaultPort,
     defaultUsername: defaultUsername ?? this.defaultUsername,
     connectTimeoutSeconds: connectTimeoutSeconds ?? this.connectTimeoutSeconds,
@@ -396,6 +500,7 @@ class AppSettings {
     'autoReconnect': autoReconnect,
     'autoReconnectAttempts': autoReconnectAttempts,
     'terminal': terminal.toJson(),
+    'terminalLightThemeId': terminalLightThemeId,
     'bellMode': bellMode.name,
     'copyOnSelect': copyOnSelect,
     // A new key: up to 0.2 right-click pasted by default and the old key
@@ -408,7 +513,20 @@ class AppSettings {
     'sftpConflictPolicy': sftpConflictPolicy.name,
     'sftpPreserveTimestamps': sftpPreserveTimestamps,
     'sftpShowHiddenFiles': sftpShowHiddenFiles,
+    'localShowHiddenFiles': localShowHiddenFiles,
+    'fileSortKey': fileSortKey.name,
+    'fileSortDescending': fileSortDescending,
     'transferConcurrency': transferConcurrency,
+    'transferMaxDownloads': transferMaxDownloads,
+    'transferMaxUploads': transferMaxUploads,
+    'transferAutoReconnect': transferAutoReconnect,
+    'transferReconnectAttempts': transferReconnectAttempts,
+    'transferReconnectDelaySeconds': transferReconnectDelaySeconds,
+    'transferAutoResume': transferAutoResume,
+    'transferResumeAtStart': transferResumeAtStart,
+    'transferKeepFailed': transferKeepFailed,
+    'transferVerifyChecksum': transferVerifyChecksum,
+    'transferPreservePermissions': transferPreservePermissions,
     'defaultPort': defaultPort,
     'defaultUsername': defaultUsername,
     'connectTimeoutSeconds': connectTimeoutSeconds,
@@ -443,11 +561,40 @@ class AppSettings {
     'toolPaths': toolPaths,
   };
 
-  static AppSettings fromJson(Map<String, Object?> j) {
+  /// Reads [toJson]. A value of the wrong type costs only that setting: it
+  /// takes its default, and [onUnreadable] is told its key. The two settings
+  /// that protect the user go the other way: an app lock or host key policy
+  /// that cannot be read counts as on and as strict, never as off.
+  static AppSettings fromJson(Map<String, Object?> j, {void Function(String key)? onUnreadable}) {
     const d = AppSettings();
-    int i(String k, int f) => (j[k] as num?)?.toInt() ?? f;
-    bool b(String k, bool f) => (j[k] as bool?) ?? f;
-    final terminalJson = j['terminal'];
+    T bad<T>(String k, T fallback) {
+      if (j.containsKey(k)) onUnreadable?.call(k);
+      return fallback;
+    }
+
+    int i(String k, int f) => switch (j[k]) {
+      final num v when v.isFinite => v.toInt(),
+      _ => bad(k, f),
+    };
+    bool b(String k, bool f, {bool? unreadable}) => switch (j[k]) {
+      final bool v => v,
+      _ => bad(k, j.containsKey(k) ? unreadable ?? f : f),
+    };
+    String text(String k, String f) => switch (j[k]) {
+      final String v => v,
+      _ => bad(k, f),
+    };
+    TerminalProfile terminal() {
+      if (j['terminal'] case final Map<String, Object?> profile) {
+        try {
+          return TerminalProfile.fromJson({...profile, 'id': TerminalProfile.defaultId});
+        } on Object {
+          return bad('terminal', d.terminal);
+        }
+      }
+      return bad('terminal', d.terminal);
+    }
+
     return AppSettings(
       themePreference: _enum(ThemePreference.values, j['themePreference'], d.themePreference),
       accent: _enum(AccentColor.values, j['accent'], d.accent),
@@ -461,9 +608,11 @@ class AppSettings {
       startupBehavior: _enum(StartupBehavior.values, j['startupBehavior'], d.startupBehavior),
       autoReconnect: b('autoReconnect', d.autoReconnect),
       autoReconnectAttempts: i('autoReconnectAttempts', d.autoReconnectAttempts).clamp(0, 20),
-      terminal: terminalJson is Map<String, Object?>
-          ? TerminalProfile.fromJson({...terminalJson, 'id': TerminalProfile.defaultId})
-          : d.terminal,
+      terminal: terminal(),
+      terminalLightThemeId: switch (j['terminalLightThemeId']) {
+        final String id => id,
+        _ => null,
+      },
       bellMode: _enum(BellMode.values, j['bellMode'], d.bellMode),
       copyOnSelect: b('copyOnSelect', d.copyOnSelect),
       rightClickPaste: b('rightClickPasteDirect', d.rightClickPaste),
@@ -474,17 +623,53 @@ class AppSettings {
       sftpConflictPolicy: _enum(TransferConflictPolicy.values, j['sftpConflictPolicy'], d.sftpConflictPolicy),
       sftpPreserveTimestamps: b('sftpPreserveTimestamps', d.sftpPreserveTimestamps),
       sftpShowHiddenFiles: b('sftpShowHiddenFiles', d.sftpShowHiddenFiles),
-      transferConcurrency: i('transferConcurrency', d.transferConcurrency).clamp(1, 8),
+      localShowHiddenFiles: b('localShowHiddenFiles', d.localShowHiddenFiles),
+      fileSortKey: _enum(FileSortKey.values, j['fileSortKey'], d.fileSortKey),
+      fileSortDescending: b('fileSortDescending', d.fileSortDescending),
+      transferConcurrency: i('transferConcurrency', d.transferConcurrency).clamp(1, maxTransfersAtOnce),
+      // Older settings have one limit for both: it stays what the user set.
+      transferMaxDownloads: i(
+        'transferMaxDownloads',
+        i('transferConcurrency', d.transferMaxDownloads),
+      ).clamp(1, maxTransfersAtOnce),
+      transferMaxUploads: i(
+        'transferMaxUploads',
+        i('transferConcurrency', d.transferMaxUploads),
+      ).clamp(1, maxTransfersAtOnce),
+      transferAutoReconnect: b('transferAutoReconnect', d.transferAutoReconnect),
+      transferReconnectAttempts: i(
+        'transferReconnectAttempts',
+        d.transferReconnectAttempts,
+      ).clamp(1, maxTransferReconnectAttempts),
+      transferReconnectDelaySeconds: i(
+        'transferReconnectDelaySeconds',
+        d.transferReconnectDelaySeconds,
+      ).clamp(1, maxTransferReconnectDelaySeconds),
+      transferAutoResume: b('transferAutoResume', d.transferAutoResume),
+      transferResumeAtStart: b('transferResumeAtStart', d.transferResumeAtStart),
+      transferKeepFailed: b('transferKeepFailed', d.transferKeepFailed),
+      transferVerifyChecksum: b('transferVerifyChecksum', d.transferVerifyChecksum),
+      transferPreservePermissions: b('transferPreservePermissions', d.transferPreservePermissions),
       defaultPort: i('defaultPort', d.defaultPort).clamp(1, 65535),
-      defaultUsername: (j['defaultUsername'] as String?) ?? d.defaultUsername,
+      defaultUsername: text('defaultUsername', d.defaultUsername),
       connectTimeoutSeconds: i('connectTimeoutSeconds', d.connectTimeoutSeconds).clamp(1, 600),
       keepAliveSeconds: i('keepAliveSeconds', d.keepAliveSeconds).clamp(0, 3600),
       compression: b('compression', d.compression),
-      hostKeyPolicy: _enum(HostKeyPolicy.values, j['hostKeyPolicy'], d.hostKeyPolicy),
-      appLockEnabled: b('appLockEnabled', d.appLockEnabled),
-      autoLockMinutes: i('autoLockMinutes', d.autoLockMinutes).clamp(1, 1440),
+      hostKeyPolicy: switch (j['hostKeyPolicy']) {
+        null when !j.containsKey('hostKeyPolicy') => d.hostKeyPolicy,
+        final v =>
+          HostKeyPolicy.values.firstWhereOrNull((e) => e.name == v) ?? bad('hostKeyPolicy', HostKeyPolicy.strict),
+      },
+      appLockEnabled: b('appLockEnabled', d.appLockEnabled, unreadable: true),
+      autoLockMinutes: switch (i('autoLockMinutes', d.autoLockMinutes)) {
+        // 0 is the user's own "never"; a negative number is damage, and must
+        // not switch the timer off.
+        < 0 => d.autoLockMinutes,
+        final v => v.clamp(0, 1440),
+      },
       encryptBackupsByDefault: b('encryptBackupsByDefault', d.encryptBackupsByDefault),
-      commandPaletteShortcut: _letter(j['commandPaletteShortcut'] as String?) ?? d.commandPaletteShortcut,
+      commandPaletteShortcut:
+          _letter(text('commandPaletteShortcut', d.commandPaletteShortcut)) ?? d.commandPaletteShortcut,
       recordActivity: b('recordActivity', d.recordActivity),
       keepLogFile: b('keepLogFile', d.keepLogFile),
       activityRetentionDays: i('activityRetentionDays', d.activityRetentionDays).clamp(1, 3650),
@@ -497,7 +682,7 @@ class AppSettings {
       monitorIntervalSeconds: i('monitorIntervalSeconds', d.monitorIntervalSeconds).clamp(2, 300),
       checkForUpdates: b('checkForUpdates', d.checkForUpdates),
       lastUpdateCheckMs: i('lastUpdateCheckMs', d.lastUpdateCheckMs),
-      skippedUpdateVersion: (j['skippedUpdateVersion'] as String?) ?? d.skippedUpdateVersion,
+      skippedUpdateVersion: text('skippedUpdateVersion', d.skippedUpdateVersion),
       updateCheckNoticeSeen: b('updateCheckNoticeSeen', d.updateCheckNoticeSeen),
       appLockBiometric: b('appLockBiometric', d.appLockBiometric),
       appLockBiometricDeviceCredential: b('appLockBiometricDeviceCredential', d.appLockBiometricDeviceCredential),
@@ -531,6 +716,14 @@ class AppSettings {
       },
     );
   }
+
+  /// What is kept of settings whose whole text cannot be read ([raw]): the
+  /// defaults, with the app lock on and unknown host keys refused unless the
+  /// text plainly says otherwise.
+  static AppSettings salvage(String raw) => AppSettings(
+    appLockEnabled: !RegExp(r'"appLockEnabled"\s*:\s*false\b').hasMatch(raw),
+    hostKeyPolicy: RegExp(r'"hostKeyPolicy"\s*:\s*"ask"').hasMatch(raw) ? HostKeyPolicy.ask : HostKeyPolicy.strict,
+  );
 
   static String? _letter(String? v) {
     if (v == null || v.length != 1) return null;

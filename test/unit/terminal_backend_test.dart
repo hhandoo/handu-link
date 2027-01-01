@@ -210,6 +210,20 @@ void main() {
       await b.close();
     });
 
+    test('a resize while the shell opens reaches the shell once it is open', () async {
+      final conn = _SlowShellConnection(_target)..retain();
+      final b = SshShellBackend(target: _target, manager: _SlowManager(), interaction: _Interaction(), reuse: conn);
+      var size = (80, 24);
+      final opening = b.open(size: () => size);
+      await Future<void>.delayed(Duration.zero);
+      size = (120, 40);
+      conn.shellReady.complete();
+      await opening;
+      expect((conn.shells.single.columns, conn.shells.single.rows), (80, 24));
+      expect(conn.shells.single.sizes, [(120, 40)]);
+      await b.close();
+    });
+
     test('a reused connection that has dropped is not used', () async {
       final manager = _SlowManager();
       final dead = FakeConnection(_target)..drop();

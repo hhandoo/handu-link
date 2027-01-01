@@ -49,7 +49,8 @@ class DatabaseOpenResult {
 ///
 /// A backup is restored only if it holds the app's own tables and indexes and
 /// nothing else (no triggers or views, which would run inside the app), and
-/// databases are opened with `trusted_schema` off.
+/// databases are opened with `trusted_schema` off. Its unfinished transfers
+/// are left behind.
 ///
 /// On Linux and macOS the data folder and its files are made readable by the
 /// user alone each time it is opened.
@@ -183,7 +184,7 @@ class DatabaseOpener {
   static Future<void> _applyPendingRestore(File file) async {
     final pending = File(pendingRestorePath(file.path));
     if (!await pending.exists()) return;
-    final problem = validateBackup(pending.path);
+    final problem = validateBackup(pending.path) ?? _dropTransfers(pending.path);
     if (problem != null) {
       _log.warn('Pending restore file is not a valid database; ignoring', context: {'problem': problem});
       await pending.rename('${pending.path}.invalid');
@@ -200,6 +201,31 @@ class DatabaseOpener {
     }
     await pending.rename(file.path);
     _log.event('Restored database from backup');
+  }
+
+  /// Removes unfinished transfers from a backup about to be used. They would
+  /// go on by themselves from a state long gone: replace files that are newer
+  /// by now, and cut or delete others as their partial copies. Returns the
+  /// problem, or null.
+  static String? _dropTransfers(String path) {
+    try {
+      final db = sqlite3.open(path, mode: OpenMode.readWrite);
+      try {
+        db.execute('PRAGMA trusted_schema = OFF');
+        if (db.select("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'transfers'").isEmpty) return null;
+        db.execute('BEGIN');
+        db.execute(
+          "DELETE FROM transfers WHERE status <> 'completed' OR discard_pending <> 0 OR options LIKE '%\"removed\"%'",
+        );
+        db.execute('DELETE FROM transfer_files WHERE transfer_id NOT IN (SELECT id FROM transfers)');
+        db.execute('COMMIT');
+        return null;
+      } finally {
+        db.close();
+      }
+    } on Object catch (e) {
+      return e.toString();
+    }
   }
 
   static Database _openReadOnly(String path) {

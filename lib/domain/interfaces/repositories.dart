@@ -8,7 +8,20 @@ abstract interface class ConnectionRepository {
   Future<List<ConnectionProfile>> getAll();
   Future<ConnectionProfile?> getById(String id);
   Future<void> upsert(ConnectionProfile profile);
+
+  /// Deletes a connection that is no jump host. One that others are reached
+  /// through is refused, so nothing ever goes direct because its jump host
+  /// disappeared: use [deleteReassigning] after asking.
   Future<void> delete(String id);
+
+  /// Deletes the connection [id] after moving every record that has it as
+  /// jump host to [replacementId], in one transaction. A null
+  /// [replacementId] makes them connect directly: only after the user chose
+  /// that explicitly.
+  Future<void> deleteReassigning(String id, {required String? replacementId});
+
+  /// The records that have the connection as their jump host.
+  Future<RouteUsage> jumpHostUsage(String id);
   Future<void> setFavorite(String id, bool favorite);
   Future<void> recordConnected(String id, DateTime at);
 }
@@ -121,7 +134,7 @@ abstract interface class NetworkProxyRepository {
   Future<void> deleteReassigning(String id, {required String? replacementId});
 
   /// The records that name the proxy.
-  Future<ProxyUsage> usage(String id);
+  Future<RouteUsage> usage(String id);
 }
 
 /// The settings groups give their connections, one record per group.
@@ -192,4 +205,22 @@ abstract interface class MetricRepository {
   /// Samples of one server between [from] and [to], oldest first.
   Future<List<MetricSample>> range(String connectionId, DateTime from, DateTime to);
   Future<int> deleteBefore(DateTime cutoff);
+}
+
+/// Uploads and downloads, with the files in them.
+abstract interface class TransferRepository {
+  /// Every stored transfer, in queue order.
+  Future<List<TransferRecord>> getAll();
+
+  Future<void> insert(TransferRecord record);
+
+  /// Stores what changed in transfers and their files, all or nothing. A
+  /// transfer that is no longer stored is left out.
+  Future<void> save(Iterable<TransferRecord> records, Map<String, Iterable<TransferFile>> files);
+
+  /// The files of one transfer, in the order they were found.
+  Future<List<TransferFile>> files(String transferId);
+  Future<void> addFiles(String transferId, Iterable<TransferFile> files);
+  Future<void> clearFiles(String transferId);
+  Future<void> delete(Iterable<String> ids);
 }

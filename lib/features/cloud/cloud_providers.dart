@@ -11,6 +11,6 @@ final cloudImportServiceProvider = Provider<CloudImportService>(
     connections: ref.watch(connectionRepositoryProvider),
     groups: ref.watch(groupRepositoryProvider),
     activity: ref.watch(activityRecorderProvider),
-    defaultUsername: ref.watch(settingsProvider.select((s) => s.defaultUsername)),
+    settings: ref.watch(settingsProvider),
   ),
 );

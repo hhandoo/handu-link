@@ -114,12 +114,19 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
     _from = r.span == null ? null : DateTime.now().subtract(r.span!);
   });
 
-  Future<void> _export(List<ActivityEvent> events, Map<String, String> names) async {
+  Future<void> _export(ActivityFilter filter, Map<String, String> names) async {
+    // Read again: the page shows only the newest of them.
+    final events = await guarded(
+      context,
+      () => ref.read(activityRepositoryProvider).query(filter.copyWith(limit: ActivityFilter.everything)),
+      errorTitle: 'Export failed',
+    );
+    if (events == null || !mounted) return;
     final format = await showAppDialog<String>(
       context,
       (ctx) => AppDialog(
         title: 'Export activity',
-        subtitle: '${plural(events.length, 'event')} as shown',
+        subtitle: '${plural(events.length, 'event')} matching the filters',
         icon: LucideIcons.fileDown,
         actions: [
           OutlineButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
@@ -182,7 +189,7 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
             OutlineButton(
               size: ButtonSize.small,
               leading: const Icon(LucideIcons.fileDown, size: 14),
-              onPressed: events.isEmpty ? null : () => _export(events, names),
+              onPressed: events.isEmpty ? null : () => _export(filter, names),
               child: const Text('Export…'),
             ),
             OutlineButton(

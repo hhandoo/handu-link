@@ -465,3 +465,119 @@ class CommandHistory extends Table {
     {connectionId, digest},
   ];
 }
+
+// ------------------------------------------------------------------ schema v5
+
+/// Uploads and downloads that are waiting, running, stopped or recently
+/// finished, so that one interrupted by a dropped connection, a crash or a
+/// restart continues. Names the server by saved record and by address, and
+/// holds no secret: signing in again uses the saved connection.
+@DataClassName('TransferRow')
+@TableIndex(name: 'idx_transfers_position', columns: {#position})
+class Transfers extends Table {
+  TextColumn get id => text()();
+
+  /// `upload` or `download`.
+  TextColumn get direction => text()();
+  BoolColumn get isDirectory => boolean()();
+  TextColumn get localPath => text()();
+  TextColumn get remotePath => text()();
+
+  /// `TransferStatus` name.
+  TextColumn get status => text()();
+
+  /// The saved SSH connection or SFTP server; both null for a quick
+  /// connection, or once the record is deleted.
+  TextColumn get connectionId => text().nullable().references(Connections, #id, onDelete: KeyAction.setNull)();
+  TextColumn get sftpConnectionId => text().nullable().references(SftpConnections, #id, onDelete: KeyAction.setNull)();
+  TextColumn get serverLabel => text()();
+  TextColumn get host => text()();
+  IntColumn get port => integer()();
+  TextColumn get username => text()();
+
+  /// `SHA256:` fingerprint of the key the server showed when the transfer
+  /// started. A transfer never continues by itself on a server with another.
+  TextColumn get hostKey => text().nullable()();
+
+  /// Order in the queue, lowest first, within a [priority].
+  IntColumn get position => integer()();
+  IntColumn get priority => integer().withDefault(const Constant(0))();
+  IntColumn get totalBytes => integer().withDefault(const Constant(0))();
+  IntColumn get transferredBytes => integer().withDefault(const Constant(0))();
+  IntColumn get filesTotal => integer().withDefault(const Constant(0))();
+  IntColumn get filesDone => integer().withDefault(const Constant(0))();
+
+  /// The folder has been listed: `transfer_files` holds all of it.
+  BoolColumn get planned => boolean().withDefault(const Constant(false))();
+
+  /// JSON: conflict policy, what to preserve and verify, and what is worth
+  /// saying about the result.
+  TextColumn get options => text().withDefault(const Constant('{}'))();
+  IntColumn get retryCount => integer().withDefault(const Constant(0))();
+
+  /// Time spent moving bytes, waiting left out.
+  IntColumn get activeMs => integer().withDefault(const Constant(0))();
+
+  /// Why it stopped: a `TransferFailureKind` name, the message shown, and
+  /// the redacted technical detail.
+  TextColumn get failureKind => text().nullable()();
+  TextColumn get failureMessage => text().nullable()();
+  TextColumn get failureDetail => text().nullable()();
+
+  /// A cancelled transfer whose partial file on the server could not be
+  /// removed yet, because the connection was gone.
+  BoolColumn get discardPending => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get startedAt => dateTime().nullable()();
+  DateTimeColumn get updatedAt => dateTime()();
+  DateTimeColumn get finishedAt => dateTime().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// The files and folders of a transfer: one row for a single file, all of
+/// them for a folder. [path] is relative to the transferred folder, with
+/// `/` between names; empty for the item itself.
+@DataClassName('TransferFileRow')
+class TransferFiles extends Table {
+  TextColumn get transferId => text().references(Transfers, #id, onDelete: KeyAction.cascade)();
+  IntColumn get seq => integer()();
+  TextColumn get path => text()();
+  BoolColumn get isDirectory => boolean().withDefault(const Constant(false))();
+
+  /// `TransferFileStatus` name.
+  TextColumn get status => text()();
+
+  /// The source as it was when copying began; compared before continuing.
+  IntColumn get size => integer().withDefault(const Constant(0))();
+
+  /// Seconds since the epoch; null when the server does not tell.
+  IntColumn get modified => integer().nullable()();
+
+  /// The permissions the finished file gets; null leaves the default.
+  IntColumn get mode => integer().nullable()();
+  IntColumn get transferred => integer().withDefault(const Constant(0))();
+
+  /// How much was forced to disk: safe even after a power cut.
+  IntColumn get synced => integer().withDefault(const Constant(0))();
+
+  /// Replacing what is at the destination was agreed to.
+  BoolColumn get replaces => boolean().withDefault(const Constant(false))();
+
+  /// The name used instead of the source's, when both files are kept.
+  TextColumn get targetName => text().nullable()();
+
+  /// Set when continuing a file that was at the destination already: its
+  /// length then. It is never made shorter than this.
+  IntColumn get appendFrom => integer().nullable()();
+
+  /// Written straight into the destination, which cannot be continued.
+  BoolColumn get inPlace => boolean().withDefault(const Constant(false))();
+
+  /// Why it was skipped or failed.
+  TextColumn get note => text().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {transferId, seq};
+}

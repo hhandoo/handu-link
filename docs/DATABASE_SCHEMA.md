@@ -5,7 +5,7 @@ Everything the app keeps, apart from secrets, is in one local SQLite database
 it is sent anywhere; see [NETWORK_OPERATIONS.md](NETWORK_OPERATIONS.md).
 
 The source of truth is `lib/data/database/tables.dart`; the tables below are
-taken from the schema dump `drift_schemas/drift_schema_v4.json`.
+taken from the schema dump `drift_schemas/drift_schema_v5.json`.
 
 ## Conventions
 
@@ -61,6 +61,7 @@ secret. In the database a secret variable is stored with an empty value.
 | 2 | `activity_events`, `jobs`, `job_logs`, `metric_samples`, `endpoints` and their indexes; the column `connections.execution_policy` | 0.2.0 |
 | 3 | `sftp_connections` and its index | 0.3.0 |
 | 4 | `network_proxies`, `connection_group_settings`, `command_history` and its index; the columns `connections.agent_forwarding`, `proxy_id`, `env_vars`, `agent_key_fingerprint`, `inherited_fields`, `sftp_connections.proxy_id`, `agent_key_fingerprint`, `ssh_keys.certificate`, `certificate_path` | 0.4.0 |
+| 5 | `transfers` and its index, `transfer_files` | 0.5.0 |
 
 Rules (`lib/data/migrations/migrations.dart`):
 
@@ -73,6 +74,7 @@ Rules (`lib/data/migrations/migrations.dart`):
   `off`, no proxy, no environment variables, nothing inherited from a group,
   no certificate. From v2, step 2 creates `sftp_connections` with its v4
   columns already, so step 3 adds them only where they are missing.
+  Version 5 adds two tables and changes no existing row.
 - A version that has been merged is never edited; a change gets a new
   version.
 - Each step runs inside the transaction Drift opens for the upgrade, so a
@@ -83,7 +85,8 @@ Rules (`lib/data/migrations/migrations.dart`):
   one with Drift's migration verifier, checks that every row of a filled v1
   database is still readable afterwards, and runs `PRAGMA foreign_key_check`.
   `test/data/schema_v4_test.dart` upgrades filled v1, v2 and v3 databases,
-  checks the new columns' defaults and every v4 foreign key.
+  checks the new columns' defaults and every v4 foreign key;
+  `test/data/schema_v5_test.dart` does so for v1 to v4 and the transfer tables.
 
 ### Copy before an upgrade
 
@@ -110,7 +113,9 @@ Settings → Backup & data → History:
 | `session_history` | Sessions started within the activity period | 90 days |
 
 Settings → Backup & data → Clear connection history removes all of
-`session_history` at once. A job keeps at most 20,000 log lines of at most
+`session_history` at once. Transfers are not pruned by date: the transfer list
+keeps the last 200 finished ones and all unfinished ones. A failed or cancelled
+one that can still continue from its partial copy is kept longer. A job keeps at most 20,000 log lines of at most
 4,000 characters each.
 
 ## Tables
@@ -289,6 +294,11 @@ Indexes: `idx_snippets_folder` (folder)
 | `key` | TEXT | no | primary key |
 | `value` | TEXT | no |  |
 
+The settings are one JSON document. Two smaller records are kept beside it:
+`groups.terminalProfileSet`, the groups that choose the default terminal
+profile over their parent's, and `app.settings.unreadable`, a copy of a
+settings document that could not be read completely.
+
 ### `activity_events` (v2)
 
 | Column | Type | Null | Notes |
@@ -438,8 +448,8 @@ whose `connection_id` refers to `connections`.
 Indexes: `idx_sftp_connections_group` (group_id)
 
 `options` is JSON without secrets: `remotePath` and `localPath` (start
-folders; empty means home), `conflictPolicy` (`ask`, `overwrite`, `skip` or
-`rename`), `preserveTimestamps` and `showHiddenFiles`. A password typed in the
+folders; empty means home), `conflictPolicy` (`ask`, `overwrite`, `newer`,
+`skip`, `rename` or `resume`), `preserveTimestamps` and `showHiddenFiles`. A password typed in the
 SFTP form is stored in the credential store and referenced by `credential_id`,
 like any saved password.
 
@@ -507,3 +517,74 @@ default). Nothing here can be read without the key in the credential store.
 Unique: (`connection_id`, `digest`). Indexes: `idx_command_history_connection` (connection_id, last_used_at)
 
 Never included in exports. "Clear all" deletes the rows and the key.
+
+### `transfers` (v5)
+
+Uploads and downloads that wait, run, were stopped or recently finished, so
+that an interrupted one continues after a dropped connection, a crash or a
+restart. Holds file names and paths, but no file contents, password or key:
+signing in again uses the saved connection. Exports do not contain transfers.
+A database backup does, but all except completed ones are deleted before a
+restored backup is used.
+
+| Column | Type | Null | Notes |
+| --- | --- | --- | --- |
+| `id` | TEXT | no | primary key; its first 12 characters are in the names of its partial files |
+| `direction` | TEXT | no | `upload` or `download` |
+| `is_directory` | INTEGER (bool) | no |  |
+| `local_path` | TEXT | no |  |
+| `remote_path` | TEXT | no |  |
+| `status` | TEXT | no | `queued`, `running`, `paused`, `interrupted`, `completed`, `failed` or `cancelled`; unknown values read as `interrupted` |
+| `connection_id` | TEXT | yes | → `connections.id` on delete set null |
+| `sftp_connection_id` | TEXT | yes | → `sftp_connections.id` on delete set null. Both null for a quick connection |
+| `server_label` | TEXT | no |  |
+| `host` | TEXT | no |  |
+| `port` | INTEGER | no |  |
+| `username` | TEXT | no |  |
+| `host_key` | TEXT | yes | `SHA256:…` of the key the server showed; a transfer never continues by itself on a server with another |
+| `position` | INTEGER | no | order in the queue |
+| `priority` | INTEGER | no | default `0`; -1 low, 0 normal, 1 high |
+| `total_bytes` | INTEGER | no | default `0` |
+| `transferred_bytes` | INTEGER | no | default `0`; for display, the partial file itself counts when continuing |
+| `files_total` | INTEGER | no | default `0` |
+| `files_done` | INTEGER | no | default `0` |
+| `planned` | INTEGER (bool) | no | default `0`; the folder was listed completely |
+| `options` | TEXT | no | default `'{}'`; JSON: `conflict`, `preserveTimestamps`, `preservePermissions`, `verifyChecksum`, and of the result `verification`, `skipped`, `note`, `removed` |
+| `retry_count` | INTEGER | no | default `0` |
+| `active_ms` | INTEGER | no | default `0`; time spent moving bytes |
+| `failure_kind` | TEXT | yes | why it stopped |
+| `failure_message` | TEXT | yes | the message shown |
+| `failure_detail` | TEXT | yes | technical detail, secrets removed |
+| `discard_pending` | INTEGER (bool) | no | default `0`; cancelled, with a partial file on the server still to be deleted |
+| `created_at` | INTEGER (date, s) | no |  |
+| `started_at` | INTEGER (date, s) | yes |  |
+| `updated_at` | INTEGER (date, s) | no |  |
+| `finished_at` | INTEGER (date, s) | yes |  |
+
+Indexes: `idx_transfers_position` (position)
+
+### `transfer_files` (v5)
+
+What is in a transfer: one row for a single file, one for each file and
+folder of a folder. The rows of copied files are deleted when a folder has
+been copied completely.
+
+| Column | Type | Null | Notes |
+| --- | --- | --- | --- |
+| `transfer_id` | TEXT | no | → `transfers.id` on delete cascade |
+| `seq` | INTEGER | no | number within the transfer |
+| `path` | TEXT | no | relative to the folder, with `/`; empty for the item itself |
+| `is_directory` | INTEGER (bool) | no | default `0` |
+| `status` | TEXT | no | `pending`, `active`, `finishing`, `done`, `failed`, `skipped` or `conflict` |
+| `size` | INTEGER | no | default `0`; of the source when copying began |
+| `modified` | INTEGER | yes | of the source, in seconds; compared before continuing |
+| `mode` | INTEGER | yes | permissions the finished copy gets |
+| `transferred` | INTEGER | no | default `0` |
+| `synced` | INTEGER | no | default `0`; bytes forced to disk |
+| `replaces` | INTEGER (bool) | no | default `0`; replacing what is there was agreed to |
+| `target_name` | TEXT | yes | another name for the copy, when both files are kept |
+| `append_from` | INTEGER | yes | length of the file that was there and is continued |
+| `in_place` | INTEGER (bool) | no | default `0`; written straight into the destination |
+| `note` | TEXT | yes | why it was skipped or failed |
+
+Primary key: (`transfer_id`, `seq`)

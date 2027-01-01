@@ -81,6 +81,10 @@ class SshShellBackend implements TerminalBackend {
     }
     _shell = shell;
     _attach(shell, conn);
+    // The window may have been resized while the shell opened, when there
+    // was nobody to tell.
+    final (columnsNow, rowsNow) = size();
+    if (columnsNow != columns || rowsNow != rows) shell.resizeTerminal(columnsNow, rowsNow);
   }
 
   void _attach(SSHSession shell, SshConnection conn) {
