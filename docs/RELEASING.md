@@ -31,16 +31,17 @@ builds everything again, and if anything fails, nothing is published.
 
 `.github/workflows/build-check.yml` runs the same tests and builds as a release
 (format, analyze, every test, then Linux packages, the Windows installer, the
-macOS disk image and the Android APK) on any branch, tag or commit, and
+macOS disk image and the Android APK) on any branch or tag, and
 publishes nothing. Use it before merging into `main`, for example to see the
 first Windows, macOS or Android build of a change you could only try on Linux.
 
 To run it:
 
 1. On GitHub, open **Actions → Build check → Run workflow**.
-2. Choose the branch under **Use workflow from** (for example `dev`), or type a
-   branch, tag or commit in **Branch, tag or commit to check**. Left empty, the
-   chosen branch is checked.
+2. Choose the branch or tag to check under **Use workflow from** (for example
+   `dev`). To check a single commit, push it as a branch first. There is no
+   field for another ref on purpose: its code could fill the cache of `main`,
+   which release builds read.
 3. Select **Run workflow** and follow the run. A newer run for the same branch
    cancels one still running.
 
