@@ -110,7 +110,7 @@ Future<void> deleteProfile(BuildContext context, WidgetRef ref, ConnectionProfil
   await guarded(context, () async {
     await ref
         .read(credentialVaultProvider)
-        .deleteConnection(p.id, reassign: choice == null ? null : (jumpHostId: choice.id));
+        .deleteConnection(p.id, reassign: choice == null ? null : (replacementId: choice.id));
     await activity.record(
       ActivityCategory.configuration,
       'connection_deleted',

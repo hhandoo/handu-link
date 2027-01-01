@@ -313,7 +313,7 @@ void main() {
     );
     expect(await routes(), before);
 
-    await env.vault.deleteConnection('bastion', reassign: (jumpHostId: 'second'));
+    await env.vault.deleteConnection('bastion', reassign: (replacementId: 'second'));
     expect(await env.connections.getById('bastion'), isNull);
     final second = (await resolve('second')).label;
     expect(await routes(), [second, second, second]);

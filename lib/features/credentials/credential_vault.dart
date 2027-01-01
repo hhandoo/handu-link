@@ -597,14 +597,14 @@ class CredentialVault {
   /// One that is a jump host is deleted only with [reassign], which says
   /// where the records reached through it go (see
   /// [ConnectionRepository.deleteReassigning]).
-  Future<void> deleteConnection(String id, {({String? jumpHostId})? reassign}) async {
+  Future<void> deleteConnection(String id, {({String? replacementId})? reassign}) async {
     final repo = connections;
     if (repo == null) throw StateError('CredentialVault.deleteConnection needs the connection repository');
     final saved = await repo.getById(id);
     if (reassign == null) {
       await repo.delete(id);
     } else {
-      await repo.deleteReassigning(id, replacementId: reassign.jumpHostId);
+      await repo.deleteReassigning(id, replacementId: reassign.replacementId);
     }
     // A record whose id cannot name secrets has none to forget.
     if (SecretScope.isUsableId(id)) await _forgetQuietly(SecretScope.connection(id), saved?.envVars ?? const []);
