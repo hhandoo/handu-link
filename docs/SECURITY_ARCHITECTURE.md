@@ -415,10 +415,12 @@ stateDiagram-v2
   }
 ```
 
-"Needs you" is shown in the list as interrupted or paused, with a button for
-what is missing. When you disconnect yourself, or after the app was closed, an
-interrupted transfer does not try to reconnect; it waits until you resume it or
-connect again. Queued, paused and interrupted transfers can be cancelled too.
+"Needs you" is shown in the list as interrupted or paused, or as failed when
+the source changed, with a button for what is missing. When you disconnect
+yourself, an interrupted transfer does not try to reconnect; it waits until you
+resume it or connect again. After the app was closed it waits until you resume
+it, unless **Continue after a restart** is on. Queued, paused and interrupted
+transfers can be cancelled too.
 **Retry** queues a failed or cancelled transfer again.
 
 This is what happens when the connection drops at 7 GB of a 10 GB download,
@@ -481,12 +483,12 @@ The database holds what is needed to continue, and nothing else:
 | --- | --- |
 | Paths on both sides, direction, state, order and priority | What is in the files |
 | The saved connection's id, and the server's name, address, port, user name and host key fingerprint | Passwords, keys, passphrases |
-| Size, date and permissions of each source file, how much has arrived, and how much of it is surely on the disk | Checksums |
+| Size, date and permissions of each source file, how much has arrived, and how much of it was forced to disk | Checksums |
 | Your choices (replace, keep both, checks), errors, times | |
 
-The last 200 finished transfers are kept, and all unfinished ones. A restored
-database backup loses its unfinished transfers, because they describe a state
-that is long gone.
+The last 200 finished transfers are kept, and all that are unfinished or can
+still go on from a partial copy. A restored database backup keeps only
+completed transfers, because the others describe a state that is long gone.
 
 Code: `lib/features/sftp/transfer_*.dart`, described in
 [ARCHITECTURE.md](ARCHITECTURE.md#files-and-transfers);
