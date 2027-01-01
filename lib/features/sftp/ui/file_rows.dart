@@ -190,6 +190,8 @@ class FileListHeader extends StatelessWidget {
   final bool descending;
   final ValueChanged<FileSortKey> onSort;
 
+  static double heightFor(TextScaler scaler) => math.max(26, scaler.scale(12) * 1.4 + 8);
+
   Widget _heading(BuildContext context, FileSortKey key, {bool end = false}) {
     final cs = Theme.of(context).colorScheme;
     final sorted = key == sortKey;
@@ -228,7 +230,7 @@ class FileListHeader extends StatelessWidget {
       child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
     );
     return Container(
-      height: math.max(26, MediaQuery.textScalerOf(context).scale(12) * 1.4 + 8),
+      height: heightFor(MediaQuery.textScalerOf(context)),
       padding: const EdgeInsets.symmetric(horizontal: Space.md),
       decoration: BoxDecoration(
         color: cs.card,

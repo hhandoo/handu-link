@@ -1724,7 +1724,6 @@ class FilePaneState extends ConsumerState<FilePane> {
           children: [
             _toolbar(context),
             if (_filtering) _filterBar(context, visible.length),
-            if (_error != null && _entries.isNotEmpty) _errorStrip(_error!),
             Expanded(
               child: LayoutBuilder(
                 builder: (context, box) {
@@ -1737,6 +1736,18 @@ class FilePaneState extends ConsumerState<FilePane> {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      // Takes what it needs of the list's room, and scrolls
+                      // where a low pane or a long path leaves too little.
+                      if (_error != null && _entries.isNotEmpty)
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight: math.max(
+                              0,
+                              box.maxHeight - (touch ? 0 : FileListHeader.heightFor(scaler)) - (_loading ? 1 : 0),
+                            ),
+                          ),
+                          child: SingleChildScrollView(child: _errorStrip(_error!)),
+                        ),
                       if (!touch)
                         FileListHeader(columns: columns, sortKey: _sortKey, descending: _descending, onSort: _sort),
                       if (_loading && _entries.isNotEmpty) const LinearProgressIndicator(minHeight: 1),
