@@ -392,6 +392,41 @@ void main() {
     expect(find.text('1 link left alone.'), findsOneWidget);
   });
 
+  testPane('keys pressed while a dialog is open do nothing in the list below', (tester) async {
+    write('a.txt');
+    write('b.txt');
+    await pump(tester);
+    final dialogs = find.byType(AppDialog);
+    for (final (open, title) in [
+      (LogicalKeyboardKey.delete, 'Delete'),
+      (LogicalKeyboardKey.f2, 'Rename'),
+      (LogicalKeyboardKey.enter, 'a.txt'),
+    ]) {
+      await click(tester, 'a.txt');
+      await keys(tester, open);
+      await settle(tester);
+      expect(dialogs, findsOneWidget, reason: title);
+      for (final key in [
+        LogicalKeyboardKey.delete,
+        LogicalKeyboardKey.f2,
+        LogicalKeyboardKey.f4,
+        LogicalKeyboardKey.f5,
+        LogicalKeyboardKey.arrowDown,
+        LogicalKeyboardKey.home,
+      ]) {
+        await keys(tester, key);
+        await settle(tester);
+        expect(dialogs, findsOneWidget, reason: '$title, ${key.debugName}');
+        expect(selected(tester), ['a.txt'], reason: '$title, ${key.debugName}');
+      }
+      await keys(tester, LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(dialogs, findsNothing, reason: title);
+      expect(selected(tester), ['a.txt'], reason: 'Escape closed the dialog only');
+    }
+    expect(dir.listSync(), hasLength(2));
+  });
+
   testPane('a delete names what it deletes, goes on without the pane, and its problems wait', (tester) async {
     for (final n in ['a.txt', 'b.txt', 'c.txt']) {
       write(n);
