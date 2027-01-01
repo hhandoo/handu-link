@@ -81,7 +81,7 @@ void main() {
     expect(await env.connections.getById('c1'), isNotNull);
 
     await env.sftpProfiles.upsert(sftp('s2', jump: 'c1'));
-    await env.connections.delete('c1');
+    await env.connections.deleteReassigning('c1', replacementId: null);
     final s2 = (await env.sftpProfiles.getById('s2'))!;
     expect(s2.jumpHostId, isNull, reason: 'only the reference goes');
   });

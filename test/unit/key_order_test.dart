@@ -102,6 +102,24 @@ void main() {
     expect(p.happened, ['data synthesized']);
   });
 
+  test('a handler that fails for synthesized data holds up no key behind it', () async {
+    final errors = <Object>[];
+    await runZonedGuarded(() async {
+      final before = Completer<Map<String, dynamic>>();
+      final order = KeyOrder(
+        onKeyData: (data) => data.synthesized ? throw StateError('handler') : false,
+        onMessage: (m) async => m == 'first' ? before.future : {'handled': true},
+        textArrived: () async {},
+      );
+      unawaited(order.message('first'));
+      order.keyData(_Platform._data(null, synthesized: true));
+      final next = order.message({'type': 'keydown', 'key': 'l'});
+      before.complete({'handled': true});
+      expect(await next.timeout(const Duration(seconds: 1)), {'handled': true});
+    }, (e, _) => errors.add(e));
+    expect(errors, [isStateError]);
+  });
+
   test('a failure is the answer of its own key only', () async {
     final order = KeyOrder(
       onKeyData: (_) => false,

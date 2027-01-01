@@ -6,6 +6,7 @@ import 'package:handu_link/domain/entities/connection_profile.dart';
 import 'package:handu_link/domain/entities/connection_settings.dart';
 import 'package:handu_link/domain/entities/network_proxy.dart';
 import 'package:handu_link/domain/entities/sftp_profile.dart';
+import 'package:handu_link/features/connections/group_service.dart';
 import 'package:handu_link/features/credentials/credential_vault.dart';
 import 'package:handu_link/features/ssh/ssh_target.dart';
 
@@ -249,9 +250,73 @@ void main() {
     await env.connections.upsert(profile('web', groupId: 'child', inherits: {InheritableField.jump}));
     expect((await resolve('web')).jumpChain.single.host, 'bastion-child.example.com');
 
-    await env.connections.delete('bastion-child');
+    await env.connections.deleteReassigning('bastion-child', replacementId: null);
     expect((await env.groupSettings.get('child'))!.jumpHostId, isNull);
     expect((await resolve('web')).jumpChain, isEmpty, reason: 'not through bastion-root');
+  });
+
+  test('deleting a jump host never turns its users direct unasked', () async {
+    await env.groups.upsert(const ConnectionGroup(id: 'g', name: 'Inside'));
+    for (final id in ['bastion', 'second', 'behind']) {
+      await env.connections.upsert(profile(id, jump: id == 'behind' ? 'bastion' : null));
+    }
+    await env.groupSettings.save(const GroupDefaults(groupId: 'g', jumpHostId: 'bastion'));
+    await env.connections.upsert(profile('inherits', groupId: 'g', inherits: {InheritableField.jump}));
+    await env.sftpProfiles.upsert(
+      SftpProfile(
+        id: 's',
+        name: 'files',
+        host: 'f.example',
+        username: 'u',
+        jumpHostId: 'bastion',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    Future<List<String>> routes() async => [
+      (await resolve('behind')).jumpChain.map((h) => h.label).join(','),
+      (await resolve('inherits')).jumpChain.map((h) => h.label).join(','),
+      (await resolver().resolveSftp(
+        (await env.sftpProfiles.getById('s'))!,
+        const AppSettings(),
+      )).jumpChain.map((h) => h.label).join(','),
+    ];
+    final before = await routes();
+    expect(before.toSet(), hasLength(1));
+    expect(before.first, isNotEmpty);
+
+    final usage = await env.connections.jumpHostUsage('bastion');
+    expect(
+      [usage.connections, usage.sftpServers, usage.groups],
+      [
+        ['behind'],
+        ['files'],
+        ['Inside'],
+      ],
+    );
+    await expectLater(env.connections.delete('bastion'), throwsA(isA<AppException>()));
+    await expectLater(env.vault.deleteConnection('bastion'), throwsA(isA<AppException>()));
+    expect(await routes(), before, reason: 'nothing changed');
+
+    final service = GroupService(
+      groups: env.groups,
+      settings: env.groupSettings,
+      connections: env.connections,
+      vault: env.vault,
+    );
+    expect((await service.jumpHostReplacements('bastion', const AppSettings())).map((c) => c.id), [
+      'second',
+    ], reason: 'what is reached through it would loop');
+    await expectLater(
+      env.connections.deleteReassigning('bastion', replacementId: 'behind'),
+      throwsA(isA<AppException>()),
+    );
+    expect(await routes(), before);
+
+    await env.vault.deleteConnection('bastion', reassign: (replacementId: 'second'));
+    expect(await env.connections.getById('bastion'), isNull);
+    final second = (await resolve('second')).label;
+    expect(await routes(), [second, second, second]);
   });
 
   test('SFTP servers take their own proxy and agent key, and never forward', () async {

@@ -237,7 +237,9 @@ The server's host key is checked as always.
 
 Deleting a proxy that something uses asks where those connections should go:
 another proxy, or **No proxy: connect directly**, which the dialog warns
-reveals your address to their servers.
+reveals your address to their servers. Deleting an SSH connection that is the
+jump host of others asks the same: it names them, and they go through another
+connection or, only if you choose it, directly.
 
 If a proxy only lets through port 443, the SSH server has to listen on 443
 too: the proxy decides which ports it will connect to.

@@ -110,17 +110,18 @@ class NetworkProxy {
   }
 }
 
-/// The saved records that use a proxy, listed before it is deleted.
-class ProxyUsage {
-  const ProxyUsage({this.connections = const [], this.sftpServers = const [], this.groups = const []});
+/// The saved records whose route goes through a proxy or a jump host, listed
+/// before that is deleted.
+class RouteUsage {
+  const RouteUsage({this.connections = const [], this.sftpServers = const [], this.groups = const []});
 
-  /// Names of SSH connections that use the proxy.
+  /// Names of SSH connections that use it.
   final List<String> connections;
 
-  /// Names of SFTP servers that use the proxy.
+  /// Names of SFTP servers that use it.
   final List<String> sftpServers;
 
-  /// Names of groups whose settings name the proxy.
+  /// Names of groups whose settings name it.
   final List<String> groups;
 
   int get total => connections.length + sftpServers.length + groups.length;

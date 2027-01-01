@@ -13,6 +13,7 @@ import '../../../core/platform/android_bridge.dart';
 import '../../../core/platform/platform_info.dart';
 import '../../../core/utilities/format.dart';
 import '../../../domain/entities/activity_event.dart';
+import '../../../domain/entities/transfer.dart';
 import '../../../shared/dialogs/app_dialogs.dart';
 import '../../../shared/layout.dart';
 import '../../../shared/widgets/common.dart';
@@ -22,6 +23,8 @@ import '../file_source.dart';
 import '../sftp_session.dart';
 import '../text_content.dart';
 import '../text_file_edit.dart';
+import '../transfer_connections.dart';
+import '../transfer_task.dart';
 import 'file_preview_dialog.dart';
 import 'text_editor_field.dart';
 
@@ -102,6 +105,42 @@ class _TextEditorDialogState extends ConsumerState<_TextEditorDialog> {
     return session.choice == _source.cacheId && session.isConnected ? session.source : null;
   }
 
+  /// The server the text was read from, or the one the user agreed to since.
+  TransferServer? _server;
+
+  TransferServer? _serverOf(SftpSessionState session) => switch (session.connection) {
+    final c? when _source is RemoteFileSource => TransferTask.serverOf(c),
+    _ => null,
+  };
+
+  bool _hasMoved(TransferServer? now) => switch (_server) {
+    final began? when now != null => serverMoved(began, now) != null,
+    _ => false,
+  };
+
+  /// The saved connection may lead to another server after a reconnect: the
+  /// text goes there, and that one's file comes here, only when the user
+  /// says so.
+  Future<bool> _agreedToServer() async {
+    while (mounted) {
+      final now = _serverOf(ref.read(sftpSessionProvider));
+      if (!_hasMoved(now)) return true;
+      final began = _server!;
+      final there = now!.address == began.address ? '${now.address}, with another host key' : now.address;
+      final agreed = await confirmDialog(
+        context,
+        title: 'Is this still the right server?',
+        message: 'You opened "$_name" on ${began.address}. The connection now leads to $there.',
+        confirmLabel: 'Use this server',
+        destructive: true,
+      );
+      if (!agreed) return false;
+      _server = now;
+      _ways.clear();
+    }
+    return false;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -131,10 +170,12 @@ class _TextEditorDialogState extends ConsumerState<_TextEditorDialog> {
   Future<void> _load() async {
     setState(() => _loadError = null);
     try {
-      final source = _reach(ref.read(sftpSessionProvider));
+      final session = ref.read(sftpSessionProvider);
+      final source = _reach(session);
       if (source == null) throw _notConnected();
       final edit = await TextFileEdit.open(source, widget.entry.path);
       if (!mounted) return;
+      _server = _serverOf(session);
       _show(edit);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _focus.requestFocus();
@@ -231,7 +272,7 @@ class _TextEditorDialogState extends ConsumerState<_TextEditorDialog> {
   /// Runs one way of saving at a time, and says and records how it went.
   Future<bool> _write(Future<bool> Function(TextFileEdit edit, FileSource source, Uint8List bytes) write) async {
     final edit = _edit;
-    if (edit == null || _saving) return false;
+    if (edit == null || _saving || !await _agreedToServer() || _saving) return false;
     final session = ref.read(sftpSessionProvider);
     final source = _reach(session);
     final text = _text.text;
@@ -336,6 +377,7 @@ class _TextEditorDialogState extends ConsumerState<_TextEditorDialog> {
 
   Future<void> _reload() async {
     final edit = _edit!;
+    if (!await _agreedToServer()) return;
     final source = _reach(ref.read(sftpSessionProvider));
     setState(() => _saving = true);
     try {
@@ -418,7 +460,8 @@ class _TextEditorDialogState extends ConsumerState<_TextEditorDialog> {
       }
     }
     if (!_isOnTop) return;
-    final source = _reach(ref.read(sftpSessionProvider));
+    final session = ref.read(sftpSessionProvider);
+    final source = _hasMoved(_serverOf(session)) ? null : _reach(session);
     if (source != null && !_saving) unawaited(_edit?.cleanUp(source));
     Navigator.of(context).pop(_savedOnce);
   }

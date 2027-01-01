@@ -98,7 +98,12 @@ class KeyOrder {
     _busy = true;
     try {
       while (_waiting.isNotEmpty) {
-        await _waiting.removeFirst()();
+        try {
+          await _waiting.removeFirst()();
+        } catch (e, st) {
+          // Reported, and the keys after it go on.
+          Zone.current.handleUncaughtError(e, st);
+        }
       }
     } finally {
       _busy = false;

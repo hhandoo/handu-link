@@ -355,6 +355,42 @@ void main() {
     await finish(tester, env);
   });
 
+  testApp('files dropped on a folder go to that folder, whatever is open', (tester) async {
+    final remote = _Remote()..answer = (Completer()..complete(false));
+    final queue = _ReportingQueue();
+    final env = await pumpApp(
+      tester,
+      location: '/sftp',
+      overrides: [
+        sftpSessionProvider.overrideWith(
+          () => SftpSessionController(
+            SftpSessionState(
+              serverId: 's',
+              server: server(''),
+              label: 'Files',
+              connection: _Connection(),
+              source: remote,
+            ),
+          ),
+        ),
+        transferQueueProvider.overrideWith((ref) => queue),
+      ],
+    );
+    await settleFiles(tester);
+    final dir = Directory.systemTemp.createTempSync('drop-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/a.txt')..writeAsStringSync('x');
+    final pane = find.byWidgetPredicate((w) => w is FilePane && w.title == 'Remote');
+    expect(tester.state<FilePaneState>(pane).currentDir, '/srv');
+    unawaited(tester.widget<FilePane>(pane).onOsDrop!([file.path], '/srv/inner'));
+    for (var i = 0; i < 100 && queue.enqueued.isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    expect(queue.enqueued, ['/srv/inner/a.txt']);
+    await finish(tester, env);
+  });
+
   testApp('the SFTP editor refuses a network path as the local start folder', (tester) async {
     final env = await pumpApp(tester, location: '/sftp/servers');
     Finder inDialog(Finder f) => find.descendant(of: find.byType(AppDialog), matching: f);

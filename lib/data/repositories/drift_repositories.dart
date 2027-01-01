@@ -33,6 +33,26 @@ Map<String, String> _decodeMap(String raw) {
   }
 }
 
+/// The names of the records that use a proxy or a jump host.
+Future<RouteUsage> _routeUsage(
+  AppDatabase db,
+  List<ConnectionRow> connections,
+  List<SftpConnectionRow> sftp,
+  List<GroupSettingsRow> settings,
+) async {
+  final groupIds = {for (final s in settings) s.groupId};
+  final groups = groupIds.isEmpty
+      ? const <ConnectionGroupRow>[]
+      : await (db.select(db.connectionGroups)..where((t) => t.id.isIn(groupIds))).get();
+  List<String> sorted(Iterable<String> names) =>
+      names.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  return RouteUsage(
+    connections: sorted(connections.map((r) => r.name)),
+    sftpServers: sorted(sftp.map((r) => r.name)),
+    groups: sorted(groups.map((r) => r.name)),
+  );
+}
+
 // ---------------------------------------------------------------- connections
 
 class DriftConnectionRepository implements ConnectionRepository {
@@ -131,7 +151,59 @@ class DriftConnectionRepository implements ConnectionRepository {
       _db.into(_db.connections).insertOnConflictUpdate(_companion(profile));
 
   @override
-  Future<void> delete(String id) => (_db.delete(_db.connections)..where((t) => t.id.equals(id))).go();
+  Future<void> delete(String id) => _db.transaction(() async {
+    final usage = await jumpHostUsage(id);
+    if (!usage.isEmpty) {
+      throw AppException(
+        FailureKind.validation,
+        'The connection is still the jump host of ${plural(usage.total, 'saved record')}.',
+        hint: 'Choose another jump host for them, or to connect them directly, when deleting it.',
+      );
+    }
+    await _remove(id);
+  });
+
+  Future<void> _remove(String id) => (_db.delete(_db.connections)..where((t) => t.id.equals(id))).go();
+
+  @override
+  Future<void> deleteReassigning(String id, {required String? replacementId}) async {
+    if (replacementId == id) {
+      throw ArgumentError.value(replacementId, 'replacementId', 'is the jump host being deleted');
+    }
+    await _db.transaction(() async {
+      if (replacementId != null) {
+        final replacement = await getById(replacementId);
+        if (replacement == null) throw AppException(FailureKind.notFound, 'The new jump host no longer exists.');
+        if (replacement.jumpHostId == id) {
+          throw AppException(
+            FailureKind.validation,
+            '"${replacement.name}" is itself reached through the connection being deleted.',
+          );
+        }
+      }
+      final now = DateTime.now();
+      await (_db.update(_db.connections)..where((t) => t.jumpHostId.equals(id))).write(
+        ConnectionsCompanion(jumpHostId: Value(replacementId), updatedAt: Value(now)),
+      );
+      await (_db.update(_db.sftpConnections)..where((t) => t.jumpHostId.equals(id))).write(
+        SftpConnectionsCompanion(jumpHostId: Value(replacementId), updatedAt: Value(now)),
+      );
+      // The text stays empty, so a group that loses its jump host still sets
+      // "no jump host" and does not take its parent's.
+      await (_db.update(_db.connectionGroupSettings)..where((t) => t.jumpHostId.equals(id))).write(
+        ConnectionGroupSettingsCompanion(jumpHostId: Value(replacementId)),
+      );
+      await _remove(id);
+    });
+  }
+
+  @override
+  Future<RouteUsage> jumpHostUsage(String id) async {
+    final connections = await (_db.select(_db.connections)..where((t) => t.jumpHostId.equals(id))).get();
+    final sftp = await (_db.select(_db.sftpConnections)..where((t) => t.jumpHostId.equals(id))).get();
+    final settings = await (_db.select(_db.connectionGroupSettings)..where((t) => t.jumpHostId.equals(id))).get();
+    return _routeUsage(_db, connections, sftp, settings);
+  }
 
   @override
   Future<void> setFavorite(String id, bool favorite) => (_db.update(
@@ -1040,21 +1112,11 @@ class DriftNetworkProxyRepository implements NetworkProxyRepository {
   }
 
   @override
-  Future<ProxyUsage> usage(String id) async {
+  Future<RouteUsage> usage(String id) async {
     final connections = await (_db.select(_db.connections)..where((t) => t.proxyId.equals(id))).get();
     final sftp = await (_db.select(_db.sftpConnections)..where((t) => t.proxyId.equals(id))).get();
     final settings = await (_db.select(_db.connectionGroupSettings)..where((t) => t.proxyId.equals(id))).get();
-    final groupIds = {for (final s in settings) s.groupId};
-    final groups = groupIds.isEmpty
-        ? const <ConnectionGroupRow>[]
-        : await (_db.select(_db.connectionGroups)..where((t) => t.id.isIn(groupIds))).get();
-    List<String> sorted(Iterable<String> names) =>
-        names.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-    return ProxyUsage(
-      connections: sorted(connections.map((r) => r.name)),
-      sftpServers: sorted(sftp.map((r) => r.name)),
-      groups: sorted(groups.map((r) => r.name)),
-    );
+    return _routeUsage(_db, connections, sftp, settings);
   }
 }
 

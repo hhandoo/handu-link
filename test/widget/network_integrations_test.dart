@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:handu_link/app/providers.dart';
@@ -132,6 +133,45 @@ void main() {
       await settle(tester);
       expect(await tester.runAsync(env.proxies.getAll), isEmpty);
       expect((await tester.runAsync(() => env.connections.getById('c')))!.proxyId, isNull);
+      await finish(tester, env);
+    });
+
+    testApp('deleting a jump host names what uses it and asks where that goes', (tester) async {
+      ConnectionProfile saved(String id, {String? jump}) => ConnectionProfile(
+        id: id,
+        name: id,
+        host: '$id.example',
+        username: 'u',
+        jumpHostId: jump,
+        createdAt: at,
+        updatedAt: at,
+      );
+      final env = await pumpApp(
+        tester,
+        location: '/connections',
+        before: (env) async {
+          await env.connections.upsert(saved('bastion'));
+          await env.connections.upsert(saved('other'));
+          await env.connections.upsert(saved('web', jump: 'bastion'));
+        },
+      );
+      await tester.tap(find.text('bastion').first, buttons: kSecondaryButton);
+      await settle(tester);
+      await tester.tap(find.text('Delete…').last);
+      await settle(tester);
+      expect(inDialog(find.textContaining('SSH connection "web"')), findsOneWidget);
+      // Nothing is chosen yet, so the delete button does nothing.
+      await tester.tap(inDialog(find.text('Delete')));
+      await settle(tester);
+      expect(await tester.runAsync(env.connections.getAll), hasLength(3));
+      final select = tester.widget<AppSelect<String>>(inDialog(find.byType(AppSelect<String>)));
+      expect(select.options.map(select.label), ['other (u@other.example)', 'No jump host: connect directly']);
+      select.onChanged('other');
+      await settle(tester);
+      await tester.tap(inDialog(find.text('Delete')));
+      await settle(tester);
+      expect(await tester.runAsync(env.connections.getAll), hasLength(2));
+      expect((await tester.runAsync(() => env.connections.getById('web')))!.jumpHostId, 'other');
       await finish(tester, env);
     });
 
