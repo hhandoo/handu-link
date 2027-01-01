@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Checks that tool/setup_android_signing.sh never gives GitHub a signing key
 # other than the released one, and that tool/package_android.sh never passes
-# a release APK signed with another key. Runs both scripts in a scratch copy,
+# a release APK signed with another key, nor tool/package_play.sh an app
+# bundle that is, or one that can install apps. Runs the scripts in a scratch copy,
 # with stand-ins for gh and apksigner; needs keytool (any JDK).
 #
-#   tool/test_android_signing.sh [directory with the two scripts]
+#   tool/test_android_signing.sh [directory with the scripts]
 set -euo pipefail
 scripts=$(cd "${1:-$(dirname "$0")}" && pwd)
 t=$(mktemp -d)
@@ -40,7 +41,7 @@ export PATH="$t/bin:$PATH" HOME="$t/home" UPLOADED="$t/uploaded"
 fresh() { # an empty signing folder and a scratch checkout with the scripts
   rm -rf "$t/repo" "$t/keys" "$t/uploaded"
   mkdir -p "$t/repo/tool" "$t/repo/android" "$t/keys"
-  cp "$scripts/setup_android_signing.sh" "$scripts/package_android.sh" "$t/repo/tool/"
+  cp "$scripts/setup_android_signing.sh" "$scripts/package_android.sh" "$scripts/package_play.sh" "$t/repo/tool/"
 }
 make_key() { # a key that is not the released one
   od -An -N24 -tx1 /dev/urandom | tr -d ' \n' > "$t/keys/password.txt"
@@ -92,6 +93,37 @@ expect 'a release APK signed with another key is refused' 1 $rc not_packaged
 
 rc=0; CERT=f39d4aed7ae6f8eb1bad7b1ad28c853db3fadb1fc153f0904080c498d853ffac package || rc=$?
 expect 'a release APK signed with the release key is packaged' 0 $rc packaged
+
+# package_play.sh, with a stand-in for the bundle, really signed.
+fresh; make_key
+echo 'version: 1.2.3+4' > "$t/repo/pubspec.yaml"
+bundle() { # the text of its manifest
+  local out=$t/repo/build/app/outputs/bundle/release
+  rm -rf "$out" "$t/bundle" "$t/repo/dist-play"; mkdir -p "$out" "$t/bundle/base/manifest"
+  echo "$1" > "$t/bundle/base/manifest/AndroidManifest.xml"
+  (cd "$t/bundle" && jar cf "$out/app-release.aab" base 2> /dev/null)
+  [ "${2:-}" = unsigned ] || jarsigner -storepass:file "$t/keys/password.txt" -keystore "$t/keys/release.p12" \
+    "$out/app-release.aab" handu-connection-manager > /dev/null 2>&1
+}
+play() { REQUIRE_RELEASE_KEY=1 "$t/repo/tool/package_play.sh" > "$t/out" 2>&1; }
+play_packaged() { [ -e "$t/repo/dist-play/handu-link-1.2.3-google-play.aab" ]; }
+play_not_packaged() { ! play_packaged; }
+
+bundle android.permission.INTERNET
+rc=0; RELEASE_CERT_SHA256=$(fingerprint) play || rc=$?
+expect 'a Google Play bundle signed with the release key is packaged' 0 $rc play_packaged
+
+bundle android.permission.INTERNET
+rc=0; play || rc=$?
+expect 'a Google Play bundle signed with another key is refused' 1 $rc play_not_packaged
+
+bundle android.permission.INTERNET unsigned
+rc=0; RELEASE_CERT_SHA256=$(fingerprint) play || rc=$?
+expect 'an unsigned Google Play bundle is refused' 1 $rc play_not_packaged
+
+bundle 'android.permission.INTERNET android.permission.REQUEST_INSTALL_PACKAGES'
+rc=0; RELEASE_CERT_SHA256=$(fingerprint) play || rc=$?
+expect 'a Google Play bundle that may install apps is refused' 1 $rc play_not_packaged
 
 [ "$failures" = 0 ] || { echo "$failures check(s) failed" >&2; exit 1; }
 echo "All checks passed."

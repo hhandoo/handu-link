@@ -28,6 +28,7 @@ import '../../../shared/widgets/app_select.dart';
 import '../../../shared/layout.dart';
 import '../../../shared/widgets/common.dart';
 import '../../connections/ui/import_dialogs.dart';
+import '../../updates/update_providers.dart';
 import '../../updates/update_ui.dart';
 import '../app_lock.dart';
 import '../biometric_unlock.dart';
@@ -1500,6 +1501,7 @@ class _About extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final info = ref.watch(startupInfoProvider);
+    final googlePlay = ref.watch(googlePlayProvider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1548,16 +1550,23 @@ class _About extends ConsumerWidget {
         const SizedBox(height: Space.md),
         const UpdateSection(),
         const SizedBox(height: Space.md),
-        const ReleaseNotesSection(),
-        const SizedBox(height: Space.md),
-        const SectionCard(
+        // The Google Play build does not ask GitHub for releases or link to
+        // their downloads; Google Play has both.
+        if (!googlePlay) ...[const ReleaseNotesSection(), const SizedBox(height: Space.md)],
+        SectionCard(
           title: 'Project',
           child: Column(
             children: [
-              _LinkRow(icon: LucideIcons.code, label: 'Source code', url: AppIdentity.repositoryUrl),
-              _LinkRow(icon: LucideIcons.scale, label: 'License', url: AppIdentity.licenseUrl),
-              _LinkRow(icon: LucideIcons.download, label: 'Downloads and new versions', url: AppIdentity.releasesUrl),
-              _LinkRow(icon: LucideIcons.bug, label: 'Report a problem', url: AppIdentity.issuesUrl),
+              const _LinkRow(icon: LucideIcons.code, label: 'Source code', url: AppIdentity.repositoryUrl),
+              const _LinkRow(icon: LucideIcons.shieldCheck, label: 'Privacy policy', url: AppIdentity.privacyUrl),
+              const _LinkRow(icon: LucideIcons.scale, label: 'License', url: AppIdentity.licenseUrl),
+              if (!googlePlay)
+                const _LinkRow(
+                  icon: LucideIcons.download,
+                  label: 'Downloads and new versions',
+                  url: AppIdentity.releasesUrl,
+                ),
+              const _LinkRow(icon: LucideIcons.bug, label: 'Report a problem', url: AppIdentity.issuesUrl),
             ],
           ),
         ),

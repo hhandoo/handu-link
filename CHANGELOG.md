@@ -7,6 +7,14 @@ and the app shows them in Settings → About → What's new.
 Add a `## <next version>` section before merging to `main`; leave out
 screenshots, the app does not show them.
 
+## 0.5.1
+
+- There is now a separate build of the Android app for Google Play. Google
+  Play updates it, so it has no updater of its own, no permission to install
+  apps, and never asks GitHub for new versions. The app from GitHub updates
+  itself as before.
+- Settings → About links to the privacy policy.
+
 ## 0.5.0
 
 ### Transfers that survive a lost connection

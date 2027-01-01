@@ -159,7 +159,10 @@ Known limits of this version:
 - Shortcuts: only the command palette key can be changed.
 - Window size and position are not remembered.
 - Windows on ARM64: no build is set up.
-- Play Store and F-Droid: not set up. The APK is for direct download.
+- Google Play: a build without the in-app updater and drafts for the listing
+  are ready ([GOOGLE_PLAY.md](../GOOGLE_PLAY.md)). It is not published there,
+  and that build has not been tried on a phone.
+- F-Droid: not set up.
 - iOS.
 
 ## Known limits
